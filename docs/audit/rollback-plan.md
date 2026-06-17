@@ -1,232 +1,232 @@
-# Rollback Plan
+# План отката
 
-Date: 2026-06-17
+Дата: 2026-06-17
 
-This plan defines rollback points for a future migration. It does not perform backup, restore, deployment, production edits, Xray/3x-ui edits, user edits, subscription edits, or port edits.
+Документ описывает точки отката для будущей миграции. Он не выполняет бэкап, восстановление, deploy, изменения production, изменения Xray/3x-ui, изменения пользователей, подписок или портов.
 
-## Rollback Principles
+## Принципы отката
 
-- Old production remains the source of truth until the new platform passes staging, pilot, and cutover checks.
-- A rollback point is required before any action that can change users, payments, subscriptions, Xray, 3x-ui, ports, or production configs.
-- Rollback must restore user access first, then billing/admin convenience features.
-- Never delete old DBs, old containers, old `.env` files, or old subscription service until the rollback window is closed.
+- Старый production остается источником правды до успешных staging-проверок, pilot и отдельного approval на cutover.
+- Точка отката нужна перед любым действием, которое может менять users, payments, subscriptions, Xray, 3x-ui, ports или production configs.
+- Сначала откат должен восстановить доступ пользователей, затем billing/admin-функции.
+- Нельзя удалять старые базы, контейнеры, `.env` files или старый subscription service до закрытия rollback window.
 
-## Required Backups Before Migration
+## Обязательные бэкапы перед миграцией
 
-### Application Data
+### Данные приложений
 
 - BALAGAN bot SQLite:
-  - `/data/bot.db` inside container;
-  - host-mounted `./data/bot.db` from production deployment path.
-- balagan-sub SQLite:
-  - `/app/data/balagan.db` inside subscription service;
-  - host-mounted `balagan-sub/app/data/balagan.db` or equivalent production path.
+  - `/data/bot.db` внутри container;
+  - host-mounted `./data/bot.db`.
+- `balagan-sub` SQLite:
+  - `/app/data/balagan.db`;
+  - production path на host.
 - 3x-ui DB:
   - `/var/lib/docker/volumes/3xui_db/_data/x-ui.db`.
-- Any legacy Marzban DB/config if still installed.
-- StuffNET/new platform Postgres dump before and after import.
+- Legacy Marzban DB/config, если он еще установлен.
+- Дамп целевой Postgres DB до и после import, если к этому моменту появится target DB.
 
-### Configuration
+### Конфигурация
 
-- Production `.env` files for bot and balagan-sub.
-- Docker compose files.
-- Current Docker image IDs/tags.
-- 3x-ui config and panel DB.
-- Xray config files and inbound definitions.
+- Production `.env` для bot и `balagan-sub`.
+- Production Docker compose files.
+- Текущие Docker image IDs/tags.
+- 3x-ui config и panel DB.
+- Xray config files и inbound definitions.
 - Caddy/Nginx configs.
 - Firewall/security group rules.
-- Systemd unit files if used.
-- Cron jobs and maintenance scripts.
+- Systemd unit files, если используются.
+- Cron jobs и maintenance scripts.
 
-### Operational State
+### Операционное состояние
 
-- Current running containers and ports.
-- Current DNS/reverse proxy routing.
-- Current subscription endpoint behavior for sample users.
-- Current payment webhook endpoint configuration in provider dashboards.
-- Current Telegram webhook URL or polling mode.
+- Запущенные containers и ports.
+- DNS/reverse proxy routing.
+- Поведение subscription endpoint на sample users.
+- Настройки payment webhook endpoint в provider dashboards.
+- Telegram webhook URL или polling mode.
 
-## Backup Rules
+## Правила бэкапов
 
-- Store backups outside the repository.
-- Encrypt backups or restrict OS permissions.
-- Check restore viability, not just backup command success.
-- Record timestamps in UTC and Moscow time.
-- Record Git commit hashes of old and new deployments.
-- Do not print secrets or full subscription URLs in logs.
+- Хранить бэкапы вне репозитория.
+- Шифровать бэкапы или ограничивать OS permissions.
+- Проверять возможность восстановления, а не только успешность backup command.
+- Фиксировать timestamps в UTC и Moscow time.
+- Фиксировать Git commit hashes.
+- Не печатать secrets или full subscription URLs в logs.
 
-## What Must Not Change Without Rollback Point
+## Что нельзя менять без точки отката
 
-- Xray inbound ports, tags, Reality params, routing, or firewall.
-- 3x-ui users, UUIDs, `subId`, expiry, enabled flags, inbound IDs, or limits.
-- balagan-sub `users` and `user_nodes`.
+- Xray inbound ports, tags, Reality params, routing, firewall.
+- 3x-ui users, UUIDs, `subId`, expiry, enabled flags, inbound IDs, limits.
+- `balagan-sub users` и `user_nodes`.
 - Bot SQLite `users.sub_token`.
 - Payment provider webhook URLs.
-- Telegram bot token or webhook URL.
-- Production `.env` values.
+- Telegram bot token/webhook URL.
+- Production `.env`.
 - Public subscription URL host/port/path.
 - DNS records.
 - Docker volumes.
 
-## Rollback Scenarios
+## Сценарии отката
 
-### Scenario 1: New Bot Fails, Old Access Still Works
+### Сценарий 1: новый bot не работает, старый доступ работает
 
-Symptoms:
+Симптомы:
 
-- Bot errors or wrong UI.
-- Existing subscription URLs still refresh.
-- 3x-ui/balagan-sub unchanged.
+- Bot возвращает errors или показывает неправильный UI.
+- Существующие subscription URLs продолжают обновляться.
+- 3x-ui и `balagan-sub` не изменены.
 
-Rollback:
+Откат:
 
-1. Stop new bot container.
-2. Start old `vpn_bot` image/container with old `.env`.
-3. Point Telegram webhook/polling back to old bot mode.
-4. Confirm `/start`, "Мой VPN", admin get-link, and payment flow.
+1. Остановить новый bot.
+2. Запустить старый `vpn_bot` со старым `.env`.
+3. Вернуть Telegram webhook/polling в старый режим bot.
+4. Проверить `/start`, "Мой VPN", admin get-link и payment flow.
 
-Validation:
+Проверка:
 
-- Existing users can fetch old `:2097/sub/<token>`.
-- No duplicate payment handling occurred.
-- Admin commands show expected old DB state.
+- Существующие users получают старый `:2097/sub/<token>`.
+- Нет повторной обработки payments.
+- Команды администратора показывают ожидаемое состояние old DB.
 
-### Scenario 2: New Subscription Service Emits Bad Links
+### Сценарий 2: новый subscription service отдает некорректные links
 
-Symptoms:
+Симптомы:
 
-- Client apps fail to refresh.
-- Decoded VLESS output misses `pbk`, `sid`, `flow`, host, port, or node.
-- New service returns wrong profile title or empty links.
+- Client apps не обновляют подписку.
+- Decoded VLESS output не содержит `pbk`, `sid`, `flow`, host, port или node.
+- Новый service возвращает неправильный profile title или пустые links.
 
-Rollback:
+Откат:
 
-1. Route subscription traffic back to old balagan-sub on `:2097`.
-2. Stop new subscription service writes.
-3. Restore old balagan-sub DB from pre-cutover backup only if old DB was changed.
-4. Verify old `/sub/<token>` output for sample active users.
+1. Вернуть subscription traffic на старый `balagan-sub :2097`.
+2. Остановить new subscription writes.
+3. Восстановить старую `balagan-sub` DB только если старая DB была изменена.
+4. Проверить old `/sub/<token>` output на sample active users.
 
-Validation:
+Проверка:
 
-- HTTP `200` from old `/sub/<token>`.
-- Decoded subscription contains expected VLESS links.
-- Anywhere Proxy and Hiddify refresh successfully for sample users.
+- Старый `/sub/<token>` возвращает HTTP `200`.
+- Decoded subscription содержит ожидаемые VLESS links.
+- Anywhere Proxy и Hiddify успешно обновляют подписку на sample users.
 
-### Scenario 3: Panel State Was Changed Incorrectly
+### Сценарий 3: panel state изменен некорректно
 
-Symptoms:
+Симптомы:
 
-- Users disabled unexpectedly.
-- UUID/subId mismatch.
-- Expiry shortened.
-- Inbound/client count changed unexpectedly.
+- Users отключены неожиданно.
+- UUID/subId не совпадают.
+- Expiry стал короче ожидаемого.
+- Inbound/client count изменился неожиданно.
 
-Rollback:
+Откат:
 
-1. Stop all new provisioning jobs immediately.
-2. Disable new bot/admin write paths.
-3. Restore 3x-ui DB from pre-change backup if panel supports safe restore and downtime is approved.
-4. If full DB restore is too risky, apply targeted restore from backup inventory:
+1. Немедленно остановить все новые provisioning jobs.
+2. Отключить новые bot/admin write paths.
+3. Восстановить 3x-ui DB из pre-change backup, если это безопасно и downtime approved.
+4. Если full DB restore слишком рискован, сделать targeted restore по backup inventory:
    - re-enable affected clients;
-   - restore old UUID/subId;
-   - restore old expiry;
-   - restore inbound association.
-5. Restore balagan-sub DB if token/UUID rows were changed.
+   - восстановить старый UUID/subId;
+   - восстановить old expiry;
+   - восстановить inbound association.
+5. Восстановить `balagan-sub` DB, если token/UUID rows были изменены.
 
-Validation:
+Проверка:
 
-- Affected users have matching bot token, balagan-sub token, 3x-ui `subId`, and UUID.
-- Generated subscription includes expected node UUIDs.
-- Users regain access in client apps.
+- У затронутых users совпадают bot token, `balagan-sub` token, 3x-ui `subId` и UUID.
+- Сгенерированная подписка содержит ожидаемые node UUIDs.
+- Users снова получают доступ в client apps.
 
-### Scenario 4: Payment Webhook Double-Processes or Fails
+### Сценарий 4: payment webhook обработан дважды или не обработан
 
-Symptoms:
+Симптомы:
 
-- Balance/payment duplicated.
-- Subscription extended twice.
-- Paid user not extended.
-- Provider retries webhooks.
+- Balance/payment продублирован.
+- Subscription продлена дважды.
+- Оплативший user не получил продление.
+- Provider повторяет webhooks.
 
-Rollback:
+Откат:
 
-1. Disable new payment webhook endpoint at reverse proxy/provider dashboard.
-2. Re-enable old payment path if it was disabled.
-3. Freeze admin financial grants except emergency manual fixes.
-4. Reconcile provider dashboard vs DB:
+1. Отключить новый payment webhook endpoint на reverse proxy или в provider dashboard.
+2. Вернуть старый payment path, если он был отключен.
+3. Заморозить admin financial grants, кроме emergency manual fixes.
+4. Сверить provider dashboard и DB:
    - Telegram charge id;
    - provider payment id;
    - idempotence key;
    - subscription extension days.
-5. Apply compensating ledger entries in new DB only after audit.
+5. Делать compensating ledger entries только после audit.
 
-Validation:
+Проверка:
 
-- Each provider payment maps to exactly one successful internal payment.
-- Active paid subscriptions have correct expiry.
-- No unpaid access is granted except documented manual grants.
+- Каждый provider payment соответствует ровно одному successful internal payment.
+- Active paid subscriptions имеют правильный expiry.
+- Unpaid access не выдан, кроме documented manual grants.
 
-### Scenario 5: Database Migration Corrupts Target Only
+### Сценарий 5: database migration испортила только target
 
-Symptoms:
+Симптомы:
 
-- New Postgres data wrong.
-- Old production DBs untouched.
+- Новые target data неверны.
+- Старые production DBs не изменены.
 
-Rollback:
+Откат:
 
-1. Drop or quarantine target Postgres database.
-2. Restore from pre-import target backup or rerun import from source backups.
-3. Keep old production live.
+1. Drop или quarantine target DB.
+2. Восстановить target из pre-import backup или повторить import из source backups.
+3. Оставить old production live.
 
-Validation:
+Проверка:
 
-- Old bot and balagan-sub continue working.
-- New import passes reconciliation before any further cutover attempt.
+- Old bot и `balagan-sub` продолжают работать.
+- New import проходит reconciliation перед следующей попыткой cutover.
 
-## User Access Verification Checklist
+## Чеклист проверки доступа пользователей
 
-For each sampled active user:
+Для sample active users:
 
-- Bot DB has `telegram_id`.
-- Bot DB has `sub_token`.
-- balagan-sub has same token.
-- balagan-sub has expected node rows.
-- 3x-ui has matching `subId`.
-- 3x-ui UUID matches balagan-sub UUID for the node.
-- 3x-ui client is enabled.
-- 3x-ui expiry is not earlier than expected.
-- `/sub/<token>` returns `200`.
-- Decoded subscription has VLESS links.
-- Link host/port/Reality params match expected node.
-- Client app refresh works.
+- Bot DB содержит `telegram_id`.
+- Bot DB содержит `sub_token`.
+- `balagan-sub` содержит тот же token.
+- `balagan-sub` содержит ожидаемые node rows.
+- 3x-ui содержит matching `subId`.
+- 3x-ui UUID совпадает с `balagan-sub` UUID для node.
+- 3x-ui client enabled.
+- 3x-ui expiry не раньше ожидаемого.
+- `/sub/<token>` возвращает `200`.
+- Decoded subscription содержит VLESS links.
+- Link host/port/Reality params соответствуют expected node.
+- Client app refresh работает.
 
-Sample groups:
+Группы sample users:
 
-- New active paid user.
-- Long-term active paid user.
-- Recently renewed user.
-- Expired user.
-- Disabled user.
-- Test user with NL+DE if present.
-- User with missing or suspicious payment history.
+- new active paid user;
+- long-term active paid user;
+- recently renewed user;
+- expired user;
+- disabled user;
+- test user with NL+DE, если есть;
+- user with missing or suspicious payment history.
 
-## Rollback Acceptance Criteria
+## Критерии успешного отката
 
-Rollback is successful when:
+Откат успешен, если:
 
-- Existing active users can refresh old production subscription URL.
-- At least sampled active users can connect through client apps.
-- Old bot can show "Мой VPN" and payment/admin state.
-- No new system is processing live payment webhooks.
-- No new provisioning job is writing to panel state.
-- Reconciliation report shows no additional active-user loss after rollback.
+- existing active users обновляют старый production subscription URL;
+- sample active users подключаются через client apps;
+- old bot показывает "Мой VPN" и payment/admin state;
+- new system не обрабатывает live payment webhooks;
+- new provisioning job не пишет в panel state;
+- reconciliation report не показывает дополнительную потерю active-user access после rollback.
 
-## Post-Rollback Actions
+## Действия после отката
 
-- Preserve failed migration logs and DB snapshots for analysis.
-- Do not retry cutover until root cause is documented.
-- Add a regression test or reconciliation check for the failure mode.
-- Rotate secrets only if they were exposed during incident handling.
-- Communicate only operationally necessary user-facing instructions; do not expose internal URLs, tokens, or panel details.
+- Сохранить failed migration logs и DB snapshots для анализа.
+- Не повторять cutover, пока root cause не documented.
+- Добавить regression test или reconciliation check для failure mode.
+- Rotating secrets выполнять только если они были exposed.
+- Сообщать пользователям только необходимые instructions; не раскрывать internal URLs, tokens или panel details.
 

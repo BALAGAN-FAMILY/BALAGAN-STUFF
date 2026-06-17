@@ -1,13 +1,15 @@
-# Architecture
+# Архитектура
 
-This directory is reserved for architecture notes for the future BALAGAN / STUFF platform.
+Рабочий язык документации проекта — русский язык.
 
-At this stage the repository is organizational only. It does not define a shared runtime, containers, database runtime, VPN runtime, payment runtime, or production deployment path.
+Этот каталог предназначен для архитектурных заметок будущей платформы BALAGAN / STUFF.
 
-Initial architecture work should focus on:
+На текущем этапе репозиторий является организационным. Он не задает общий runtime, контейнеры, runtime базы данных, VPN runtime, payment runtime или production deploy.
 
-- module boundaries;
-- ownership of bot, web, admin, billing, subscriptions, provisioning, and analytics;
-- safe migration boundaries between BALAGAN and StuffNET;
-- production constraints that must not be changed without a dedicated migration plan.
+Первые архитектурные документы должны описывать:
+
+- границы модулей;
+- ответственность `apps/bot`, `apps/web`, `apps/admin`, `services/billing`, `services/subscriptions`, `services/provisioning` и `services/analytics`;
+- безопасные границы переноса между BALAGAN и StuffNET;
+- production-ограничения, которые нельзя менять без отдельного migration plan и rollback point.
 

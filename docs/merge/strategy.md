@@ -1,47 +1,47 @@
-# Merge Strategy
+# Стратегия слияния
 
-The new shared BALAGAN / STUFF repository remains the organizational target for the merge.
+Новый общий репозиторий BALAGAN / STUFF остается организационной точкой для будущего слияния проектов.
 
-The first phase is deliberately conservative:
+Первый этап намеренно консервативный:
 
-- move structure, documentation, and safe non-production modules first;
-- do not move users;
-- do not move databases;
-- do not move secrets;
-- do not connect 3x-ui;
-- do not connect Xray;
-- do not deploy.
+- сначала переносим структуру, документацию и безопасные не-production модули;
+- не переносим пользователей;
+- не переносим базы данных;
+- не переносим секреты;
+- не подключаем 3x-ui;
+- не подключаем Xray;
+- не делаем deploy.
 
-## Source Roles
+## Роли исходных проектов
 
-BALAGAN remains the base for:
+BALAGAN остается основой для:
 
-- current production flow;
-- Telegram bot behavior;
-- web/legal/customer-facing content;
+- текущего production-flow;
+- Telegram bot;
+- web/legal/customer-facing материалов;
 - `balagan-sub`;
-- the current customer subscription flow.
+- текущего customer subscription flow.
 
-StuffNET is used as a source for:
+StuffNET используется как источник для:
 
 - billing concepts;
 - referral concepts;
 - backend service patterns;
 - admin concepts;
-- selected modules after code review and adaptation.
+- отдельных модулей после code review и адаптации.
 
-## Subscription Flow
+## Subscription flow
 
-`balagan-sub` and the current customer subscription flow stay unchanged until a separate design and migration decision is made.
+`balagan-sub` и текущий customer subscription flow остаются без изменений до отдельного решения по дизайну и миграции.
 
-3x-ui, Xray, users, payments, active subscriptions, ports, and production configs are not touched during this phase.
+3x-ui, Xray, пользователи, платежи, активные подписки, порты и production-конфиги на этом этапе не трогаются.
 
-## Merge Order
+## Порядок слияния
 
-1. Keep the clean repository structure.
-2. Bring over audit and planning documents.
-3. Build a module map for BALAGAN and StuffNET.
-4. Pick the first safe module with no production integrations.
-5. Adapt concepts into the new structure.
-6. Add tests and documentation before any production-facing work.
+1. Сохраняем чистую структуру репозитория.
+2. Переносим audit и planning документы.
+3. Готовим карту модулей BALAGAN и StuffNET.
+4. Выбираем первый безопасный модуль без production-интеграций.
+5. Адаптируем идеи в новую структуру.
+6. Добавляем тесты и документацию до любой production-facing работы.
 

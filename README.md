@@ -1,29 +1,34 @@
 # balagan-platform
 
-`balagan-platform` is the new shared BALAGAN / STUFF repository.
+`balagan-platform` — новый общий репозиторий BALAGAN / STUFF.
 
-The repository is intended for a gradual, controlled merge of the current BALAGAN project and selected ideas from StuffNET. Production remains in the old BALAGAN repository until a separate migration decision is made.
+Рабочий язык документации проекта — русский язык.
 
-StuffNET is used as a source of backend ideas, service boundaries, billing/referral patterns, admin concepts, and selected modules after review. BALAGAN remains the reference for the current bot/web experience and production customer subscription flow.
+Репозиторий нужен для постепенного и контролируемого слияния текущего проекта BALAGAN и отдельных идей/модулей из StuffNET. Production пока остается в старом репозитории BALAGAN. Этот репозиторий не является production-сервисом и не должен подключаться к реальным пользователям, подпискам, платежам, 3x-ui или Xray без отдельного решения.
 
-## Current Scope
+StuffNET используется как источник backend-идей: billing, referral, admin, service/repository-подход, webhook idempotency и модель подписок/устройств/нод. BALAGAN остается ориентиром для текущего bot/web, пользовательского сценария и production-flow.
 
-This repository currently contains only organizational structure and planning documents.
+## Текущий объем
 
-There is intentionally no shared runtime at this stage:
+Сейчас репозиторий содержит только организационную структуру и документы планирования.
 
-- no Docker;
-- no docker compose;
-- no FastAPI runtime;
-- no PostgreSQL runtime;
-- no Alembic runtime;
-- no shared runtime config package;
-- no shared runtime dependency package;
-- no VPN, 3x-ui, Xray, Marzban, payment, user, or subscription integration.
+На этом этапе намеренно не добавлены:
 
-The team is small, so developer environments will be handled individually for now. Runtime infrastructure can be added later as a separate decision.
+- Docker;
+- docker compose;
+- FastAPI runtime;
+- PostgreSQL runtime;
+- Alembic runtime;
+- общий runtime-пакет конфигурации;
+- общий runtime-пакет зависимостей;
+- VPN-логика;
+- платежные интеграции;
+- интеграции с 3x-ui, Xray или Marzban;
+- production deploy.
 
-## Repository Layout
+Команда небольшая, поэтому окружение разработчики настраивают локально сами. Общую runtime-инфраструктуру можно добавить позже отдельным решением.
+
+## Структура
 
 ```text
 balagan-platform/
@@ -50,18 +55,18 @@ balagan-platform/
 └── .env.example
 ```
 
-## Security Rules
+## Правила безопасности
 
-Never commit:
+Нельзя коммитить:
 
-- real `.env` files;
-- secrets or tokens;
-- user data;
-- production databases or dumps;
-- payment data;
-- 3x-ui, Xray, Marzban, or server configs;
-- private keys;
-- backups.
+- реальные `.env` файлы;
+- секреты и токены;
+- пользовательские данные;
+- production базы данных и дампы;
+- платежные данные;
+- production-конфиги 3x-ui, Xray, Marzban или серверов;
+- приватные ключи;
+- бэкапы.
 
-Production data and production configuration stay outside this repository.
+Production-данные и production-конфигурация должны оставаться вне этого репозитория.
 

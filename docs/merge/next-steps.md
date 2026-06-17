@@ -1,21 +1,21 @@
-# Next Steps
+# Следующие шаги
 
-1. Connect the new repository to GitHub.
-2. Commit the clean organizational structure.
-3. Move audit documents into `docs/audit/`.
-4. Prepare a module map for BALAGAN and StuffNET.
-5. Choose the first safe module for transfer.
-6. Start with billing/referral/admin concepts, without production integration.
-7. Prepare a dedicated data migration plan before any user transfer.
+1. Подключить новый репозиторий к GitHub.
+2. Закоммитить чистую организационную структуру.
+3. Перенести audit-документы в `docs/audit/`.
+4. Подготовить карту модулей BALAGAN и StuffNET.
+5. Выбрать первый безопасный модуль для переноса.
+6. Начать с billing/referral/admin concepts без production-интеграции.
+7. Подготовить отдельный data migration plan перед любым переносом пользователей.
 
-## Constraints
+## Ограничения
 
-- No production code transfer without review.
-- No users.
-- No databases.
-- No secrets.
-- No 3x-ui connection.
-- No Xray connection.
-- No deploy.
-- No Docker/runtime work in this phase.
+- Не переносить production-код без review и отдельного решения.
+- Не переносить пользователей.
+- Не переносить базы данных.
+- Не переносить секреты.
+- Не подключать 3x-ui.
+- Не подключать Xray.
+- Не делать deploy.
+- Не заниматься Docker/runtime на этом этапе.
 

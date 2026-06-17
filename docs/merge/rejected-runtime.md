@@ -1,29 +1,29 @@
-# Rejected Runtime Direction
+# Отклоненное runtime-направление
 
-The initial idea of creating a shared local runtime has been rejected for this phase.
+Идея создать общий локальный runtime отклонена для текущего этапа.
 
-Rejected items:
+Отклонены:
 
-- shared Docker setup;
+- общий Docker setup;
 - `docker compose`;
 - FastAPI/PostgreSQL scaffold;
 - Alembic runtime;
-- shared runtime environment for all developers;
+- общий runtime для всех разработчиков;
 - runtime `packages/config`;
 - runtime `packages/shared`;
 - health endpoints;
-- containers.
+- контейнеры.
 
-## Reason
+## Причина
 
-The team is small, and developer environments can be configured individually.
+Команда небольшая, и окружение разработчики могут настраивать индивидуально.
 
-Right now the higher priority is careful code and data merge planning:
+Сейчас важнее аккуратно спланировать слияние кода и данных:
 
-- preserve current BALAGAN production behavior;
-- avoid touching users and subscriptions;
-- avoid moving secrets or databases;
-- choose safe modules one by one.
+- сохранить текущее production-поведение BALAGAN;
+- не трогать пользователей и подписки;
+- не переносить секреты или базы данных;
+- выбирать безопасные модули по одному.
 
-Runtime infrastructure can be added later as a separate, explicit decision.
+Runtime-инфраструктуру можно добавить позже отдельным явным решением.
 
