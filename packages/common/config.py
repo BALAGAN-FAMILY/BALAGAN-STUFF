@@ -13,6 +13,10 @@ class Settings(BaseSettings):
 
     app_env: str = Field(default="development", alias="APP_ENV")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    internal_http_timeout_seconds: float = Field(
+        default=5.0,
+        alias="INTERNAL_HTTP_TIMEOUT_SECONDS",
+    )
 
     core_api_host: str = Field(default="0.0.0.0", alias="CORE_API_HOST")
     core_api_port: int = Field(default=8000, alias="CORE_API_PORT")

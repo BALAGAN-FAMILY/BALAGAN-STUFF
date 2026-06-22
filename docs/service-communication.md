@@ -34,14 +34,22 @@ GET /sub/{token}
 
 - `/api/health` -> `core-api`
 - `/subscriptions/health` -> `subscriptions-api`
+- `/api/internal/check-subscriptions` -> `core-api`, который дальше вызывает `subscriptions-api`
 
 ## Ожидаемые связи
 
 - Telegram Bot -> Core API
 - Core API -> Subscriptions API
+- Provisioner -> Subscriptions API
 - Provisioner -> external VPN node APIs
 - Nginx -> Core API для публичного API-трафика
 - Nginx -> Subscriptions API для публичных subscription requests
+
+На текущем этапе эти связи минимально подтверждаются так:
+
+- `telegram-bot` при старте делает internal health-check в `core-api`
+- `core-api` отдает `/internal/check-subscriptions` и внутри вызывает `subscriptions-api`
+- `provisioner` при старте делает internal ping в `subscriptions-api`
 
 ## Запрещенные связи
 
@@ -61,9 +69,21 @@ GET /sub/{token}
 - `packages/common` для shared config и error primitives
 - `apps/*/adapters` или `apps/*/clients` для конкретных интеграций
 
+Для текущего skeleton используются:
+
+- `packages/common/http.py` для shared HTTP client utilities
+- `packages/contracts/health.py` для health DTO
+- `packages/contracts/internal.py` для internal response DTO
+
 ## Правила надежности
 
 - Calls, связанные с payments, должны быть idempotent.
 - Calls, связанные с provisioning, должны быть idempotent.
 - Retry-поведение не должно создавать duplicate subscriptions или duplicate node clients.
 - Timeouts и failures должны обрабатываться явно, когда начнется реализация.
+
+Текущие internal clients уже используют:
+
+- `httpx`
+- явный timeout из `INTERNAL_HTTP_TIMEOUT_SECONDS`
+- безопасную ошибку вида `subscriptions-api unavailable` без утечки внутренней инфраструктурной детали

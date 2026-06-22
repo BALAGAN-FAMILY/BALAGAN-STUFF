@@ -10,6 +10,8 @@ services:
     environment:
       APP_MODULE: apps.core_api.main:app
     depends_on:
+      subscriptions-api:
+        condition: service_started
       postgres:
         condition: service_healthy
       redis:
@@ -56,6 +58,8 @@ services:
     env_file:
       - .env.example
     depends_on:
+      subscriptions-api:
+        condition: service_started
       postgres:
         condition: service_healthy
       redis:
@@ -83,11 +87,11 @@ services:
     image: nginx:1.27-alpine
     depends_on:
       core-api:
-        condition: service_started
+        condition: service_healthy
       subscriptions-api:
-        condition: service_started
+        condition: service_healthy
     ports:
-      - "${NGINX_HTTP_PORT:-8080}:80"
+      - "${NGINX_HTTP_PORT:-80}:80"
     volumes:
       - ./docker/nginx/dev.conf:/etc/nginx/conf.d/default.conf:ro
 

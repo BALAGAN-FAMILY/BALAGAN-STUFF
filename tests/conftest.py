@@ -9,8 +9,8 @@ from apps.core_api.main import create_app as create_core_app
 from apps.subscriptions_api.main import create_app as create_subscriptions_app
 
 
-def create_core_client() -> TestClient:
-    return TestClient(create_core_app())
+def create_core_client(app=None) -> TestClient:
+    return TestClient(app or create_core_app())
 
 
 def create_subscriptions_client() -> TestClient:
@@ -19,7 +19,7 @@ def create_subscriptions_client() -> TestClient:
 
 @pytest.fixture
 def e2e_base_url() -> str:
-    return os.getenv("E2E_BASE_URL", "http://127.0.0.1:8080")
+    return os.getenv("E2E_BASE_URL", "http://127.0.0.1")
 
 
 def wait_for_url(url: str, timeout_seconds: float = 30.0) -> httpx.Response:

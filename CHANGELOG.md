@@ -16,3 +16,6 @@
 - Начальный каркас каталогов `apps`, `packages`, `deploy`, `docs` и `tests`
 - Минимальный containerized development skeleton для `core-api`, `subscriptions-api`, `telegram-bot`, `provisioner`, `postgres`, `redis` и `nginx`
 - Health endpoints и базовые integration tests
+- Минимальные internal HTTP clients и DTO для связи `telegram-bot -> core-api`, `core-api -> subscriptions-api` и `provisioner -> subscriptions-api`
+- Internal endpoint `core-api /internal/check-subscriptions` и `subscriptions-api /internal/ping`
+- Тесты для mocked internal clients и e2e-проверка internal route через `nginx`
