@@ -1,4 +1,4 @@
-PYTHON ?= python
+PYTHON ?= py -3.12
 
 .PHONY: install lint test dev
 
