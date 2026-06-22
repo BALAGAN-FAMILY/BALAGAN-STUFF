@@ -1,7 +1,16 @@
-# Placeholder Makefile for future repository automation.
-# Commands are intentionally deferred until implementation begins.
+PYTHON ?= python
 
-.PHONY: help
+.PHONY: install lint test dev
 
-help:
-	@echo "BALAGAN repository scaffold only. No build targets implemented yet."
+install:
+	$(PYTHON) -m pip install --upgrade pip
+	$(PYTHON) -m pip install -e .[dev]
+
+lint:
+	$(PYTHON) -m ruff check .
+
+test:
+	$(PYTHON) -m pytest
+
+dev:
+	docker compose -f docker-compose.dev.yml up --build

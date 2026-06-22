@@ -1,3 +1,95 @@
-# Placeholder only.
-# Phase 1 requires separate containers for main services,
-# but docker-compose implementation is intentionally deferred.
+name: balagan-dev
+
+services:
+  core-api:
+    build:
+      context: .
+      dockerfile: docker/core-api.Dockerfile
+    env_file:
+      - .env.example
+    environment:
+      APP_MODULE: apps.core_api.main:app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  subscriptions-api:
+    build:
+      context: .
+      dockerfile: docker/subscriptions-api.Dockerfile
+    env_file:
+      - .env.example
+    environment:
+      APP_MODULE: apps.subscriptions_api.main:app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  telegram-bot:
+    build:
+      context: .
+      dockerfile: docker/telegram-bot.Dockerfile
+    env_file:
+      - .env.example
+    depends_on:
+      core-api:
+        condition: service_started
+
+  provisioner:
+    build:
+      context: .
+      dockerfile: docker/provisioner.Dockerfile
+    env_file:
+      - .env.example
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-balagan}
+      POSTGRES_USER: ${POSTGRES_USER:-balagan}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-balagan} -d ${POSTGRES_DB:-balagan}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+
+  nginx:
+    image: nginx:1.27-alpine
+    depends_on:
+      core-api:
+        condition: service_started
+      subscriptions-api:
+        condition: service_started
+    ports:
+      - "${NGINX_HTTP_PORT:-8080}:80"
+    volumes:
+      - ./docker/nginx/dev.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  postgres_data:

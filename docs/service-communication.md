@@ -30,6 +30,11 @@ GET /sub/{token}
 
 Ожидается, что Nginx будет маршрутизировать `/sub/*` в `subscriptions-api`, но сама routing-реализация намеренно отложена.
 
+Для текущего dev skeleton через Nginx уже доступны минимальные health-маршруты:
+
+- `/api/health` -> `core-api`
+- `/subscriptions/health` -> `subscriptions-api`
+
 ## Ожидаемые связи
 
 - Telegram Bot -> Core API

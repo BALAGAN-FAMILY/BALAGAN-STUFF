@@ -14,3 +14,5 @@
 - Базовые указания по безопасности и deployment
 - GitHub templates для задач и pull requests
 - Начальный каркас каталогов `apps`, `packages`, `deploy`, `docs` и `tests`
+- Минимальный containerized development skeleton для `core-api`, `subscriptions-api`, `telegram-bot`, `provisioner`, `postgres`, `redis` и `nginx`
+- Health endpoints и базовые integration tests

@@ -142,4 +142,21 @@ adapters / clients
 
 ## Текущий статус
 
-Репозиторий намеренно не содержит реализованного application code. Текущая задача — зафиксировать структуру, архитектурные ограничения и правила командной работы до начала разработки сервисов.
+В репозитории есть минимальный containerized development skeleton без business logic:
+
+- `core-api` — FastAPI-приложение с `GET /health`;
+- `subscriptions-api` — FastAPI-приложение с `GET /health`;
+- `telegram-bot` — отдельный контейнер с placeholder startup loop;
+- `provisioner` — отдельный контейнер с placeholder startup loop;
+- `postgres`, `redis` и `nginx` — сервисы для локального dev-окружения.
+
+Реальные payments, subscriptions, Telegram flows, provisioning logic, Xray/3x-ui integration и RU Hub пока не реализованы.
+
+## Локальные команды
+
+```bash
+make install
+make lint
+make test
+make dev
+```
