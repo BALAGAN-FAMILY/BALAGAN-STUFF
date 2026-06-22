@@ -26,8 +26,8 @@ RU Hub не входит в Phase 1 и не должен добавляться 
 4. Каждый основной компонент должен запускаться в собственном контейнере.
 5. VPN-трафик не должен проходить через Core API, Subscriptions API или Telegram Bot.
 6. Subscriptions API обслуживает `GET /sub/{token}`.
-7. Core API отвечает за users, payments, balance, plans и referrals.
-8. Subscriptions API отвечает за subscriptions, tokens, active profiles и subscription output.
+7. Core API отвечает за users, payments, balance, plans, referrals, payment_events и audit_logs.
+8. Subscriptions API отвечает за subscriptions, tokens, active profiles, subscription output, vpn_nodes, vpn_clients и provisioning_jobs.
 9. Provisioner отвечает за создание, обновление и отключение VPN-клиентов на нодах.
 10. Сервисы общаются через internal URLs.
 11. Все service URLs должны конфигурироваться через переменные окружения.
@@ -71,6 +71,8 @@ RU Hub не входит в Phase 1 и не должен добавляться 
 - balance
 - plans
 - referrals
+- payment_events
+- audit_logs
 - координацию с Subscriptions API после успешных payment events
 
 Не отвечает за:
@@ -86,6 +88,9 @@ RU Hub не входит в Phase 1 и не должен добавляться 
 - subscription tokens
 - active profile aggregation
 - subscription output generation
+- vpn_nodes
+- vpn_clients
+- provisioning_jobs
 - публичную выдачу по `GET /sub/{token}`
 
 Не отвечает за:
@@ -103,6 +108,8 @@ RU Hub не входит в Phase 1 и не должен добавляться 
 
 Bot handlers должны вызывать service clients и не должны содержать business logic.
 
+Telegram Bot не должен получать direct PostgreSQL access.
+
 ### Provisioner
 
 Отвечает за:
@@ -113,6 +120,8 @@ Bot handlers должны вызывать service clients и не должны 
 - retry обработки временных ошибок на нодах
 
 Provisioning-операции должны быть idempotent.
+
+Provisioner может обращаться только к provisioning-related tables.
 
 ## Внутреннее взаимодействие сервисов
 
@@ -126,6 +135,34 @@ SUBSCRIPTIONS_API_INTERNAL_URL=http://subscriptions-api:8001
 ```
 
 Ни один сервис не должен предполагать фиксированные IP-адреса или конкретный production domain.
+
+## Database Foundation
+
+В Phase 1 допускается общий PostgreSQL instance, но сервисы обязаны соблюдать logical ownership таблиц.
+
+Core API владеет таблицами:
+
+- `users`
+- `plans`
+- `payments`
+- `payment_events`
+- `audit_logs`
+
+Subscriptions API владеет таблицами:
+
+- `subscriptions`
+- `subscription_tokens`
+- `vpn_nodes`
+- `vpn_clients`
+- `provisioning_jobs`
+
+Правила:
+
+- Общая БД не отменяет service boundaries.
+- Business rules остаются внутри соответствующих сервисов.
+- Database access должен идти через repositories.
+- Изменения схемы должны проходить через Alembic migrations.
+- Telegram Bot не должен получать direct PostgreSQL access.
 
 ## Стиль проектирования
 
@@ -143,11 +180,11 @@ adapters / clients
 
 Правила слоев:
 
-- `api` или `handlers`: разбор транспорта, базовая валидация, формирование ответа;
-- `services`: use cases и orchestration;
-- `repositories`: доступ к данным;
-- `domain`: entities, value objects, policies, invariants;
-- `adapters` или `clients`: внешние системы и внутренние интеграции.
+- `api` или `handlers`: разбор транспорта, базовая валидация, формирование ответа
+- `services`: use cases и orchestration
+- `repositories`: доступ к данным
+- `domain`: entities, value objects, policies, invariants
+- `adapters` или `clients`: внешние системы и внутренние интеграции
 
 ## Переносимость
 
@@ -155,9 +192,9 @@ adapters / clients
 
 Обязательные правила переносимости:
 
-- все URLs приходят из переменных окружения;
-- нельзя хардкодить IP-адреса;
-- нельзя хардкодить production domains;
-- нельзя зависеть от machine-specific paths;
-- runtime-зависимости должны быть container-friendly;
-- topology сервисов должна воспроизводиться на другом хосте.
+- все URLs приходят из переменных окружения
+- нельзя хардкодить IP-адреса
+- нельзя хардкодить production domains
+- нельзя зависеть от machine-specific paths
+- runtime-зависимости должны быть container-friendly
+- topology сервисов должна воспроизводиться на другом хосте

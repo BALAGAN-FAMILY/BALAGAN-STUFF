@@ -43,8 +43,21 @@ class Settings(BaseSettings):
         default="http://provisioner:8003",
         alias="PROVISIONER_INTERNAL_URL",
     )
+    postgres_host: str = Field(default="postgres", alias="POSTGRES_HOST")
+    postgres_port: int = Field(default=5432, alias="POSTGRES_PORT")
+    postgres_db: str = Field(default="balagan", alias="POSTGRES_DB")
+    postgres_user: str = Field(default="balagan", alias="POSTGRES_USER")
+    postgres_password: str = Field(default="change-me", alias="POSTGRES_PASSWORD")
+    database_url: str = Field(
+        default="postgresql+psycopg://balagan:change-me@postgres:5432/balagan",
+        alias="DATABASE_URL",
+    )
+    test_database_url: str = Field(
+        default="postgresql+psycopg://balagan:change-me@postgres:5432/balagan_test",
+        alias="TEST_DATABASE_URL",
+    )
     postgres_internal_url: str = Field(
-        default="postgresql://balagan:change_me@postgres:5432/balagan",
+        default="postgresql://balagan:change-me@postgres:5432/balagan",
         alias="POSTGRES_INTERNAL_URL",
     )
     redis_internal_url: str = Field(

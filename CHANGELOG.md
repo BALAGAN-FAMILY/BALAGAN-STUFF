@@ -19,3 +19,5 @@
 - Минимальные internal HTTP clients и DTO для связи `telegram-bot -> core-api`, `core-api -> subscriptions-api` и `provisioner -> subscriptions-api`
 - Internal endpoint `core-api /internal/check-subscriptions` и `subscriptions-api /internal/ping`
 - Тесты для mocked internal clients и e2e-проверка internal route через `nginx`
+- Начальный PostgreSQL foundation на SQLAlchemy 2.x и Alembic
+- ORM models, repositories и initial migration для Phase 1 shared database с logical ownership
