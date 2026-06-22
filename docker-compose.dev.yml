@@ -1,0 +1,3 @@
+# Placeholder only.
+# Phase 1 requires separate containers for main services,
+# but docker-compose implementation is intentionally deferred.
