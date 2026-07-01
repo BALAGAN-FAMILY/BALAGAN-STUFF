@@ -1,0 +1,147 @@
+# Развёртывание BALAGAN
+
+---
+
+## Core Server
+
+Core Server — единственный VPS с управляющей логикой.
+Конкретный IP, провайдер и технические характеристики определяются
+при развёртывании и не хранятся в документации репозитория.
+
+Минимальные требования:
+- CPU: 2 vCPU
+- RAM: 2 GB
+- Диск: 20 GB SSD
+- ОС: Ubuntu 22.04 / 24.04 LTS
+
+---
+
+## Директория проекта на сервере
+
+```
+/opt/balagan/
+├── app/         ← git clone репозитория
+├── logs/
+├── backups/
+└── scripts/
+```
+
+---
+
+## Первый запуск
+
+```bash
+# 1. Клонировать репозиторий
+git clone git@github.com:Tim2la/BALAGAN-STUFF.git /opt/balagan/app
+cd /opt/balagan/app
+
+# 2. Создать .env из примера
+cp .env.example .env
+# Заполнить все переменные в .env
+
+# 3. Запустить
+docker compose up -d
+
+# 4. Применить миграции
+docker compose exec backend alembic upgrade head
+
+# 5. Проверить
+docker compose ps
+```
+
+---
+
+## Переменные окружения (.env)
+
+```bash
+# === CORE ===
+APP_ENV=production
+LOG_LEVEL=INFO
+
+# === PostgreSQL ===
+POSTGRES_DB=balagan
+POSTGRES_USER=balagan
+POSTGRES_PASSWORD=          # сгенерировать: openssl rand -base64 32 | tr -d '=+/' | cut -c1-32
+POSTGRES_HOST=postgres
+POSTGRES_PORT=5432
+DATABASE_URL=postgresql+asyncpg://balagan:POSTGRES_PASSWORD@postgres:5432/balagan
+
+# === Backend ===
+BACKEND_SECRET_KEY=         # openssl rand -hex 32
+BACKEND_HOST=0.0.0.0
+BACKEND_PORT=8000
+
+# === Telegram Bot ===
+TELEGRAM_BOT_TOKEN=
+ADMIN_IDS=                  # telegram_id через запятую
+
+# === Robokassa ===
+ROBOKASSA_MERCHANT_LOGIN=
+ROBOKASSA_PASSWORD1=
+ROBOKASSA_PASSWORD2=
+ROBOKASSA_TEST_MODE=false
+
+# === Sub Hub ===
+SUB_HUB_HOST=0.0.0.0
+SUB_HUB_PORT=2097
+BACKEND_INTERNAL_URL=http://backend:8000
+
+# === Provisioner ===
+PROVISIONER_POLL_INTERVAL=5         # секунды
+PROVISIONER_RECONCILE_INTERVAL=1800 # секунды (30 мин)
+```
+
+Credentials VPN-нод (panel login/password) добавляются в `.env` отдельно
+при регистрации каждой ноды. Формат определяется в docs/vpn.md.
+
+---
+
+## Docker Compose сервисы
+
+| Сервис | Образ | Порты | Зависимости |
+|---|---|---|---|
+| postgres | postgres:16-alpine | 127.0.0.1:5432 | — |
+| backend | ./backend | 127.0.0.1:8000 | postgres |
+| provisioner | ./provisioner | — | backend |
+| telegram_bot | ./telegram_bot | — | backend |
+| sub_hub | ./sub_hub | 0.0.0.0:2097 | backend |
+
+---
+
+## Обновление
+
+```bash
+cd /opt/balagan/app
+git pull origin main
+docker compose build
+docker compose up -d
+docker compose exec backend alembic upgrade head
+docker compose ps
+```
+
+---
+
+## Порты
+
+| Порт | Сервис | Доступ |
+|---|---|---|
+| 22 | SSH | Только авторизованные ключи |
+| 80 | Nginx (HTTP → HTTPS) | Открыт |
+| 443 | Nginx (HTTPS) | Открыт |
+| 2097 | Sub Hub | Открыт (subscription links) |
+| 5432 | PostgreSQL | 127.0.0.1 only |
+| 8000 | Backend | 127.0.0.1 only (через Nginx) |
+
+---
+
+## Бэкапы
+
+```bash
+# Ручной бэкап PostgreSQL
+/opt/balagan/scripts/backup.sh
+
+# Автоматический (cron, каждую ночь в 03:00)
+0 3 * * * /opt/balagan/scripts/backup.sh
+```
+
+Бэкапы сохраняются в `/opt/balagan/backups/` и не входят в Git.

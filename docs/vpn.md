@@ -1,0 +1,111 @@
+# VPN-ноды BALAGAN
+
+---
+
+## Принцип работы нод
+
+Каждая VPN-нода — отдельный VPS с установленным 3x-ui + Xray.
+Ноды регистрируются в Backend через таблицу `vpn_nodes`.
+Состав нод (количество, геолокации, IP) определяется при развёртывании
+и не хранится в коде или документации репозитория.
+
+Provisioner управляет нодами централизованно.
+Нода не знает о существовании других нод.
+Нода не содержит бизнес-логики.
+
+---
+
+## Протокол
+
+Все ноды используют единый стек:
+
+```
+Protocol:  VLESS
+Transport: TCP
+TLS:       Reality (XTLS)
+Flow:      xtls-rprx-vision
+```
+
+Параметры Reality (PBK, SID, SNI, Fingerprint) уникальны для каждой ноды
+и хранятся в таблице `vpn_nodes` в PostgreSQL.
+
+---
+
+## Структура 3x-ui на ноде
+
+```
+Один inbound per нода:
+  Тип:     vless
+  Network: tcp
+  TLS:     reality
+
+Клиент в inbound = один пользователь BALAGAN.
+Идентификатор клиента в 3x-ui: email формата {user_id}@balagan.vpn
+```
+
+---
+
+## Добавление новой ноды
+
+1. Создать VPS (минимум 1 CPU / 512 MB RAM).
+2. Установить 3x-ui.
+3. Создать inbound: VLESS, TCP, Reality. Запомнить Inbound ID.
+4. Настроить access.log в Xray (обязательно для limitIp).
+5. Добавить запись в таблицу `vpn_nodes` через Backend Admin API или SQL.
+6. Provisioner автоматически начнёт создавать клиентов на новой ноде
+   при следующем reconciliation.
+
+---
+
+## Xray access.log (limitIp)
+
+Для работы ограничения одновременных устройств необходим access.log.
+
+В настройках Xray (3x-ui → Settings → Xray Configs):
+```json
+{
+  "log": {
+    "access": "/var/log/xray/access.log",
+    "loglevel": "warning"
+  }
+}
+```
+
+Без настроенного access.log ограничение `limitIp` не работает.
+
+---
+
+## Критические особенности 3x-ui
+
+**UUID ротация:**
+3x-ui генерирует новый UUID при каждом `update` клиента.
+Provisioner после каждого update читает актуальный UUID и обновляет
+`vpn_clients.xray_uuid` в PostgreSQL.
+
+**Email (идентификатор клиента):**
+Клиент в 3x-ui идентифицируется по `email`, не по UUID.
+Формат: `{user_id}@balagan.vpn`. Email не изменяется.
+
+**CSRF:**
+Каждый запрос к panel API требует CSRF-токен.
+Xray Client получает его при аутентификации и прикладывает к запросам.
+Сессия действует 6 часов, при 401/403/404 — автоматический reauth.
+
+---
+
+## Регистрация ноды: обязательные поля
+
+При добавлении ноды в таблицу `vpn_nodes` обязательно указать:
+
+| Поле | Описание |
+|---|---|
+| name | Уникальный идентификатор (например: `eu-nl-1`) |
+| display_name | Название для пользователей (например: `Европа 🌍`) |
+| host | IP-адрес VPS |
+| xray_port | Порт Xray на VPS |
+| panel_url | URL панели 3x-ui |
+| panel_inbound_id | ID inbound в 3x-ui |
+| reality_pbk | Public key Reality |
+| reality_sid | Short ID Reality |
+| reality_sni | SNI (домен для маскировки) |
+| limit_ip | Максимум устройств (по умолчанию: 2) |

@@ -1,72 +1,99 @@
-# balagan-platform
+# BALAGAN
 
-`balagan-platform` — новый общий репозиторий BALAGAN / STUFF.
+BALAGAN — VPN-сервис на базе VLESS + Reality. Telegram-бот, автоматическое управление
+подписками, поддержка нескольких VPN-нод в разных геолокациях.
 
-Рабочий язык документации проекта — русский язык.
+Проект строится с нуля. Рабочий язык документации — русский.
 
-Репозиторий нужен для постепенного и контролируемого слияния текущего проекта BALAGAN и отдельных идей/модулей из StuffNET. Production пока остается в старом репозитории BALAGAN. Этот репозиторий не является production-сервисом и не должен подключаться к реальным пользователям, подпискам, платежам, 3x-ui или Xray без отдельного решения.
+---
 
-StuffNET используется как источник backend-идей: billing, referral, admin, service/repository-подход, webhook idempotency и модель подписок/устройств/нод. BALAGAN остается ориентиром для текущего bot/web, пользовательского сценария и production-flow.
+## Архитектура
 
-## Текущий объем
+Система разделена на два слоя:
 
-Сейчас репозиторий содержит только организационную структуру и документы планирования.
+- **Core Server** — управляет бизнес-логикой, хранит данные, оркестрирует ноды.
+- **VPN-ноды** — отдельные VPS в разных геолокациях, полностью независимы.
 
-На этом этапе намеренно не добавлены:
+Подробнее: [docs/architecture.md](docs/architecture.md)
 
-- Docker;
-- docker compose;
-- FastAPI runtime;
-- PostgreSQL runtime;
-- Alembic runtime;
-- общий runtime-пакет конфигурации;
-- общий runtime-пакет зависимостей;
-- VPN-логика;
-- платежные интеграции;
-- интеграции с 3x-ui, Xray или Marzban;
-- production deploy.
+---
 
-Команда небольшая, поэтому окружение разработчики настраивают локально сами. Общую runtime-инфраструктуру можно добавить позже отдельным решением.
+## Структура репозитория
 
-## Структура
-
-```text
-balagan-platform/
-├── apps/
-│   ├── bot/
-│   ├── web/
-│   └── admin/
-├── services/
-│   ├── billing/
-│   ├── subscriptions/
-│   ├── provisioning/
-│   └── analytics/
-├── docs/
-│   ├── audit/
-│   ├── architecture/
-│   ├── merge/
-│   └── legal/
-├── scripts/
-│   ├── migration/
-│   ├── maintenance/
-│   └── backup/
-├── README.md
-├── .gitignore
-└── .env.example
 ```
+BALAGAN-STUFF/
+├── backend/          ← FastAPI: API, бизнес-логика, Source of Truth
+├── provisioner/      ← фоновый worker, управляет VPN-нодами
+├── telegram_bot/     ← пользовательский интерфейс (aiogram)
+├── sub_hub/          ← выдача subscription-ссылок (VLESS URI)
+├── infra/            ← Nginx, PostgreSQL init.sql
+├── docs/             ← вся документация
+│   ├── adr/          ← Architecture Decision Records
+│   └── archive/      ← исторические документы
+├── scripts/          ← bash-скрипты операций
+├── docker-compose.yml
+├── docker-compose.dev.yml
+├── Makefile
+├── .env.example
+└── README.md
+```
+
+---
+
+## Документация
+
+| Документ | Содержание |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Общая архитектура системы |
+| [docs/backend.md](docs/backend.md) | Backend: структура, API, слои |
+| [docs/database.md](docs/database.md) | PostgreSQL: схема, таблицы, индексы |
+| [docs/provisioner.md](docs/provisioner.md) | Provisioner: worker, reconciler, Xray Client |
+| [docs/subscription.md](docs/subscription.md) | Subscription Hub: VLESS URI |
+| [docs/vpn.md](docs/vpn.md) | VPN-ноды: протокол, 3x-ui, добавление нод |
+| [docs/payments.md](docs/payments.md) | Платёжная система: Robokassa |
+| [docs/deployment.md](docs/deployment.md) | Развёртывание: Docker Compose, окружение |
+| [docs/roadmap.md](docs/roadmap.md) | Roadmap и этапы реализации |
+
+### Architecture Decision Records
+
+| ADR | Решение |
+|---|---|
+| [ADR 0001](docs/adr/0001-core-server.md) | Архитектура Core Server |
+| [ADR 0002](docs/adr/0002-source-of-truth.md) | Backend + PostgreSQL как Source of Truth |
+| [ADR 0003](docs/adr/0003-provisioner.md) | Provisioner как отдельный сервис |
+| [ADR 0004](docs/adr/0004-node-architecture.md) | Независимость VPN-нод |
+| [ADR 0005](docs/adr/0005-project-structure.md) | Структура репозитория |
+
+---
+
+## Быстрый старт
+
+```bash
+# 1. Клонировать репозиторий
+git clone git@github.com:Tim2la/BALAGAN-STUFF.git
+cd BALAGAN-STUFF
+
+# 2. Создать .env из примера
+cp .env.example .env
+# Заполнить значения в .env
+
+# 3. Запустить
+docker compose up -d
+
+# 4. Применить миграции
+docker compose exec backend alembic upgrade head
+```
+
+Подробнее: [docs/deployment.md](docs/deployment.md)
+
+---
 
 ## Правила безопасности
 
 Нельзя коммитить:
 
 - реальные `.env` файлы;
-- секреты и токены;
-- пользовательские данные;
-- production базы данных и дампы;
-- платежные данные;
-- production-конфиги 3x-ui, Xray, Marzban или серверов;
-- приватные ключи;
-- бэкапы.
-
-Production-данные и production-конфигурация должны оставаться вне этого репозитория.
-
+- секреты, токены, пароли;
+- production-конфиги серверов и нод;
+- приватные ключи (`.pem`, `.key`);
+- дампы баз данных и бэкапы.
