@@ -91,11 +91,13 @@ class Plan(Base):
 # subscriptions
 # ---------------------------------------------------------------------------
 
+_ENUM_VALUES = lambda x: [e.value for e in x]  # noqa: E731
+
 _subscription_status_type = SAEnum(
     SubscriptionStatus,
     name="subscription_status",
-    create_constraint=True,
     native_enum=True,
+    values_callable=_ENUM_VALUES,
 )
 
 
@@ -154,15 +156,15 @@ class Subscription(Base):
 _payment_provider_type = SAEnum(
     PaymentProvider,
     name="payment_provider",
-    create_constraint=True,
     native_enum=True,
+    values_callable=_ENUM_VALUES,
 )
 
 _payment_status_type = SAEnum(
     PaymentStatus,
     name="payment_status",
-    create_constraint=True,
     native_enum=True,
+    values_callable=_ENUM_VALUES,
 )
 
 
@@ -363,15 +365,15 @@ class SubscriptionToken(Base):
 _job_operation_type = SAEnum(
     JobOperation,
     name="job_operation",
-    create_constraint=True,
     native_enum=True,
+    values_callable=_ENUM_VALUES,
 )
 
 _job_status_type = SAEnum(
     JobStatus,
     name="job_status",
-    create_constraint=True,
     native_enum=True,
+    values_callable=_ENUM_VALUES,
 )
 
 
