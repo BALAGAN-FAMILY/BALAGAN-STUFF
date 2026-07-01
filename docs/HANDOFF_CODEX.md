@@ -26,6 +26,8 @@
 | Миграция 0001_initial (10 таблиц) | ✅ Завершено | `984226a` |
 | Repository Layer (11 репозиториев) | ✅ Завершено | `cbbcdcb` |
 | Integration tests (27 тестов) | ✅ Завершено | `cbbcdcb` |
+| Service Layer + Robokassa adapter | ✅ Завершено | текущий этап |
+| Integration tests Service Layer | ✅ Завершено | текущий этап |
 
 ### Что протестировано
 
@@ -44,18 +46,16 @@
 
 ### Что НЕ реализовано (в порядке очерёдности)
 
-1. **Service Layer** — следующий этап (подробно в разделе 7)
-2. API v1 endpoints (users, plans, subscriptions, payments, tokens)
-3. Internal API (provisioner jobs, vpn-clients, subscription-bundle)
-4. Robokassa webhook
-5. Robokassa adapter (build_invoice_url, verify_webhook_signature)
-6. Dockerfile для Backend
-7. docker-compose.yml
-8. Provisioner (отдельный сервис)
-9. Subscription Hub (отдельный сервис)
-10. Telegram Bot (отдельный сервис)
-11. Nginx + TLS конфигурация
-12. Применение миграции на production Core Server
+1. API v1 endpoints (users, plans, subscriptions, payments, tokens)
+2. Internal API (provisioner jobs, vpn-clients, subscription-bundle)
+3. Robokassa webhook
+4. Dockerfile для Backend
+5. docker-compose.yml
+6. Provisioner (отдельный сервис)
+7. Subscription Hub (отдельный сервис)
+8. Telegram Bot (отдельный сервис)
+9. Nginx + TLS конфигурация
+10. Применение миграции на production Core Server
 
 ---
 
@@ -150,17 +150,18 @@ AuditLogRepository          create
 
 **Правило**: репозитории содержат только SQL-запросы. Никакой логики.
 
-### Service Layer (НЕ реализован — следующий шаг)
+### Service Layer (реализован)
 
 Бизнес-логика. Каждый service получает AsyncSession, создаёт нужные репозитории, оркестрирует операции.
 
-Планируемые services:
+Реализованные services:
 - `UserService` — upsert, get_by_telegram_id, ban
 - `PlanService` — list_active, get_by_code
 - `SubscriptionService` — activate_or_extend, expire_batch, get_active
 - `PaymentService` — initiate, process_webhook (Robokassa)
 - `TokenService` — get_or_create, revoke, get_bundle_data
 - `ProvisioningService` — schedule_all_nodes, reset_stale
+- `ProvisionerService` — alias для терминологии Internal API / Provisioner
 
 Services управляют транзакциями (`async with session.begin()`).
 
@@ -373,11 +374,11 @@ DATABASE_URL="postgresql+asyncpg://balagan:PASSWORD@127.0.0.1:5432/balagan" \
 
 ```
 Этап 1 (продолжение — Backend):
-  [ ] Service Layer (6 services)
+  [x] Service Layer (services + Robokassa adapter)
   [ ] API v1 endpoints (6 endpoints)
   [ ] Internal API (5 endpoints)
-  [ ] Robokassa webhook + adapter
-  [ ] Scheduler: подключить SubscriptionService.expire_batch()
+  [ ] Robokassa webhook
+  [x] Scheduler: подключить SubscriptionService.expire_batch()
   [ ] Dockerfile + docker-compose.yml
   [ ] Применить миграцию на Core Server
 
@@ -410,11 +411,32 @@ DATABASE_URL="postgresql+asyncpg://balagan:PASSWORD@127.0.0.1:5432/balagan" \
 
 ---
 
-## 7. Следующий этап: Service Layer
+## 7. Следующий этап: API Endpoints
 
-### Что нужно реализовать
+Service Layer реализован в `backend/app/services/`:
 
-Создать 6 service-файлов в `backend/app/services/`. Каждый service получает `AsyncSession` и управляет транзакциями.
+- `UserService`
+- `PlanService`
+- `SubscriptionService`
+- `PaymentService`
+- `TokenService`
+- `ProvisioningService`
+- `ProvisionerService` как совместимое имя для provisioning logic
+
+Robokassa adapter реализован в `backend/app/adapters/robokassa.py`.
+Scheduler вызывает `SubscriptionService.expire_batch()`.
+
+Покрытие: полный backend test suite — 36 integration tests.
+
+### После Service Layer — API Endpoints
+
+Реализовать HTTP-слой поверх существующих services:
+
+- API v1: users, plans, subscriptions, payments, tokens
+- Internal API: provisioner jobs, vpn-clients, subscription-bundle
+- Webhook: `/webhooks/robokassa`
+
+Ниже сохранён контракт Service Layer для API-этапа.
 
 ### UserService (backend/app/services/user_service.py)
 
@@ -572,7 +594,7 @@ def verify_webhook_signature(out_sum, inv_id, signature, password2) -> bool: ...
 # При несоответствии — raise InvalidWebhookSignatureError
 ```
 
-### После Service Layer — API Endpoints
+### API Endpoints
 
 Подключить роутеры в `app/api/v1/router.py` и `app/api/internal/router.py`.
 

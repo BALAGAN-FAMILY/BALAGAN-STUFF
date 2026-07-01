@@ -2,6 +2,8 @@ import asyncio
 import logging
 
 from app.config import get_settings
+from app.db.session import AsyncSessionLocal
+from app.services.subscription_service import SubscriptionService
 
 logger = logging.getLogger(__name__)
 
@@ -17,9 +19,12 @@ async def _expiry_loop() -> None:
 
 
 async def _run_expiry_check() -> None:
-    # Реализуется в subscription_service.expire_batch()
-    # Placeholder до реализации services.
-    logger.debug("expiry check: not yet implemented")
+    async with AsyncSessionLocal() as session:
+        expired_count = await SubscriptionService(session).expire_batch()
+        if expired_count:
+            logger.info("expired subscriptions processed", extra={"count": expired_count})
+        else:
+            logger.debug("expiry check completed: no expired subscriptions")
 
 
 def start(loop: asyncio.AbstractEventLoop | None = None) -> asyncio.Task:

@@ -16,17 +16,17 @@
 
 ### Этап 1: Backend (ТЕКУЩИЙ)
 
-- [ ] SQLAlchemy 2.x модели (backend/app/db/models.py)
-- [ ] Alembic: первая миграция (все 10 таблиц)
+- [x] SQLAlchemy 2.x модели (backend/app/db/models.py)
+- [x] Alembic: первая миграция (все 10 таблиц)
 - [ ] Применить миграцию на Core Server
-- [ ] Repositories (user, subscription, payment, vpn_client, vpn_node, provisioning)
-- [ ] Services (user, subscription, payment, provisioning)
+- [x] Repositories (user, subscription, payment, vpn_client, vpn_node, provisioning)
+- [x] Services (user, plan, subscription, payment, token, provisioning)
 - [ ] API v1 эндпоинты (users, plans, subscriptions, payments)
 - [ ] Internal API (provisioner jobs, sub_hub bundle)
 - [ ] Robokassa webhook
 - [ ] Dockerfile для Backend
 - [ ] docker-compose.yml (postgres + backend)
-- [ ] Тесты: unit + integration
+- [x] Тесты Repository Layer + Service Layer
 
 ### Этап 2: Provisioner
 
