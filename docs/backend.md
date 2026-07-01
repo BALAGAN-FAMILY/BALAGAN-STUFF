@@ -10,47 +10,67 @@ FastAPI-приложение. Единственный Source of Truth.
 ```
 backend/
 ├── app/
-│   ├── main.py              ← FastAPI factory (create_app)
-│   ├── config.py            ← pydantic-settings
+│   ├── main.py                  ← FastAPI: create_app(), lifespan, подключение роутеров
+│   ├── config.py                ← pydantic-settings: Settings, get_settings()
+│   ├── scheduler.py             ← asyncio task: expiry cron каждые 5 минут
+│   │
 │   ├── api/
-│   │   ├── v1/              ← публичный API (для бота)
-│   │   │   ├── users.py
-│   │   │   ├── plans.py
-│   │   │   ├── subscriptions.py
-│   │   │   └── payments.py
-│   │   ├── internal/        ← внутренний API
-│   │   │   ├── provisioner.py   ← jobs queue
-│   │   │   └── sub_hub.py       ← subscription bundle
+│   │   ├── deps.py              ← Depends: get_session, get_settings
+│   │   ├── v1/
+│   │   │   ├── router.py        ← APIRouter, include всех v1 роутеров
+│   │   │   ├── users.py         ← POST /users, GET /users/{telegram_id}
+│   │   │   ├── plans.py         ← GET /plans
+│   │   │   ├── subscriptions.py ← GET /users/{telegram_id}/subscription
+│   │   │   ├── payments.py      ← POST /payments/initiate
+│   │   │   └── tokens.py        ← GET /users/{telegram_id}/token
+│   │   ├── internal/
+│   │   │   ├── router.py
+│   │   │   ├── provisioner.py   ← jobs, vpn-clients, stale
+│   │   │   └── sub_hub.py       ← subscription-bundle
 │   │   └── webhooks/
-│   │       └── robokassa.py
-│   ├── services/            ← бизнес-логика
-│   │   ├── user_service.py
-│   │   ├── subscription_service.py
-│   │   ├── payment_service.py
-│   │   ├── plan_service.py
-│   │   └── provisioning_service.py
-│   ├── adapters/
-│   │   └── robokassa.py     ← интеграция с Robokassa
+│   │       └── robokassa.py     ← POST /webhooks/robokassa
+│   │
+│   ├── services/
+│   │   ├── user_service.py          ← upsert, get_by_telegram_id, ban
+│   │   ├── subscription_service.py  ← activate_or_extend, expire_batch, get_active
+│   │   ├── payment_service.py       ← initiate, process_webhook
+│   │   ├── plan_service.py          ← list_active, get_by_code
+│   │   ├── provisioning_service.py  ← schedule_all_nodes, reset_stale
+│   │   └── token_service.py         ← get_or_create, revoke, get_bundle
+│   │
 │   ├── db/
-│   │   ├── models.py        ← SQLAlchemy 2.x (Mapped)
-│   │   ├── session.py       ← async engine, session factory
+│   │   ├── models.py            ← все SQLAlchemy Mapped-модели (10 таблиц)
+│   │   ├── session.py           ← async_engine, AsyncSessionLocal, get_session()
 │   │   └── repositories/
+│   │       ├── base.py                  ← BaseRepository: get, list, save, delete
 │   │       ├── user_repo.py
+│   │       ├── plan_repo.py
 │   │       ├── subscription_repo.py
 │   │       ├── payment_repo.py
-│   │       ├── vpn_client_repo.py
+│   │       ├── payment_event_repo.py
 │   │       ├── vpn_node_repo.py
+│   │       ├── vpn_client_repo.py
+│   │       ├── subscription_token_repo.py
 │   │       └── provisioning_repo.py
+│   │
+│   ├── adapters/
+│   │   └── robokassa.py         ← build_invoice_url(), verify_webhook_signature()
+│   │
 │   └── domain/
-│       ├── enums.py
-│       └── events.py
-├── migrations/              ← Alembic
+│       ├── enums.py             ← Python-enum копии DB-enum'ов
+│       └── exceptions.py        ← доменные исключения: UserBannedError, etc.
+│
+├── migrations/
 │   ├── env.py
+│   ├── script.py.mako
 │   └── versions/
+│       └── 0001_initial.py
+│
 ├── tests/
 │   ├── unit/
 │   ├── integration/
 │   └── e2e/
+│
 ├── Dockerfile
 ├── pyproject.toml
 └── alembic.ini
@@ -64,31 +84,34 @@ backend/
 
 | Метод | Путь | Описание |
 |---|---|---|
+| POST | /api/v1/users | Создать/обновить пользователя (upsert по telegram_id) |
 | GET | /api/v1/users/{telegram_id} | Получить пользователя |
-| POST | /api/v1/users | Создать/обновить пользователя |
+| GET | /api/v1/users/{telegram_id}/subscription | Статус активной подписки |
+| GET | /api/v1/users/{telegram_id}/token | Subscription-токен для Sub Hub |
 | GET | /api/v1/plans | Список активных тарифов |
-| GET | /api/v1/users/{telegram_id}/subscription | Статус подписки |
-| POST | /api/v1/payments/initiate | Создать счёт (→ Robokassa URL) |
+| POST | /api/v1/payments/initiate | Создать счёт → Robokassa URL |
 
 ### Internal API (для Provisioner)
 
 | Метод | Путь | Описание |
 |---|---|---|
-| GET | /internal/v1/jobs/pending | Список pending задач |
-| PATCH | /internal/v1/jobs/{id} | Обновить статус задачи |
-| PATCH | /internal/v1/vpn-clients/{id} | Обновить xray_uuid, last_synced_at |
+| GET | /internal/v1/jobs/pending | Список pending задач (limit=N) |
+| GET | /internal/v1/jobs/stale | Задачи in_progress старше 10 минут |
+| PATCH | /internal/v1/jobs/{id} | Обновить статус, started_at, completed_at, error |
+| GET | /internal/v1/vpn-clients/active | Все активные клиенты для ноды (?node_id=) |
+| PATCH | /internal/v1/vpn-clients/{id} | Обновить xray_uuid, is_enabled, last_synced_at |
 
 ### Internal API (для Sub Hub)
 
 | Метод | Путь | Описание |
 |---|---|---|
-| GET | /internal/v1/subscription-bundle/{token} | Данные для VLESS URI |
+| GET | /internal/v1/subscription-bundle/{token} | Данные для построения VLESS URI |
 
 ### Webhooks
 
 | Метод | Путь | Описание |
 |---|---|---|
-| POST | /webhooks/robokassa | Подтверждение оплаты от Robokassa |
+| POST | /webhooks/robokassa | ResultURL от Robokassa |
 
 ---
 
@@ -97,25 +120,44 @@ backend/
 ```
 HTTP Request
     ↓
-api/v1/*.py          ← валидация запроса, вызов service
-    ↓
-services/*.py        ← бизнес-логика, транзакции
-    ↓
-db/repositories/*.py ← доступ к данным (SELECT/INSERT/UPDATE)
-    ↓
-db/models.py         ← SQLAlchemy ORM
+api/v1/*.py          ← парсинг HTTP, Pydantic-схемы, Depends, вызов service
+    ↓                  НЕ знает о repositories, SQL, моделях SQLAlchemy
+services/*.py        ← бизнес-логика, транзакции, оркестрация
+    ↓                  НЕ знает о HTTP, Pydantic Response
+db/repositories/*.py ← SELECT/INSERT/UPDATE/DELETE через AsyncSession
+    ↓                  НЕ знает о бизнес-правилах
+db/models.py         ← SQLAlchemy Mapped → таблицы PostgreSQL
     ↓
 PostgreSQL
 ```
 
-Правило: каждый слой знает только о следующем. `api/` не знает о `repositories/`.
+Правило: слой N не импортирует из слоя N+2. `api/` никогда не импортирует `repositories/`.
+
+---
+
+## Фоновый планировщик (scheduler.py)
+
+Запускается в `lifespan` FastAPI-приложения:
+
+```
+Каждые 5 минут:
+  subscription_service.expire_batch():
+    SELECT subscriptions WHERE status='active' AND expires_at < now()
+    
+    Для каждой истёкшей:
+      UPDATE subscription { status='expired' }
+      provisioning_service.schedule_all_nodes(user_id, operation=disable)
+      audit_log { action='subscription.expired' }
+```
 
 ---
 
 ## Правила
 
-- Backend не вызывает 3x-ui напрямую.
-- Backend не знает об xray_uuid до тех пор, пока Provisioner не сообщит.
-- Provisioning_service создаёт задачи в `provisioning_jobs`, не выполняет их.
-- Все денежные операции хранятся в копейках (INTEGER, не FLOAT).
-- Webhook-идемпотентность через `payment_events.provider_event_id UNIQUE`.
+- Backend не вызывает 3x-ui напрямую. Никогда.
+- Backend не знает xray_uuid клиента до тех пор, пока Provisioner не сообщит.
+- `provisioning_service` только создаёт задачи в очереди — не выполняет их.
+- Все денежные суммы в копейках (INTEGER, не FLOAT, не Decimal в БД).
+- Webhook-идемпотентность: `payment_events` UNIQUE(provider, provider_event_id).
+- Robokassa InvId — integer (`payments.inv_id`, GENERATED ALWAYS AS IDENTITY).
+- Один активный токен на пользователя (partial unique index WHERE is_active=TRUE).

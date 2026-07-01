@@ -5,14 +5,26 @@ PostgreSQL 16 на Core Server. Доступна только на `127.0.0.1:54
 
 ---
 
+## ENUMs
+
+```sql
+CREATE TYPE subscription_status AS ENUM ('active','expired','paused','cancelled');
+CREATE TYPE payment_status       AS ENUM ('pending','completed','failed','refunded');
+CREATE TYPE payment_provider     AS ENUM ('robokassa','admin_grant');
+CREATE TYPE job_operation        AS ENUM ('create','update_expiry','enable','disable','delete','sync');
+CREATE TYPE job_status           AS ENUM ('pending','in_progress','completed','failed','cancelled');
+```
+
+---
+
 ## Таблицы
 
-### users — пользователи Telegram
+### users
 
 ```sql
 CREATE TABLE users (
-    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    telegram_id BIGINT NOT NULL,
+    id          UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
+    telegram_id BIGINT  NOT NULL,
     username    TEXT,
     full_name   TEXT,
     is_banned   BOOLEAN NOT NULL DEFAULT FALSE,
@@ -23,25 +35,25 @@ CREATE TABLE users (
 CREATE INDEX idx_users_telegram_id ON users(telegram_id);
 ```
 
-### plans — тарифные планы
+### plans
 
 ```sql
 CREATE TABLE plans (
-    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    code          TEXT NOT NULL,
-    display_name  TEXT NOT NULL,
+    id            UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
+    code          TEXT    NOT NULL,
+    display_name  TEXT    NOT NULL,
     duration_days INTEGER NOT NULL,
     price_kopecks INTEGER NOT NULL,
     is_active     BOOLEAN NOT NULL DEFAULT TRUE,
     sort_order    INTEGER NOT NULL DEFAULT 0,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT uq_plans_code UNIQUE (code),
+    CONSTRAINT uq_plans_code      UNIQUE (code),
     CONSTRAINT chk_plans_duration CHECK (duration_days > 0),
-    CONSTRAINT chk_plans_price CHECK (price_kopecks > 0)
+    CONSTRAINT chk_plans_price    CHECK (price_kopecks > 0)
 );
 ```
 
-Начальные данные (init.sql):
+Начальные данные (infra/postgres/init.sql):
 
 | code | display_name | duration_days | price_kopecks |
 |---|---|---|---|
@@ -49,20 +61,18 @@ CREATE TABLE plans (
 | m3 | 3 месяца | 90 | 45000 |
 | m12 | 12 месяцев | 365 | 150000 |
 
-### subscriptions — подписки пользователей
+### subscriptions
 
 ```sql
-CREATE TYPE subscription_status AS ENUM ('active','expired','paused','cancelled');
-
 CREATE TABLE subscriptions (
-    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id     UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    plan_id     UUID REFERENCES plans(id) ON DELETE RESTRICT,
-    status      subscription_status NOT NULL DEFAULT 'active',
-    started_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    expires_at  TIMESTAMPTZ,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id    UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    plan_id    UUID          REFERENCES plans(id) ON DELETE RESTRICT,
+    status     subscription_status NOT NULL DEFAULT 'active',
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- Один активный абонемент на пользователя
@@ -75,34 +85,38 @@ CREATE INDEX idx_subscriptions_expires ON subscriptions(expires_at)
     WHERE status = 'active';
 ```
 
-### payments — платежи
+### payments
+
+> `inv_id` — целочисленный идентификатор для Robokassa (InvId).
+> Robokassa требует integer, UUID нельзя передать напрямую.
+> `GENERATED ALWAYS AS IDENTITY` — автоинкремент, гарантирует уникальность.
 
 ```sql
-CREATE TYPE payment_status   AS ENUM ('pending','completed','failed','refunded');
-CREATE TYPE payment_provider AS ENUM ('robokassa','admin_grant');
-
 CREATE TABLE payments (
-    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id             UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    subscription_id     UUID REFERENCES subscriptions(id) ON DELETE SET NULL,
-    plan_id             UUID NOT NULL REFERENCES plans(id) ON DELETE RESTRICT,
+    id                  UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
+    inv_id              BIGINT  GENERATED ALWAYS AS IDENTITY,
+    user_id             UUID    NOT NULL REFERENCES users(id)          ON DELETE RESTRICT,
+    subscription_id     UUID             REFERENCES subscriptions(id)  ON DELETE SET NULL,
+    plan_id             UUID    NOT NULL REFERENCES plans(id)          ON DELETE RESTRICT,
     provider            payment_provider NOT NULL,
-    status              payment_status NOT NULL DEFAULT 'pending',
+    status              payment_status   NOT NULL DEFAULT 'pending',
     amount_kopecks      INTEGER NOT NULL,
-    currency            TEXT NOT NULL DEFAULT 'RUB',
-    idempotency_key     TEXT NOT NULL,
+    currency            TEXT    NOT NULL DEFAULT 'RUB',
+    idempotency_key     TEXT    NOT NULL,
     provider_payment_id TEXT,
     meta                JSONB,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     completed_at        TIMESTAMPTZ,
     CONSTRAINT uq_payments_idempotency UNIQUE (idempotency_key),
-    CONSTRAINT chk_payments_amount CHECK (amount_kopecks >= 0)
+    CONSTRAINT uq_payments_inv_id      UNIQUE (inv_id),
+    CONSTRAINT chk_payments_amount     CHECK (amount_kopecks >= 0)
 );
 CREATE INDEX idx_payments_user_id ON payments(user_id);
 CREATE INDEX idx_payments_status  ON payments(status);
+CREATE INDEX idx_payments_inv_id  ON payments(inv_id);
 ```
 
-### payment_events — сырые webhook-события (идемпотентность)
+### payment_events
 
 ```sql
 CREATE TABLE payment_events (
@@ -119,84 +133,87 @@ CREATE TABLE payment_events (
 CREATE INDEX idx_payment_events_payment_id ON payment_events(payment_id);
 ```
 
-### vpn_nodes — конфигурация VPN-нод
+### vpn_nodes
 
 ```sql
 CREATE TABLE vpn_nodes (
-    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name              TEXT NOT NULL,
-    display_name      TEXT NOT NULL,
-    host              TEXT NOT NULL,
-    xray_port         INTEGER NOT NULL,
-    panel_url         TEXT NOT NULL,
-    panel_inbound_id  INTEGER NOT NULL,
-    protocol          TEXT NOT NULL DEFAULT 'vless',
-    transport         TEXT NOT NULL DEFAULT 'tcp',
-    tls_type          TEXT NOT NULL DEFAULT 'reality',
-    reality_pbk       TEXT NOT NULL,
-    reality_sid       TEXT NOT NULL,
-    reality_sni       TEXT NOT NULL DEFAULT 'www.microsoft.com',
-    reality_fp        TEXT NOT NULL DEFAULT 'chrome',
-    flow              TEXT NOT NULL DEFAULT 'xtls-rprx-vision',
-    limit_ip          INTEGER NOT NULL DEFAULT 2,
-    is_active         BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    id               UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
+    name             TEXT    NOT NULL,
+    display_name     TEXT    NOT NULL,
+    host             TEXT    NOT NULL,
+    xray_port        INTEGER NOT NULL,
+    panel_url        TEXT    NOT NULL,
+    panel_inbound_id INTEGER NOT NULL,
+    protocol         TEXT    NOT NULL DEFAULT 'vless',
+    transport        TEXT    NOT NULL DEFAULT 'tcp',
+    tls_type         TEXT    NOT NULL DEFAULT 'reality',
+    reality_pbk      TEXT    NOT NULL,
+    reality_sid      TEXT    NOT NULL,
+    reality_sni      TEXT    NOT NULL DEFAULT 'www.microsoft.com',
+    reality_fp       TEXT    NOT NULL DEFAULT 'chrome',
+    flow             TEXT    NOT NULL DEFAULT 'xtls-rprx-vision',
+    limit_ip         INTEGER NOT NULL DEFAULT 2,
+    is_active        BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT uq_vpn_nodes_name UNIQUE (name)
 );
 ```
 
-### vpn_clients — состояние клиента на каждой ноде
+### vpn_clients
 
 ```sql
 CREATE TABLE vpn_clients (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id         UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    node_id         UUID NOT NULL REFERENCES vpn_nodes(id) ON DELETE RESTRICT,
-    xray_uuid       TEXT NOT NULL,
-    xray_email      TEXT NOT NULL,
-    is_enabled      BOOLEAN NOT NULL DEFAULT TRUE,
-    expires_at      TIMESTAMPTZ,
-    last_synced_at  TIMESTAMPTZ,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    id             UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id        UUID    NOT NULL REFERENCES users(id)     ON DELETE RESTRICT,
+    node_id        UUID    NOT NULL REFERENCES vpn_nodes(id) ON DELETE RESTRICT,
+    xray_uuid      TEXT    NOT NULL,
+    xray_email     TEXT    NOT NULL,   -- {user_id}@balagan.vpn, стабильный идентификатор
+    is_enabled     BOOLEAN NOT NULL DEFAULT TRUE,
+    expires_at     TIMESTAMPTZ,        -- зеркало subscription.expires_at
+    last_synced_at TIMESTAMPTZ,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT uq_vpn_clients_user_node UNIQUE (user_id, node_id)
 );
 CREATE INDEX idx_vpn_clients_user_id ON vpn_clients(user_id);
 CREATE INDEX idx_vpn_clients_node_id ON vpn_clients(node_id);
 ```
 
-### subscription_tokens — токены для Sub Hub
+### subscription_tokens
+
+> `UNIQUE(user_id)` здесь не используется намеренно.
+> Используется partial unique index `WHERE is_active = TRUE`,
+> чтобы хранить историю токенов после ревокации.
 
 ```sql
 CREATE TABLE subscription_tokens (
-    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    token       TEXT NOT NULL,
-    is_active   BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    revoked_at  TIMESTAMPTZ,
-    CONSTRAINT uq_subscription_tokens_user  UNIQUE (user_id),
-    CONSTRAINT uq_subscription_tokens_token UNIQUE (token)
+    id         UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id    UUID    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token      TEXT    NOT NULL,
+    is_active  BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    revoked_at TIMESTAMPTZ,
+    CONSTRAINT uq_subscription_tokens_value UNIQUE (token)
 );
+
+-- Один активный токен на пользователя
+CREATE UNIQUE INDEX uq_subscription_tokens_active_per_user
+    ON subscription_tokens(user_id) WHERE is_active = TRUE;
+
 CREATE INDEX idx_subscription_tokens_token ON subscription_tokens(token);
 ```
 
-### provisioning_jobs — очередь задач для Provisioner
+### provisioning_jobs
 
 ```sql
-CREATE TYPE job_operation AS ENUM
-    ('create','update_expiry','enable','disable','delete','sync');
-CREATE TYPE job_status AS ENUM
-    ('pending','in_progress','completed','failed','cancelled');
-
 CREATE TABLE provisioning_jobs (
-    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    node_id       UUID NOT NULL REFERENCES vpn_nodes(id) ON DELETE CASCADE,
+    id            UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id       UUID    NOT NULL REFERENCES users(id)     ON DELETE CASCADE,
+    node_id       UUID    NOT NULL REFERENCES vpn_nodes(id) ON DELETE CASCADE,
     operation     job_operation NOT NULL,
-    payload       JSONB NOT NULL DEFAULT '{}',
-    status        job_status NOT NULL DEFAULT 'pending',
+    payload       JSONB   NOT NULL DEFAULT '{}',
+    status        job_status    NOT NULL DEFAULT 'pending',
     priority      INTEGER NOT NULL DEFAULT 5,
     attempts      INTEGER NOT NULL DEFAULT 0,
     max_attempts  INTEGER NOT NULL DEFAULT 3,
@@ -207,20 +224,27 @@ CREATE TABLE provisioning_jobs (
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Provisioner берёт pending задачи: сортировка по приоритету и времени
 CREATE INDEX idx_pjobs_pending
     ON provisioning_jobs(priority DESC, scheduled_at ASC)
     WHERE status = 'pending';
+
+-- Поиск зависших задач при рестарте Provisioner
+CREATE INDEX idx_pjobs_stale
+    ON provisioning_jobs(started_at)
+    WHERE status = 'in_progress';
+
 CREATE INDEX idx_pjobs_node_status ON provisioning_jobs(node_id, status);
 CREATE INDEX idx_pjobs_user_id     ON provisioning_jobs(user_id);
 ```
 
-### audit_log — журнал событий
+### audit_log
 
 ```sql
 CREATE TABLE audit_log (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    actor       TEXT NOT NULL,
-    action      TEXT NOT NULL,
+    actor       TEXT NOT NULL,    -- 'user:{telegram_id}', 'system', 'provisioner'
+    action      TEXT NOT NULL,    -- 'payment.completed', 'subscription.expired'
     entity_type TEXT,
     entity_id   UUID,
     metadata    JSONB,
@@ -233,25 +257,88 @@ CREATE INDEX idx_audit_log_ts     ON audit_log(created_at DESC);
 
 ---
 
-## ER-диаграмма (упрощённая)
+## ER-диаграмма
 
 ```
-users ──────────────────────────────────────────────┐
-  │                                                  │
-  ├──► subscriptions ──► plans                      │
-  │         │                                        │
-  ├──► payments ──► plans                            │
-  │         │                                        │
-  │         └──► payment_events                      │
-  │                                                  │
-  ├──► vpn_clients ──► vpn_nodes                    │
-  │                                                  │
-  ├──► subscription_tokens                           │
-  │                                                  │
-  └──► provisioning_jobs ──► vpn_nodes              │
-                                                     │
-audit_log ───────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────┐
+│                              USERS                                   │
+│  id(PK·UUID) · telegram_id(UQ) · username · full_name · is_banned   │
+└───┬──────────────────────┬──────────────────────┬────────────────────┘
+    │ 1:N                  │ 1:N                  │ 1:1(active)
+    ▼                      ▼                      ▼
+┌──────────────┐  ┌─────────────────────┐  ┌───────────────────────┐
+│ SUBSCRIPTIONS│  │      PAYMENTS       │  │  SUBSCRIPTION_TOKENS  │
+│ id(PK)       │  │  id(PK)             │  │  id(PK)               │
+│ user_id(FK)  │  │  inv_id(UQ·IDENT)   │  │  user_id(FK·CASCADE)  │
+│ plan_id(FK)  │  │  user_id(FK)        │  │  token(UQ)            │
+│ status(ENUM) │  │  subscription_id(FK)│  │  is_active            │
+│ expires_at   │  │  plan_id(FK)        │  └───────────────────────┘
+└──────────────┘  │  provider(ENUM)     │
+                  │  status(ENUM)       │
+    ┌─────────────│  amount_kopecks     │
+    │             │  idempotency_key(UQ)│
+    │             └──────┬──────────────┘
+    │                    │ 1:N
+    │                    ▼
+    │          ┌─────────────────────────┐
+    │          │     PAYMENT_EVENTS      │
+    │          │  id(PK)                 │
+    │          │  payment_id(FK·SET NULL)│
+    │          │  provider               │
+    │          │  provider_event_id      │ ← UNIQUE(provider, event_id)
+    │          │  raw_payload(JSONB)     │
+    │          └─────────────────────────┘
+    │
+    │   ┌────────────────────────────────────────────────┐
+    │   │                   VPN_NODES                    │
+    │   │  id(PK) · name(UQ) · host · xray_port         │
+    │   │  panel_url · panel_inbound_id                  │
+    │   │  reality_pbk · reality_sid · reality_sni       │
+    │   │  limit_ip · is_active                          │
+    │   └──────────────────────┬─────────────────────────┘
+    │                          │
+    │  N:M через vpn_clients   │  N:M через provisioning_jobs
+    │  UNIQUE(user_id,node_id) │
+    ▼                          ▼
+┌─────────────────────────────────────────────┐
+│                 VPN_CLIENTS                 │
+│  id(PK)                                     │
+│  user_id(FK → users    · RESTRICT)          │
+│  node_id(FK → vpn_nodes· RESTRICT)          │
+│  xray_uuid · xray_email · is_enabled        │
+│  expires_at · last_synced_at                │
+└─────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────┐
+│              PROVISIONING_JOBS              │
+│  id(PK)                                     │
+│  user_id(FK → users    · CASCADE)           │
+│  node_id(FK → vpn_nodes· CASCADE)           │
+│  operation(ENUM) · status(ENUM)             │
+│  priority · attempts · scheduled_at         │
+│  started_at · completed_at · error_message  │
+└─────────────────────────────────────────────┘
+
+PLANS ◄── N:1 ── SUBSCRIPTIONS
+PLANS ◄── N:1 ── PAYMENTS
 ```
+
+---
+
+## ON DELETE политики
+
+| Таблица | FK | Политика | Причина |
+|---|---|---|---|
+| subscriptions | user_id | RESTRICT | Нельзя удалить пользователя с историей |
+| subscriptions | plan_id | RESTRICT | Нельзя удалить тариф с подписками |
+| payments | user_id | RESTRICT | Финансовая история неудаляема |
+| payments | subscription_id | SET NULL | Платёж сохраняется без привязки |
+| payment_events | payment_id | SET NULL | Событие сохраняется для аудита |
+| vpn_clients | user_id | RESTRICT | Удаление с активными нодами опасно |
+| vpn_clients | node_id | RESTRICT | Сначала удалить клиентов, потом ноду |
+| subscription_tokens | user_id | CASCADE | Токены без пользователя бессмысленны |
+| provisioning_jobs | user_id | CASCADE | Задачи без пользователя не нужны |
+| provisioning_jobs | node_id | CASCADE | Задачи без ноды не выполнимы |
 
 ---
 
@@ -259,24 +346,13 @@ audit_log ───────────────────────�
 
 | Индекс | Таблица | Когда используется |
 |---|---|---|
-| uq_users_telegram_id | users | Поиск по telegram_id при /start |
-| uq_subscriptions_one_active | subscriptions | Проверка "нет ли уже активной" |
-| idx_subscriptions_expires | subscriptions | Cron-поиск истекающих |
-| uq_payments_idempotency | payments | Защита от дубликатов webhook |
+| uq_users_telegram_id | users | /start, любой запрос от бота |
+| uq_subscriptions_one_active | subscriptions | Проверка "уже есть активная" |
+| idx_subscriptions_expires | subscriptions | Expiry cron (каждые 5 мин) |
+| uq_payments_idempotency | payments | Дедупликация запросов |
+| uq_payments_inv_id | payments | Поиск по InvId из Robokassa webhook |
 | uq_payment_events_provider_event | payment_events | Идемпотентность webhook |
-| uq_vpn_clients_user_node | vpn_clients | Один клиент на пользователя на ноду |
-| uq_subscription_tokens_token | subscription_tokens | Быстрый поиск по токену |
-| idx_pjobs_pending | provisioning_jobs | Provisioner берёт pending задачи |
-
----
-
-## Каскадное удаление
-
-| Таблица | FK | Поведение |
-|---|---|---|
-| subscriptions | user_id | RESTRICT |
-| payments | user_id, plan_id | RESTRICT |
-| vpn_clients | user_id, node_id | RESTRICT |
-| subscription_tokens | user_id | **CASCADE** |
-| provisioning_jobs | user_id, node_id | **CASCADE** |
-| payment_events | payment_id | SET NULL |
+| uq_vpn_clients_user_node | vpn_clients | Один клиент per пользователь per нода |
+| uq_subscription_tokens_active_per_user | subscription_tokens | Один активный токен per пользователь |
+| idx_pjobs_pending | provisioning_jobs | Provisioner забирает задачи |
+| idx_pjobs_stale | provisioning_jobs | Восстановление после сбоя |
