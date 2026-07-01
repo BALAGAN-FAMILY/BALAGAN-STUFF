@@ -28,10 +28,12 @@
 | Integration tests (27 тестов) | ✅ Завершено | `cbbcdcb` |
 | Service Layer + Robokassa adapter | ✅ Завершено | текущий этап |
 | Integration tests Service Layer | ✅ Завершено | текущий этап |
+| API v1 + health + Robokassa webhook | ✅ Завершено | текущий этап |
+| Integration tests API Layer | ✅ Завершено | текущий этап |
 
 ### Что протестировано
 
-- Все 27 интеграционных тестов проходят на PostgreSQL 16 (Docker).
+- Все 47 интеграционных тестов проходят на PostgreSQL 16 (Docker).
 - Миграция: `upgrade head → downgrade base → upgrade head` — без ошибок.
 - SAVEPOINT-изоляция между тестами работает корректно.
 - Seed-данные (3 тарифных плана) вставляются в migration.
@@ -42,20 +44,20 @@
 - Структура проекта и документация
 - Схема БД (migration 0001 применима на Core Server)
 - Repository Layer (весь, с тестами)
+- Service Layer (весь, с тестами)
+- API v1 + Robokassa webhook (с тестами)
 - Settings + logging
 
 ### Что НЕ реализовано (в порядке очерёдности)
 
-1. API v1 endpoints (users, plans, subscriptions, payments, tokens)
-2. Internal API (provisioner jobs, vpn-clients, subscription-bundle)
-3. Robokassa webhook
-4. Dockerfile для Backend
-5. docker-compose.yml
-6. Provisioner (отдельный сервис)
-7. Subscription Hub (отдельный сервис)
-8. Telegram Bot (отдельный сервис)
-9. Nginx + TLS конфигурация
-10. Применение миграции на production Core Server
+1. Internal API (provisioner jobs, vpn-clients, subscription-bundle)
+2. Dockerfile для Backend
+3. docker-compose.yml
+4. Provisioner (отдельный сервис)
+5. Subscription Hub (отдельный сервис)
+6. Telegram Bot (отдельный сервис)
+7. Nginx + TLS конфигурация
+8. Применение миграции на production Core Server
 
 ---
 
@@ -313,7 +315,8 @@ lifespan:
 Зарегистрированные роутеры:
   /api/v1        (пусто, endpoints добавить)
   /internal/v1   (пусто, endpoints добавить)
-  /healthz       GET → {"status": "ok"}
+  /health        GET → {"status": "ok"}
+  /healthz       GET → {"status": "ok"}  # legacy/internal alias
 ```
 
 ### SQLAlchemy (backend/app/db/)
@@ -368,16 +371,16 @@ DATABASE_URL="postgresql+asyncpg://balagan:PASSWORD@127.0.0.1:5432/balagan" \
 ### Завершённые этапы
 
 - [x] **Этап 0**: Core Server, документация, ADR, структура репозитория
-- [x] **Этап 1 (часть)**: Settings, logging, SQLAlchemy модели, Alembic, Repository Layer
+- [x] **Этап 1 (часть)**: Settings, logging, SQLAlchemy модели, Alembic, Repository Layer, Service Layer, API Layer
 
 ### Оставшиеся этапы (в порядке выполнения)
 
 ```
 Этап 1 (продолжение — Backend):
   [x] Service Layer (services + Robokassa adapter)
-  [ ] API v1 endpoints (6 endpoints)
+  [x] API v1 endpoints
   [ ] Internal API (5 endpoints)
-  [ ] Robokassa webhook
+  [x] Robokassa webhook
   [x] Scheduler: подключить SubscriptionService.expire_batch()
   [ ] Dockerfile + docker-compose.yml
   [ ] Применить миграцию на Core Server
@@ -411,32 +414,32 @@ DATABASE_URL="postgresql+asyncpg://balagan:PASSWORD@127.0.0.1:5432/balagan" \
 
 ---
 
-## 7. Следующий этап: API Endpoints
+## 7. Следующий этап: Internal API
 
-Service Layer реализован в `backend/app/services/`:
+API Layer реализован поверх `backend/app/services/`:
 
-- `UserService`
-- `PlanService`
-- `SubscriptionService`
-- `PaymentService`
-- `TokenService`
-- `ProvisioningService`
-- `ProvisionerService` как совместимое имя для provisioning logic
+- `GET /health`
+- `POST /api/v1/users`
+- `GET /api/v1/users/{telegram_id}`
+- `GET /api/v1/plans`
+- `GET /api/v1/users/{telegram_id}/subscription`
+- `GET /api/v1/users/{telegram_id}/token`
+- `POST /api/v1/users/{telegram_id}/token/reissue`
+- `POST /api/v1/payments/initiate`
+- `POST /webhooks/robokassa`
 
-Robokassa adapter реализован в `backend/app/adapters/robokassa.py`.
-Scheduler вызывает `SubscriptionService.expire_batch()`.
+Также реализованы Pydantic DTO, dependency injection для services,
+централизованные exception handlers и OpenAPI.
 
-Покрытие: полный backend test suite — 36 integration tests.
+Покрытие: полный backend test suite — 47 integration tests.
 
-### После Service Layer — API Endpoints
+### После API Layer — Internal API
 
-Реализовать HTTP-слой поверх существующих services:
+Реализовать internal HTTP-слой поверх существующих services:
 
-- API v1: users, plans, subscriptions, payments, tokens
 - Internal API: provisioner jobs, vpn-clients, subscription-bundle
-- Webhook: `/webhooks/robokassa`
 
-Ниже сохранён контракт Service Layer для API-этапа.
+Ниже сохранён контракт Service Layer для следующих этапов.
 
 ### UserService (backend/app/services/user_service.py)
 
@@ -687,7 +690,7 @@ docker stop balagan_test_pg
 
 | Пункт | Описание | Приоритет |
 |---|---|---|
-| `scheduler.py` — stub | `_run_expiry_check()` логирует "not yet implemented". Подключить `SubscriptionService.expire_batch()` после реализации Service Layer. | Высокий |
+| Internal API не реализован | Provisioner и Sub Hub пока не могут обращаться к Backend через `/internal/v1/*`. | Высокий |
 | `api/v1/router.py` — пусто | Все роутеры закомментированы. Подключить после реализации endpoints. | Высокий |
 | `updated_at` не обновляется | `onupdate=func.now()` в SQLAlchemy работает только через ORM. При UPDATE через raw SQL — не обновится. Решение: явно обновлять `updated_at = datetime.now(tz=UTC)` в репозиториях. | Средний |
 | Нет Dockerfile | Backend не упакован. Нужен до deploy. | Высокий |
@@ -719,7 +722,7 @@ docker stop balagan_test_pg
 
 ### MVP (дедлайн 10 июля 2026)
 
-- [ ] Backend полностью реализован (Service Layer + API + Webhook)
+- [ ] Backend полностью реализован (Internal API + Docker + deployment)
 - [ ] `alembic upgrade head` выполнено на Core Server
 - [ ] Provisioner реализован и запущен на Core Server
 - [ ] Telegram Bot реализован
@@ -773,7 +776,7 @@ DATABASE_URL="postgresql+asyncpg://balagan:testpassword@127.0.0.1:15432/balagan"
   .venv/bin/uvicorn app.main:app --reload
 
 # Документация: http://127.0.0.1:8000/docs
-# Health: http://127.0.0.1:8000/healthz
+# Health: http://127.0.0.1:8000/health
 ```
 
 ---

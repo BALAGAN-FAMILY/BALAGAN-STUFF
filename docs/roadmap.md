@@ -21,12 +21,12 @@
 - [ ] Применить миграцию на Core Server
 - [x] Repositories (user, subscription, payment, vpn_client, vpn_node, provisioning)
 - [x] Services (user, plan, subscription, payment, token, provisioning)
-- [ ] API v1 эндпоинты (users, plans, subscriptions, payments)
+- [x] API v1 эндпоинты (users, plans, subscriptions, payments, tokens)
 - [ ] Internal API (provisioner jobs, sub_hub bundle)
-- [ ] Robokassa webhook
+- [x] Robokassa webhook
 - [ ] Dockerfile для Backend
 - [ ] docker-compose.yml (postgres + backend)
-- [x] Тесты Repository Layer + Service Layer
+- [x] Тесты Repository Layer + Service Layer + API Layer
 
 ### Этап 2: Provisioner
 

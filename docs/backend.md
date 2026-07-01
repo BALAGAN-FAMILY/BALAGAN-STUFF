@@ -16,6 +16,9 @@ backend/
 │   │
 │   ├── api/
 │   │   ├── deps.py              ← Depends: get_session, get_settings
+│   │   ├── service_deps.py      ← Depends для Service Layer
+│   │   ├── schemas.py           ← Pydantic Request/Response DTO
+│   │   ├── errors.py            ← централизованные exception handlers
 │   │   ├── v1/
 │   │   │   ├── router.py        ← APIRouter, include всех v1 роутеров
 │   │   │   ├── users.py         ← POST /users, GET /users/{telegram_id}
@@ -80,6 +83,12 @@ backend/
 
 ## API-эндпоинты
 
+### Health
+
+| Метод | Путь | Описание |
+|---|---|---|
+| GET | /health | Проверка доступности Backend |
+
 ### API v1 (для Telegram Bot)
 
 | Метод | Путь | Описание |
@@ -88,6 +97,7 @@ backend/
 | GET | /api/v1/users/{telegram_id} | Получить пользователя |
 | GET | /api/v1/users/{telegram_id}/subscription | Статус активной подписки |
 | GET | /api/v1/users/{telegram_id}/token | Subscription-токен для Sub Hub |
+| POST | /api/v1/users/{telegram_id}/token/reissue | Перевыпустить subscription-токен |
 | GET | /api/v1/plans | Список активных тарифов |
 | POST | /api/v1/payments/initiate | Создать счёт → Robokassa URL |
 
@@ -132,6 +142,27 @@ PostgreSQL
 ```
 
 Правило: слой N не импортирует из слоя N+2. `api/` никогда не импортирует `repositories/`.
+
+### API Layer
+
+Реализован поверх Service Layer:
+
+- API валидирует входные данные через Pydantic DTO.
+- API вызывает только Service Layer через dependency injection.
+- API не импортирует repositories и не содержит SQL.
+- Ошибки домена (`UserNotFoundError`, `PlanNotFoundError`, `UserBannedError`,
+  `InvalidWebhookSignatureError` и др.) конвертируются централизованно в JSON:
+
+```json
+{
+  "error": {
+    "code": "plan_not_found",
+    "message": "active plan code='missing' not found"
+  }
+}
+```
+
+OpenAPI доступен по `/openapi.json`, Swagger UI — `/docs`.
 
 ---
 

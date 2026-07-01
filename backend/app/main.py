@@ -5,8 +5,11 @@ from typing import AsyncGenerator
 
 from fastapi import FastAPI
 
+from app.api.errors import register_exception_handlers
 from app.api.internal.router import router as internal_router
+from app.api.schemas import HealthResponse
 from app.api.v1.router import router as v1_router
+from app.api.webhooks.robokassa import router as robokassa_webhook_router
 from app.logging_config import setup_logging
 
 logger = logging.getLogger(__name__)
@@ -48,9 +51,15 @@ def create_app() -> FastAPI:
 
     app.include_router(v1_router)
     app.include_router(internal_router)
+    app.include_router(robokassa_webhook_router, tags=["webhooks"])
+    register_exception_handlers(app)
+
+    @app.get("/health", response_model=HealthResponse, tags=["health"])
+    async def health() -> HealthResponse:
+        return HealthResponse(status="ok")
 
     @app.get("/healthz", include_in_schema=False)
-    async def healthz() -> dict:
+    async def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
     return app
