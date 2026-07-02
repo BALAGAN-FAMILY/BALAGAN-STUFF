@@ -39,6 +39,24 @@ services:
     networks:
       - balagan_net
 
+  sub_hub:
+    build:
+      context: ./sub_hub
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+      PUBLIC_BASE_URL: ${SUB_HUB_PUBLIC_URL:?SUB_HUB_PUBLIC_URL is required}
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "0.0.0.0:2097:2097"
+    networks:
+      - balagan_net
+
   provisioner:
     build:
       context: ./provisioner
