@@ -39,6 +39,26 @@ services:
     networks:
       - balagan_net
 
+  telegram_bot:
+    build:
+      context: ./telegram_bot
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN:?BOT_TOKEN is required}
+      BACKEND_URL: http://backend:8000
+      SUB_HUB_URL: ${SUB_HUB_PUBLIC_URL:-http://sub_hub:2097}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY is required}
+      ADMIN_IDS: ${ADMIN_IDS:-[]}
+      SUPPORT_URL: ${SUPPORT_URL:-https://t.me/balagansupport}
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks:
+      - balagan_net
+
   sub_hub:
     build:
       context: ./sub_hub

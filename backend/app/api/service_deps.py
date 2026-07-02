@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.api.deps import SessionDep, SettingsDep
+from app.services.admin_service import AdminService
 from app.services.payment_service import PaymentService
 from app.services.plan_service import PlanService
 from app.services.provisioning_service import ProvisioningService
@@ -35,6 +36,10 @@ def get_provisioning_service(session: SessionDep) -> ProvisioningService:
     return ProvisioningService(session)
 
 
+def get_admin_service(session: SessionDep) -> AdminService:
+    return AdminService(session)
+
+
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 PlanServiceDep = Annotated[PlanService, Depends(get_plan_service)]
 SubscriptionServiceDep = Annotated[
@@ -44,3 +49,4 @@ SubscriptionServiceDep = Annotated[
 TokenServiceDep = Annotated[TokenService, Depends(get_token_service)]
 PaymentServiceDep = Annotated[PaymentService, Depends(get_payment_service)]
 ProvisioningServiceDep = Annotated[ProvisioningService, Depends(get_provisioning_service)]
+AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]

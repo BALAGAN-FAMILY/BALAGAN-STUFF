@@ -22,6 +22,8 @@ class Settings(BaseSettings):
 
     expiry_check_interval_seconds: int = 300
 
+    admin_api_key: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

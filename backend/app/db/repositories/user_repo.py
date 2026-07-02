@@ -16,6 +16,12 @@ class UserRepository(BaseRepository[User]):
         )
         return result.scalar_one_or_none()
 
+    async def count(self) -> int:
+        result = await self._session.execute(
+            select(func.count()).select_from(User)
+        )
+        return result.scalar_one()
+
     async def upsert(
         self,
         telegram_id: int,

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Subscription
@@ -20,6 +20,14 @@ class SubscriptionRepository(BaseRepository[Subscription]):
             .where(Subscription.status == SubscriptionStatus.ACTIVE)
         )
         return result.scalar_one_or_none()
+
+    async def count_active(self) -> int:
+        result = await self._session.execute(
+            select(func.count()).select_from(Subscription).where(
+                Subscription.status == SubscriptionStatus.ACTIVE
+            )
+        )
+        return result.scalar_one()
 
     async def list_expired_due(self) -> list[Subscription]:
         """Активные подписки, у которых истёк срок."""
