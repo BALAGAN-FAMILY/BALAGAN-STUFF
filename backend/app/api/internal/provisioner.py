@@ -3,16 +3,18 @@ import uuid
 from fastapi import APIRouter
 
 from app.api.internal.schemas import (
+    JobCreateRequest,
     JobStatusUpdateRequest,
     ProvisioningJobResponse,
     ProvisioningJobWithNodeResponse,
+    StaleResetResponse,
     VpnClientCreateRequest,
     VpnClientInternalResponse,
     VpnClientUpdateRequest,
     VpnNodeInternalResponse,
 )
 from app.api.service_deps import ProvisioningServiceDep
-from app.domain.enums import JobStatus
+from app.domain.enums import JobOperation, JobStatus
 
 router = APIRouter()
 
@@ -97,3 +99,42 @@ async def update_vpn_client(
         expires_at=payload.expires_at,
         last_synced_at=payload.last_synced_at,
     )
+
+
+@router.get(
+    "/nodes",
+    response_model=list[VpnNodeInternalResponse],
+)
+async def list_active_nodes(
+    provisioning_service: ProvisioningServiceDep,
+) -> list[object]:
+    return await provisioning_service.list_active_nodes()
+
+
+@router.post(
+    "/jobs",
+    response_model=ProvisioningJobResponse,
+    status_code=201,
+)
+async def create_job(
+    payload: JobCreateRequest,
+    provisioning_service: ProvisioningServiceDep,
+) -> object:
+    return await provisioning_service.create_job(
+        user_id=payload.user_id,
+        node_id=payload.node_id,
+        operation=JobOperation(payload.operation),
+        payload=payload.payload,
+        priority=payload.priority,
+    )
+
+
+@router.post(
+    "/jobs/reset-stale",
+    response_model=StaleResetResponse,
+)
+async def reset_stale_jobs(
+    provisioning_service: ProvisioningServiceDep,
+) -> dict:
+    count = await provisioning_service.reset_stale()
+    return {"reset_count": count}

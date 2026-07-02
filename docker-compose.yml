@@ -39,6 +39,25 @@ services:
     networks:
       - balagan_net
 
+  provisioner:
+    build:
+      context: ./provisioner
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    environment:
+      BACKEND_URL: http://backend:8000
+      PANEL_USERNAME: ${PANEL_USERNAME:?PANEL_USERNAME is required}
+      PANEL_PASSWORD: ${PANEL_PASSWORD:?PANEL_PASSWORD is required}
+      POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-5}
+      RECONCILE_INTERVAL_SECONDS: ${RECONCILE_INTERVAL_SECONDS:-1800}
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks:
+      - balagan_net
+
 volumes:
   postgres_data:
 

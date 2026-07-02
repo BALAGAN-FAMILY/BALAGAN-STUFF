@@ -184,6 +184,37 @@ class ProvisioningService:
             clients.extend(await self._client_repo.list_active_for_node(node.id))
         return clients
 
+    async def list_active_nodes(self) -> list[VpnNode]:
+        return await self._node_repo.list_active()
+
+    async def create_job(
+        self,
+        user_id: uuid.UUID,
+        node_id: uuid.UUID,
+        operation: JobOperation,
+        payload: dict,
+        priority: int = 0,
+    ) -> ProvisioningJob:
+        async with transaction(self._session):
+            pending_count = await self._provisioning_repo.count_pending_for_user_node(
+                user_id=user_id,
+                node_id=node_id,
+                operation=operation,
+            )
+            if pending_count > 0:
+                existing = await self._provisioning_repo.list_pending(limit=1)
+                for j in existing:
+                    if j.user_id == user_id and j.node_id == node_id and j.operation == operation:
+                        return j
+            job = ProvisioningJob(
+                user_id=user_id,
+                node_id=node_id,
+                operation=operation,
+                payload=payload,
+                priority=priority,
+            )
+            return await self._provisioning_repo.save(job)
+
 
 class ProvisionerService(ProvisioningService):
     pass

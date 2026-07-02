@@ -1,0 +1,30 @@
+[project]
+name = "balagan-provisioner"
+version = "0.1.0"
+description = "BALAGAN VPN Platform — Provisioner Service"
+requires-python = ">=3.12"
+
+dependencies = [
+    "httpx>=0.28.0",
+    "pydantic-settings>=2.6.0",
+    "python-dotenv>=1.0.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "pytest-mock>=3.14.0",
+    "respx>=0.21.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

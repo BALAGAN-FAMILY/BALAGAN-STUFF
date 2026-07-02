@@ -98,3 +98,15 @@ class SubscriptionBundleResponse(BaseModel):
     user_id: str
     expires_at: datetime | None
     nodes: list[NodeBundleItem]
+
+
+class JobCreateRequest(BaseModel):
+    user_id: uuid.UUID
+    node_id: uuid.UUID
+    operation: Literal["create", "update_expiry", "enable", "disable", "delete", "sync"]
+    payload: dict
+    priority: int = 0
+
+
+class StaleResetResponse(BaseModel):
+    reset_count: int
