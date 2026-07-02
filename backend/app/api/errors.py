@@ -6,11 +6,13 @@ from app.api.schemas import ErrorEnvelope, ErrorResponse
 from app.domain.exceptions import (
     BalaganError,
     InvalidWebhookSignatureError,
+    JobNotFoundError,
     NoActiveSubscriptionError,
     PaymentNotFoundError,
     PlanNotFoundError,
     UserBannedError,
     UserNotFoundError,
+    VpnClientNotFoundError,
 )
 
 _DOMAIN_ERROR_STATUS: dict[type[BalaganError], tuple[int, str]] = {
@@ -18,6 +20,8 @@ _DOMAIN_ERROR_STATUS: dict[type[BalaganError], tuple[int, str]] = {
     PlanNotFoundError: (status.HTTP_404_NOT_FOUND, "plan_not_found"),
     NoActiveSubscriptionError: (status.HTTP_404_NOT_FOUND, "no_active_subscription"),
     PaymentNotFoundError: (status.HTTP_404_NOT_FOUND, "payment_not_found"),
+    JobNotFoundError: (status.HTTP_404_NOT_FOUND, "job_not_found"),
+    VpnClientNotFoundError: (status.HTTP_404_NOT_FOUND, "vpn_client_not_found"),
     UserBannedError: (status.HTTP_403_FORBIDDEN, "user_banned"),
     InvalidWebhookSignatureError: (
         status.HTTP_400_BAD_REQUEST,

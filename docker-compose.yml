@@ -1,0 +1,47 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-balagan}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-balagan}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-balagan} -d ${POSTGRES_DB:-balagan}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - balagan_net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-balagan}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-balagan}
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ROBOKASSA_MERCHANT_LOGIN: ${ROBOKASSA_MERCHANT_LOGIN:?ROBOKASSA_MERCHANT_LOGIN is required}
+      ROBOKASSA_PASSWORD1: ${ROBOKASSA_PASSWORD1:?ROBOKASSA_PASSWORD1 is required}
+      ROBOKASSA_PASSWORD2: ${ROBOKASSA_PASSWORD2:?ROBOKASSA_PASSWORD2 is required}
+      ROBOKASSA_TEST_MODE: ${ROBOKASSA_TEST_MODE:-false}
+      EXPIRY_CHECK_INTERVAL_SECONDS: ${EXPIRY_CHECK_INTERVAL_SECONDS:-300}
+    ports:
+      # Слушать только на localhost — доступ снаружи через Nginx
+      - "127.0.0.1:8000:8000"
+    networks:
+      - balagan_net
+
+volumes:
+  postgres_data:
+
+networks:
+  balagan_net:
+    driver: bridge

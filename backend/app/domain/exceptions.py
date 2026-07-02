@@ -36,3 +36,11 @@ class InvalidWebhookSignatureError(BalaganError):
 
 class VpnNodeNotFoundError(BalaganError):
     pass
+
+
+class VpnClientNotFoundError(BalaganError):
+    pass
+
+
+class JobNotFoundError(BalaganError):
+    pass

@@ -5,6 +5,7 @@ from fastapi import Depends
 from app.api.deps import SessionDep, SettingsDep
 from app.services.payment_service import PaymentService
 from app.services.plan_service import PlanService
+from app.services.provisioning_service import ProvisioningService
 from app.services.subscription_service import SubscriptionService
 from app.services.token_service import TokenService
 from app.services.user_service import UserService
@@ -30,6 +31,10 @@ def get_payment_service(session: SessionDep, settings: SettingsDep) -> PaymentSe
     return PaymentService(session, settings=settings)
 
 
+def get_provisioning_service(session: SessionDep) -> ProvisioningService:
+    return ProvisioningService(session)
+
+
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 PlanServiceDep = Annotated[PlanService, Depends(get_plan_service)]
 SubscriptionServiceDep = Annotated[
@@ -38,3 +43,4 @@ SubscriptionServiceDep = Annotated[
 ]
 TokenServiceDep = Annotated[TokenService, Depends(get_token_service)]
 PaymentServiceDep = Annotated[PaymentService, Depends(get_payment_service)]
+ProvisioningServiceDep = Annotated[ProvisioningService, Depends(get_provisioning_service)]

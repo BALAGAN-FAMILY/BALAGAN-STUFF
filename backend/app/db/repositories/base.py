@@ -24,5 +24,5 @@ class BaseRepository(Generic[ModelT]):
         return entity
 
     async def delete(self, entity: ModelT) -> None:
-        await self._session.delete(entity)
+        self._session.delete(entity)
         await self._session.flush()
