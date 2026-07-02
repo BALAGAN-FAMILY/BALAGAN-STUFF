@@ -17,19 +17,32 @@ VLESS + Reality конфигурацию и подключаются к VPN-но
 
 ## Текущий статус проекта (Июль 2026)
 
-**Что существует и работает:**
-- Core Server (Ubuntu 24.04, Docker, Docker Compose, PostgreSQL 16)
-- Структура репозитория
-- Утверждённая документация и ADR
+**Что реализовано и работает (локально через docker-compose):**
+- **Backend** (FastAPI, SQLAlchemy 2.x async, Alembic): все API эндпоинты, планы, подписки, платежи, токены, admin API
+- **PostgreSQL 16**: все 10 таблиц, миграция `0001_initial` применена
+- **Subscription Hub** (Sub Hub): `GET /sub/{token}` → base64-encoded VLESS URI bundle, `GET /sub/{token}/qr`, `/healthz`
+- **Telegram Bot** (aiogram 3.x): `/start`, главное меню, тарифы, оплата, Мой VPN, инструкции, поддержка, FAQ, admin-команды
+- **Provisioner**: воркер + reconciler, интеграция с 3x-ui (XrayClient)
+- **docker-compose.yml**: все 5 сервисов (postgres, backend, sub_hub, telegram_bot, provisioner)
+- **Тесты**: 44 теста telegram_bot, 23 теста sub_hub, 60 тестов backend — все зелёные
 
-**Что ещё не реализовано (в процессе разработки):**
-- Backend (FastAPI)
-- Provisioner
-- Telegram Bot
-- Subscription Hub
+**Что НЕ работает (баг к исправлению):**
+- **Admin API (`/api/v1/admin/*`)**: возвращает 403 "invalid admin key" несмотря на корректный ключ.
+  - Причина: `lru_cache` в `get_settings()` кеширует Settings при первом вызове в тестах/startup.
+    Docker Compose читает значения env vars из shell-окружения, а не из `.env`-файла,
+    если в shell уже есть переменные от `backend/.env`.
+  - **Как исправить:** Запускать через `docker compose --env-file .env up` (а не просто `docker compose up`).
+    Проверить: `docker compose --env-file .env exec backend env | grep ADMIN_API_KEY`
+    должно вернуть `ADMIN_API_KEY=balaganadmin2026`.
+    Также можно убрать `lru_cache` с `get_settings()` → `functools.cache` уже достаточен для prod.
+  - Telegram Bot admin-команды (`/stats`, `/grant` и т.д.) пока недоступны из-за этого бага.
 
-**Правило:** не пиши код для компонентов, которых ещё нет,
-без явного задания от пользователя.
+**Старая инфраструктура:**
+- Старый бот (`vpn_bot` на сервере 185.74.46.72) — **остановлен** (`docker stop vpn_bot`)
+- Старый sub hub (`balagan-sub`) — **остановлен** (`docker stop balagan-sub`)
+- Тот сервер больше не используется в новой архитектуре
+
+**Следующий шаг:** исправить Admin API, запустить provisioner с реальными данными нод, добавить ноды в БД.
 
 ---
 
@@ -71,27 +84,30 @@ Subscription Hub
 
 ```
 BALAGAN-STUFF/
-├── backend/              ← FastAPI (ещё не реализован)
+├── backend/              ← FastAPI (РЕАЛИЗОВАН)
 │   ├── app/
-│   │   ├── api/v1/       ← публичный API для бота
+│   │   ├── api/v1/       ← публичный API для бота (users, plans, subscriptions, tokens, payments)
+│   │   ├── api/admin/    ← admin API (stats, grant, ban/unban) — X-Admin-Key auth
 │   │   ├── api/internal/ ← internal API для Provisioner и Sub Hub
-│   │   ├── api/webhooks/ ← Robokassa
-│   │   ├── services/     ← бизнес-логика
+│   │   ├── api/webhooks/ ← Robokassa webhook
+│   │   ├── services/     ← UserService, SubscriptionService, PaymentService, AdminService
 │   │   ├── db/           ← SQLAlchemy models, repositories
 │   │   ├── adapters/     ← Robokassa client
 │   │   └── domain/       ← enums, events
-│   ├── migrations/       ← Alembic (НЕ внутри app/)
-│   │   └── versions/
-│   └── tests/
-│       ├── unit/
-│       ├── integration/
-│       └── e2e/
-├── provisioner/          ← background worker (ещё не реализован)
+│   ├── migrations/       ← Alembic: versions/0001_initial.py
+│   └── tests/            ← 60 тестов (unit + integration)
+├── provisioner/          ← background worker (РЕАЛИЗОВАН)
 │   └── app/
-│       └── xray_client/
-├── telegram_bot/         ← aiogram (ещё не реализован)
-│   └── app/handlers/
-├── sub_hub/              ← Subscription Hub (ещё не реализован)
+│       ├── worker.py     ← обрабатывает pending jobs из Backend
+│       ├── reconciler.py ← reconciliation 3x-ui ↔ PostgreSQL
+│       └── xray_client/  ← HTTP клиент для 3x-ui
+├── telegram_bot/         ← aiogram 3.x (РЕАЛИЗОВАН)
+│   └── app/
+│       ├── handlers/     ← start, menu, payment, subscription, admin
+│       ├── middlewares/  ← RegisterUserMiddleware
+│       ├── keyboards.py  ← reply + inline keyboards
+│       └── backend_client.py ← HTTP клиент для Backend API
+├── sub_hub/              ← Subscription Hub (РЕАЛИЗОВАН)
 ├── infra/
 │   ├── nginx/            ← конфиг Nginx
 │   └── postgres/         ← init.sql

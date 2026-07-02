@@ -33,6 +33,7 @@ services:
       ROBOKASSA_PASSWORD2: ${ROBOKASSA_PASSWORD2:?ROBOKASSA_PASSWORD2 is required}
       ROBOKASSA_TEST_MODE: ${ROBOKASSA_TEST_MODE:-false}
       EXPIRY_CHECK_INTERVAL_SECONDS: ${EXPIRY_CHECK_INTERVAL_SECONDS:-300}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY is required}
     ports:
       # Слушать только на localhost — доступ снаружи через Nginx
       - "127.0.0.1:8000:8000"
