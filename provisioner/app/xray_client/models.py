@@ -1,5 +1,15 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
+
+
+def _parse_xray_uuid(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        raw = value.get("uuid") or value.get("id")
+        if isinstance(raw, str):
+            return raw
+    return ""
 
 
 @dataclass
@@ -14,7 +24,7 @@ class XrayClientInfo:
     @classmethod
     def from_dict(cls, data: dict) -> "XrayClientInfo":
         return cls(
-            xray_uuid=data.get("id", ""),
+            xray_uuid=_parse_xray_uuid(data.get("id", "")),
             email=data.get("email", ""),
             enabled=data.get("enable", True),
             expiry_time_ms=data.get("expiryTime", 0),
