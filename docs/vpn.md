@@ -109,3 +109,36 @@ Xray Client получает его при аутентификации и пр�
 | reality_sid | Short ID Reality |
 | reality_sni | SNI (домен для маскировки) |
 | limit_ip | Максимум устройств (по умолчанию: 2) |
+
+---
+
+## Первая нода: NL1
+
+Статус на 2026-07-03:
+
+- VPS подготовлен на Ubuntu 24.04 LTS.
+- Выполнено системное обновление пакетов.
+- Установлены базовые зависимости: `curl`, `wget`, `ca-certificates`, `ufw`,
+  `fail2ban`, `nginx`, `certbot`, `python3-certbot-nginx`, `jq`, `sqlite3`,
+  `socat`, `cron`.
+- Включён автозапуск `ssh`, `fail2ban`, `nginx`, `cron`.
+- UFW включён с политикой `deny incoming`, `allow outgoing`.
+- Открыты только управляющие публичные порты: `22/tcp`, `80/tcp`,
+  `443/tcp`, `443/udp`.
+- Проверен reboot: базовые сервисы стартуют автоматически.
+
+Плановый домен панели:
+
+```text
+panel.nl1.balaganet.ru
+```
+
+Перед выпуском публичного Let's Encrypt сертификата DNS-запись должна
+указывать на IP первой ноды:
+
+```text
+panel.nl1.balaganet.ru A <node-ip>
+```
+
+Без этой A-записи certbot не сможет пройти HTTP-01 validation, а панель 3x-ui
+не должна считаться доступной по постоянному HTTPS-домену.
