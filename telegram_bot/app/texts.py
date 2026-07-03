@@ -9,7 +9,7 @@ START = (
     "🌐 Подключить VPN\n"
     "📱 Получить инструкцию для своего устройства\n"
     "📅 Управлять подпиской\n"
-    "💬 Связаться с поддержкой"
+    "💬 Связаться с поддержкой @balagan_support"
 )
 
 HELP = (
@@ -35,7 +35,7 @@ FAQ = (
     "Да. Если в течение 3 дней возникла техническая проблема, которую мы не смогли "
     "решить, мы вернём деньги.\n\n"
     "<b>Не получается подключиться?</b>\n"
-    "Напишите в поддержку — поможем с настройкой и постараемся решить проблему "
+    "Напишите в поддержку @balagan_support — поможем с настройкой и постараемся решить проблему "
     "как можно быстрее.\n\n"
     "<b>Будет ли собственное приложение?</b>\n"
     "Да, мы уже работаем над этим.\n\n"
@@ -53,6 +53,7 @@ PAYMENTS_DISABLED = (
 )
 
 TARIFF_NOT_FOUND = "Тариф не найден. Попробуй ещё раз."
+SUPPORT_HANDLE = "@balagan_support"
 
 
 def welcome(full_name: str | None = None) -> str:
@@ -64,10 +65,7 @@ def already_registered(full_name: str | None = None) -> str:
 
 
 def support_text(support_url: str) -> str:
-    handle = support_url.removeprefix("https://t.me/")
-    if not handle.startswith("@") and "://" not in handle:
-        handle = f"@{handle}"
-    return f"💬 Поддержка\n\nПо всем вопросам:\n{handle}"
+    return f"💬 Поддержка\n\nПо всем вопросам:\n{SUPPORT_HANDLE}"
 
 
 def _format_expire_date(sub: Subscription | None) -> str:

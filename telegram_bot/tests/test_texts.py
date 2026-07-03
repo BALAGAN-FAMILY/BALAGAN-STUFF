@@ -20,6 +20,7 @@ def test_welcome_contains_name():
     t = texts.welcome("Иван")
     assert "BALAGAN VPN" in t
     assert "Подключить VPN" in t
+    assert "@balagan_support" in t
 
 
 def test_welcome_no_name():
@@ -71,6 +72,13 @@ def test_faq_contains_questions():
     assert "В безопасности ли мои данные" in t
     assert "Будет ли собственное приложение" in t
     assert "https://balaganet.ru" in t
+    assert "@balagan_support" in t
+
+
+def test_support_text_uses_official_account():
+    t = texts.support_text("https://t.me/old_support")
+    assert "@balagan_support" in t
+    assert "old_support" not in t
 
 
 def test_expiry_reminder_0_days():

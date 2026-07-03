@@ -66,7 +66,7 @@ services:
       SUB_HUB_URL: ${SUB_HUB_PUBLIC_URL:-http://sub_hub:2097}
       ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY is required}
       ADMIN_IDS: ${ADMIN_IDS:-[]}
-      SUPPORT_URL: ${SUPPORT_URL:-https://t.me/balagansupport}
+      SUPPORT_URL: ${SUPPORT_URL:-https://t.me/balagan_support}
       APP_ENV: ${APP_ENV:-production}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     networks:
