@@ -13,6 +13,8 @@ def test_main_menu_kb_has_buttons():
     assert "💳 Оплата" in all_texts
     assert "🌐 Мой VPN" in all_texts
     assert "📱 Инструкция" in all_texts
+    assert kb.keyboard[0][0].text == "💳 Оплата"
+    assert kb.keyboard[1][0].text == "🌐 Мой VPN"
 
 
 def test_plans_kb_sorted_by_order():
@@ -25,10 +27,19 @@ def test_plans_kb_sorted_by_order():
     assert "m12" in plan_buttons[2]
 
 
-def test_plans_kb_has_back_button():
+def test_dashboard_kb_has_navigation():
+    kb = keyboards.dashboard_kb()
+    data = [btn.callback_data for row in kb.inline_keyboard for btn in row if btn.callback_data]
+    assert "goto:buy" in data
+    assert "goto:my" in data
+    assert "goto:help" in data
+    assert "goto:faq" in data
+
+
+def test_plans_kb_has_no_back_button_like_old_bot():
     kb = keyboards.plans_kb([_make_plan("m1", 200, 1)])
     all_texts = [btn.text for row in kb.inline_keyboard for btn in row]
-    assert any("Назад" in t for t in all_texts)
+    assert not any("Назад" in t for t in all_texts)
 
 
 def test_plans_kb_callback_data():
@@ -39,16 +50,17 @@ def test_plans_kb_callback_data():
 
 
 def test_subscription_kb_active_has_getlink():
-    kb = keyboards.subscription_kb(has_active=True)
+    kb = keyboards.subscription_kb(has_active=True, subscription_url="https://sub.test/sub/token")
     data = [btn.callback_data for row in kb.inline_keyboard for btn in row if btn.callback_data]
-    assert "sub:getlink" in data
+    copy_buttons = [btn for row in kb.inline_keyboard for btn in row if btn.copy_text]
+    assert copy_buttons
     assert "sub:reissue" in data
 
 
 def test_subscription_kb_inactive_has_buy():
     kb = keyboards.subscription_kb(has_active=False)
     data = [btn.callback_data for row in kb.inline_keyboard for btn in row if btn.callback_data]
-    assert "menu:plans" in data
+    assert "goto:buy" in data
 
 
 def test_payment_kb_has_url_button():
@@ -61,10 +73,10 @@ def test_confirm_reissue_kb_has_confirm_and_cancel():
     kb = keyboards.confirm_reissue_kb()
     data = [btn.callback_data for row in kb.inline_keyboard for btn in row if btn.callback_data]
     assert "sub:reissue_confirm" in data
-    assert "sub:getlink" in data
+    assert "goto:my" in data
 
 
 def test_back_to_menu_kb():
     kb = keyboards.back_to_menu_kb()
     data = [btn.callback_data for row in kb.inline_keyboard for btn in row if btn.callback_data]
-    assert "menu:main" in data
+    assert "goto:buy" in data

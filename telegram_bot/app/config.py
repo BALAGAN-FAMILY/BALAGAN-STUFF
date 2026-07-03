@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     admin_api_key: str = ""
     admin_ids: list[int] = []
 
-    support_url: str = "https://t.me/balagansupport"
+    support_url: str = "https://t.me/balagan_support"
 
     app_env: str = "production"
     log_level: str = "INFO"

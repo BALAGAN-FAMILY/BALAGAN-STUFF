@@ -1,46 +1,131 @@
-"""Все тексты сообщений бота."""
-from datetime import datetime, timezone
+"""User-facing text copy for the Telegram bot."""
+from __future__ import annotations
 
 from app.backend_client import Plan, Subscription
 
+START = (
+    "👋 Добро пожаловать в BALAGAN VPN\n\n"
+    "Здесь вы можете:\n\n"
+    "🌐 Подключить VPN\n"
+    "📱 Получить инструкцию для своего устройства\n"
+    "📅 Управлять подпиской\n"
+    "💬 Связаться с поддержкой"
+)
 
-def welcome(full_name: str | None) -> str:
-    name = full_name or "друг"
-    return (
-        f"👋 Привет, {name}!\n\n"
-        "Я — бот сервиса <b>BALAGAN VPN</b>.\n"
-        "Быстрый, надёжный, без лишних вопросов.\n\n"
-        "Выбери действие в меню ниже:"
-    )
+HELP = (
+    "<b>Как подключиться</b>\n\n"
+    "1. Установите приложение.\n"
+    "2. Нажмите «Подключить» и скопируйте ссылку.\n"
+    "3. Добавьте ссылку как подписку.\n"
+    "4. Выберите профиль <b>BALAGAN</b>.\n\n"
+    "Если новые серверы не появились автоматически — обновите подписку в приложении."
+)
+
+FAQ = (
+    "❔ FAQ\n\n"
+    "<b>В безопасности ли мои данные?</b>\n"
+    "Да. Для подключения используется VLESS Reality — современный протокол, "
+    "который обеспечивает защищённое соединение и шифрует передаваемые данные.\n\n"
+    "<b>Какие устройства поддерживаются?</b>\n"
+    "📱 iPhone и Android\n"
+    "💻 Windows и macOS\n\n"
+    "<b>Сколько устройств можно подключить?</b>\n"
+    "По умолчанию подписка работает на 2 устройствах одновременно.\n\n"
+    "<b>Есть ли возврат?</b>\n"
+    "Да. Если в течение 3 дней возникла техническая проблема, которую мы не смогли "
+    "решить, мы вернём деньги.\n\n"
+    "<b>Не получается подключиться?</b>\n"
+    "Напишите в поддержку — поможем с настройкой и постараемся решить проблему "
+    "как можно быстрее.\n\n"
+    "<b>Будет ли собственное приложение?</b>\n"
+    "Да, мы уже работаем над этим.\n\n"
+    "<b>❔ Где найти документы сервиса?</b>\n"
+    "Публичная оферта, политика конфиденциальности и контакты поддержки доступны "
+    "на сайте:\n\n"
+    "https://balaganet.ru"
+)
+
+BUY_PROMPT = "<b>Выберите тариф</b>"
+
+PAYMENTS_DISABLED = (
+    "Платежи временно недоступны.\n"
+    "Попробуй позже или напиши администратору."
+)
+
+TARIFF_NOT_FOUND = "Тариф не найден. Попробуй ещё раз."
 
 
-def already_registered(full_name: str | None) -> str:
-    name = full_name or "друг"
-    return (
-        f"👋 С возвращением, {name}!\n\n"
-        "Выбери действие в меню:"
-    )
+def welcome(full_name: str | None = None) -> str:
+    return START
+
+
+def already_registered(full_name: str | None = None) -> str:
+    return START
+
+
+def support_text(support_url: str) -> str:
+    handle = support_url.removeprefix("https://t.me/")
+    if not handle.startswith("@") and "://" not in handle:
+        handle = f"@{handle}"
+    return f"💬 Поддержка\n\nПо всем вопросам:\n{handle}"
+
+
+def _format_expire_date(sub: Subscription | None) -> str:
+    if sub is None or sub.expires_at is None:
+        return "—"
+    return sub.expires_at.strftime("%d.%m.%Y")
+
+
+def _is_active(sub: Subscription | None) -> bool:
+    return bool(sub and sub.is_active)
+
+
+def main_menu_text(sub: Subscription | None) -> str:
+    lines = ["<b>Главное меню</b>", ""]
+    if _is_active(sub):
+        lines.append("Статус: активен")
+        lines.append(f"До: {_format_expire_date(sub)}")
+    else:
+        lines.append("Статус: нет подписки")
+    lines.append("Серверы: 🇳🇱 🇩🇪")
+    return "\n".join(lines)
+
+
+def my_vpn_text(sub: Subscription | None) -> str:
+    if not _is_active(sub):
+        return (
+            "<b>Подписка:</b>\n"
+            "BALAGAN\n\n"
+            "Статус: нет подписки\n"
+            "Серверы: 🇳🇱 🇩🇪"
+        )
+
+    lines = [
+        "<b>Подписка:</b>",
+        "BALAGAN",
+        "",
+        "Статус: активен",
+        f"До: {_format_expire_date(sub)}",
+        "Устройств: 2",
+        "Серверов: 2",
+        "",
+        "🇳🇱 Нидерланды",
+        "🇩🇪 Германия",
+    ]
+    return "\n".join(lines)
 
 
 def choose_plan() -> str:
-    return (
-        "💳 <b>Выбери тариф</b>\n\n"
-        "Все тарифы включают:\n"
-        "• Безлимитный трафик\n"
-        "• Несколько серверов (NL, DE и др.)\n"
-        "• Поддержка iOS, Android, Windows, macOS\n"
-        "• Один токен подписки на все устройства\n\n"
-        "👇 Выбери период:"
-    )
+    return BUY_PROMPT
 
 
 def payment_initiated(plan: Plan, payment_url: str) -> str:
+    price_per_month = plan.price_kopecks / 100 / max(plan.duration_days / 30, 1)
     return (
-        f"💳 <b>Оплата тарифа «{plan.display_name}»</b>\n\n"
-        f"Сумма: <b>{plan.price_rubles}₽</b>\n"
-        f"Период: <b>{plan.duration_days} дней</b>\n\n"
-        "Нажми кнопку ниже, чтобы перейти к оплате.\n"
-        "После оплаты нажми <b>«Проверить оплату»</b>."
+        f"<b>BALAGAN — {plan.display_name}</b>\n\n"
+        f"Доступ к VPN на {plan.duration_days} дней — это {price_per_month:.0f} ₽/мес.\n"
+        "Подписка BALAGAN для подключения.\n\n"
+        "Нажмите «Оплатить», затем вернитесь и проверьте оплату."
     )
 
 
@@ -54,51 +139,32 @@ def payment_pending() -> str:
 
 def payment_confirmed() -> str:
     return (
-        "✅ <b>Оплата подтверждена!</b>\n\n"
-        "Твой VPN активирован. Серверы подготавливаются — это займёт до 1 минуты.\n\n"
-        "Перейди в «🌐 Мой VPN», чтобы получить ссылку на подписку."
+        "✅ <b>Оплата подтверждена.</b>\n\n"
+        "Подписка активирована. Если серверы не появились сразу — обновите подписку "
+        "в приложении через минуту."
     )
 
 
 def subscription_active(sub: Subscription) -> str:
-    if sub.expires_at:
-        from datetime import timezone
-        now = datetime.now(tz=timezone.utc)
-        days = max(0, (sub.expires_at - now).days)
-        expires_str = sub.expires_at.strftime("%d.%m.%Y")
-        days_str = f"осталось {days} дн." if days > 0 else "истекает сегодня"
-        return (
-            "🌐 <b>Твоя подписка активна</b>\n\n"
-            f"📅 Действует до: <b>{expires_str}</b> ({days_str})\n\n"
-            "Нажми <b>«Получить ссылку»</b>, чтобы скопировать ссылку подписки."
-        )
-    return (
-        "🌐 <b>Твоя подписка активна</b>\n\n"
-        "Нажми <b>«Получить ссылку»</b>, чтобы скопировать ссылку подписки."
-    )
+    return my_vpn_text(sub)
 
 
 def subscription_inactive() -> str:
-    return (
-        "😔 <b>Активной подписки нет</b>\n\n"
-        "Оформи VPN-подписку, чтобы начать пользоваться сервисом."
-    )
+    return my_vpn_text(None)
 
 
 def subscription_link(sub_url: str) -> str:
     return (
-        "📋 <b>Ссылка на подписку</b>\n\n"
-        "<b>Скопируй и добавь в приложение:</b>\n"
-        f"<code>{sub_url}</code>\n\n"
-        "Ссылка работает во всех поддерживаемых клиентах.\n"
-        "Для обновления настроек просто обнови подписку в приложении."
+        "<b>Подключение BALAGAN</b>\n\n"
+        "Нажмите «Подключить», чтобы скопировать ссылку подписки.\n"
+        "Добавьте её в приложение как подписку."
     )
 
 
 def reissue_warning() -> str:
     return (
         "⚠️ <b>Перевыпуск ссылки подписки</b>\n\n"
-        "После перевыпуска старая ссылка <b>перестанет работать</b>.\n"
+        "После перевыпуска старая ссылка перестанет работать.\n"
         "Нужно будет заново добавить новую ссылку во все приложения.\n\n"
         "Продолжить?"
     )
@@ -107,114 +173,83 @@ def reissue_warning() -> str:
 def reissue_done(sub_url: str) -> str:
     return (
         "✅ <b>Ссылка перевыпущена</b>\n\n"
-        "Новая ссылка на подписку:\n"
-        f"<code>{sub_url}</code>\n\n"
-        "Добавь её заново во все свои устройства."
+        "Нажмите «Подключить», чтобы скопировать новую ссылку подписки."
     )
 
 
 def instructions() -> str:
-    return (
-        "📱 <b>Как подключиться к BALAGAN VPN</b>\n\n"
-        "<b>1. Установи приложение:</b>\n"
-        "• <b>iOS:</b> <a href='https://apps.apple.com/app/streisand/id6450534064'>Streisand</a> или <a href='https://apps.apple.com/app/shadowrocket/id932747118'>Shadowrocket</a>\n"
-        "• <b>Android:</b> <a href='https://play.google.com/store/apps/details?id=com.v2ray.ang'>v2rayNG</a> или <a href='https://github.com/hiddify/hiddify-next/releases'>Hiddify</a>\n"
-        "• <b>Windows / macOS:</b> <a href='https://github.com/hiddify/hiddify-next/releases'>Hiddify</a>\n\n"
-        "<b>2. Получи ссылку подписки:</b>\n"
-        "Перейди в «🌐 Мой VPN» → «Получить ссылку»\n\n"
-        "<b>3. Добавь подписку в приложение:</b>\n"
-        "Скопируй ссылку и добавь через «Добавить подписку» в приложении\n\n"
-        "<b>4. Подключись</b> к любому серверу из списка"
-    )
+    return HELP
 
 
 def faq() -> str:
-    return (
-        "❔ <b>FAQ — Частые вопросы</b>\n\n"
-        "<b>🔐 Безопасно ли?</b>\n"
-        "Да. Используем протокол VLESS+Reality — трафик выглядит как обычный HTTPS.\n\n"
-        "<b>📱 На скольких устройствах работает?</b>\n"
-        "На 2 устройствах одновременно.\n\n"
-        "<b>🌍 Какие серверы?</b>\n"
-        "Нидерланды, Германия — список расширяется.\n\n"
-        "<b>💳 Возврат средств?</b>\n"
-        "В течение 24 часов с момента оплаты, если VPN не работает.\n"
-        "Напиши в поддержку.\n\n"
-        "<b>📶 Безлимит?</b>\n"
-        "Да, трафик не ограничен."
-    )
-
-
-def support_text(support_url: str) -> str:
-    return (
-        "💬 <b>Поддержка BALAGAN VPN</b>\n\n"
-        f"Напиши нам: {support_url}\n\n"
-        "Время ответа: обычно до 2 часов."
-    )
+    return FAQ
 
 
 def expiry_reminder(days_left: int) -> str:
     if days_left == 0:
         return (
             "🔴 <b>Подписка истекает сегодня!</b>\n\n"
-            "Продли сейчас, чтобы не потерять доступ.\n"
-            "Нажми «💳 Оплата» в меню."
+            "Продли сейчас, чтобы не потерять доступ."
         )
     return (
         f"⚠️ <b>Подписка истекает через {days_left} дн.</b>\n\n"
-        "Не забудь продлить, чтобы не потерять доступ.\n"
-        "Нажми «💳 Оплата» в меню."
+        "Не забудь продлить, чтобы не потерять доступ."
     )
 
-
-# ------------------------------------------------------------------
-# Admin
-# ------------------------------------------------------------------
 
 def admin_stats(user_count: int, active_count: int) -> str:
     return (
-        "📊 <b>Статистика BALAGAN VPN</b>\n\n"
-        f"👤 Пользователей: <b>{user_count}</b>\n"
-        f"✅ Активных подписок: <b>{active_count}</b>"
+        "<b>Статистика</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"Пользователей в боте: <b>{user_count}</b>\n"
+        f"Активных подписок: <b>{active_count}</b>"
     )
 
 
-def admin_checksub_active(telegram_id: int, sub: "Subscription") -> str:
+def admin_checksub_active(telegram_id: int, sub: Subscription) -> str:
     expires = sub.expires_at.strftime("%d.%m.%Y %H:%M") if sub.expires_at else "—"
     days = sub.days_left if sub.days_left is not None else "—"
     return (
-        f"✅ <b>Подписка пользователя {telegram_id}</b>\n\n"
-        f"Статус: <b>активна</b>\n"
+        f"Статус <code>{telegram_id}</code>:\n"
+        "━━━━━━━━━━━━━━━━━━━━\n\n"
+        "Панель: ✅ active\n"
         f"Истекает: <b>{expires}</b>\n"
         f"Осталось: <b>{days} дн.</b>"
     )
 
 
 def admin_checksub_none(telegram_id: int) -> str:
-    return f"❌ У пользователя <b>{telegram_id}</b> нет активной подписки."
+    return (
+        f"Статус <code>{telegram_id}</code>:\n\n"
+        "Панель: <b>не найден</b>\n"
+        "Бот: нет активной подписки"
+    )
 
 
 def admin_getlink(telegram_id: int, sub_url: str) -> str:
     return (
-        f"🔗 <b>Ссылка пользователя {telegram_id}:</b>\n"
-        f"<code>{sub_url}</code>"
+        "<b>Production subscription URL</b>\n"
+        f"<code>{sub_url}</code>\n\n"
+        f"telegram_id: <code>{telegram_id}</code>"
     )
 
 
 def admin_grant_ok(telegram_id: int, days: int) -> str:
-    return f"✅ Пользователю <b>{telegram_id}</b> выдано <b>{days} дней</b> подписки."
+    if days == 0:
+        return f"Выдана <b>бессрочная</b> подписка пользователю <code>{telegram_id}</code>."
+    return f"Выдано <b>{days} дн.</b> пользователю <code>{telegram_id}</code>."
 
 
 def admin_ban_ok(telegram_id: int) -> str:
-    return f"🔴 Пользователь <b>{telegram_id}</b> заблокирован."
+    return f"✅ Готово: <code>{telegram_id}</code> отключён."
 
 
 def admin_unban_ok(telegram_id: int) -> str:
-    return f"✅ Пользователь <b>{telegram_id}</b> разблокирован."
+    return f"✅ Готово: <code>{telegram_id}</code> включён."
 
 
 def admin_user_not_found(telegram_id: int) -> str:
-    return f"❌ Пользователь <b>{telegram_id}</b> не найден."
+    return f"❌ Пользователь <code>{telegram_id}</code> не найден."
 
 
 def error_backend_unavailable() -> str:

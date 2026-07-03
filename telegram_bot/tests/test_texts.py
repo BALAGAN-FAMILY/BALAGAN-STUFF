@@ -18,21 +18,20 @@ def _make_sub(days_from_now: int = 30, status: str = "active") -> Subscription:
 
 def test_welcome_contains_name():
     t = texts.welcome("Иван")
-    assert "Иван" in t
     assert "BALAGAN VPN" in t
+    assert "Подключить VPN" in t
 
 
 def test_welcome_no_name():
     t = texts.welcome(None)
-    assert "друг" in t
+    assert "Добро пожаловать" in t
 
 
 def test_subscription_active_contains_days():
     sub = _make_sub(15)
     t = texts.subscription_active(sub)
-    # expires_at = now+15d, but by the time texts.py recalculates now, might show 14
-    assert "дн." in t
-    assert "Действует до" in t
+    assert "Статус: активен" in t
+    assert "Серверов" in t
 
 
 def test_subscription_active_no_expiry():
@@ -42,7 +41,7 @@ def test_subscription_active_no_expiry():
         expires_at=None,
     )
     t = texts.subscription_active(sub)
-    assert "активна" in t
+    assert "Статус: активен" in t
 
 
 def test_subscription_inactive():
@@ -52,7 +51,8 @@ def test_subscription_inactive():
 
 def test_subscription_link_contains_url():
     t = texts.subscription_link("http://hub/sub/token123")
-    assert "token123" in t
+    assert "Подключить" in t
+    assert "ссылку подписки" in t
 
 
 def test_reissue_warning_mentions_old_link():
@@ -62,15 +62,15 @@ def test_reissue_warning_mentions_old_link():
 
 def test_instructions_contains_platforms():
     t = texts.instructions()
-    assert "iOS" in t
-    assert "Android" in t
-    assert "Windows" in t
+    assert "Как подключиться" in t
+    assert "Подключить" in t
 
 
 def test_faq_contains_questions():
     t = texts.faq()
-    assert "Безопасно" in t
-    assert "Возврат" in t
+    assert "В безопасности ли мои данные" in t
+    assert "Будет ли собственное приложение" in t
+    assert "https://balaganet.ru" in t
 
 
 def test_expiry_reminder_0_days():
@@ -93,7 +93,7 @@ def test_admin_checksub_active():
     sub = _make_sub(10)
     t = texts.admin_checksub_active(123456, sub)
     assert "123456" in t
-    assert "активна" in t
+    assert "active" in t
 
 
 def test_admin_checksub_none():
