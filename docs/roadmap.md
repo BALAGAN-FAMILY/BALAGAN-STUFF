@@ -62,7 +62,7 @@
 - [x] Установить 3x-ui + Xray на VPS первой ноды
 - [x] Создать VLESS TCP Reality inbound
 - [x] Включить Xray access.log для limitIp
-- [ ] Выпустить TLS для `panel.nl1.balaganet.ru` после DNS A-записи
+- [x] Выпустить TLS для `panel.nl1.balaganet.ru` после DNS A-записи
 - [ ] Зарегистрировать ноду в `vpn_nodes`
 - [ ] Проверить Provisioner: create/update/disable клиента на ноде
 - [ ] Проверить Sub Hub: валидный токен отдаёт VLESS bundle

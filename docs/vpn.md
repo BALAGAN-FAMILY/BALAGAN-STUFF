@@ -114,7 +114,7 @@ Xray Client получает его при аутентификации и пр�
 
 ## Первая нода: NL1
 
-Статус на 2026-07-03:
+Статус на 2026-07-04:
 
 - VPS подготовлен на Ubuntu 24.04 LTS.
 - Выполнено системное обновление пакетов.
@@ -139,7 +139,14 @@ Xray Client получает его при аутентификации и пр�
   `/var/log/xray/access.log`.
 - UFW дополнительно открыл `8443/tcp` и `8443/udp` для VPN-трафика.
 - Настроен nginx reverse proxy для панели `panel.nl1.balaganet.ru`.
-- Проверено через локальный Host-header запрос: nginx отдаёт страницу входа 3x-ui.
+- DNS A-запись `panel.nl1.balaganet.ru` указывает на первую ноду.
+- Выпущен Let's Encrypt сертификат для `panel.nl1.balaganet.ru`.
+- Панель доступна по постоянному HTTPS-домену:
+  `https://panel.nl1.balaganet.ru/<x-ui-base-path>/`.
+- Проверено: nginx отдаёт страницу входа 3x-ui по HTTPS, TLS verification
+  проходит успешно.
+- Проверено автопродление: `certbot renew --dry-run
+  --no-random-sleep-on-renew` завершился успешно.
 
 Операционные параметры первой ноды, которые нужны для регистрации в Backend,
 хранятся на VPS в:
@@ -153,21 +160,11 @@ Xray Client получает его при аутентификации и пр�
 и т.п.). Panel credentials остаются в `/etc/x-ui/install-result.env` и должны
 попасть только в runtime `.env` Provisioner, не в Git.
 
-Плановый домен панели:
+Домен панели:
 
 ```text
 panel.nl1.balaganet.ru
 ```
-
-Перед выпуском публичного Let's Encrypt сертификата DNS-запись должна
-указывать на IP первой ноды:
-
-```text
-panel.nl1.balaganet.ru A <node-ip>
-```
-
-Без этой A-записи certbot не сможет пройти HTTP-01 validation, а панель 3x-ui
-не должна считаться доступной по постоянному HTTPS-домену.
 
 Текущая архитектура остаётся без Node Agent: Provisioner напрямую работает
 с официальным API 3x-ui на ноде.
