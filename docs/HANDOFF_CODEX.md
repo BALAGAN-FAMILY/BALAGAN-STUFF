@@ -2,7 +2,31 @@
 
 > Этот документ — полный handoff для AI-разработчика (Codex, Claude и др.).
 > Прочитай его полностью перед любыми действиями с кодом.
-> Последнее обновление: 1 июля 2026.
+> Последнее обновление: 3 июля 2026.
+
+## Актуализация от 3 июля 2026
+
+Единственная рабочая копия для разработки: `BALAGAN-STUFF`. Локальный стек
+запускается из этой директории командой:
+
+```bash
+docker compose --env-file .env -p balagan-stuff up -d --build
+```
+
+Старый локальный compose-проект `balagan-platform` остановлен. Backend,
+PostgreSQL, Telegram Bot, Subscription Hub и Provisioner реализованы и
+поднимаются через `docker-compose.yml`. Bot работает только через Backend API,
+Sub Hub — через Backend Internal API, Provisioner — через Backend Internal API
+и 3x-ui API.
+
+Исправлено: token endpoint теперь создаёт токен в транзакции без
+предварительного API-layer user lookup, поэтому Sub Hub видит выданный токен
+через `/internal/v1/subscription-bundle/{token}`. До регистрации первой VPN-ноды
+валидная subscription-ссылка ожидаемо возвращает `403`, потому что bundle пока
+не содержит VLESS-клиентов.
+
+Следующий этап: подключить первую VPN-ноду, зарегистрировать её в `vpn_nodes`,
+проверить работу Provisioner и получение VLESS bundle через Sub Hub.
 
 ---
 

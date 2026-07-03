@@ -39,15 +39,20 @@ cd /opt/balagan/app
 cp .env.example .env
 # Заполнить все переменные в .env
 
-# 3. Запустить
-docker compose up -d
+# 3. Запустить из рабочей копии BALAGAN-STUFF
+docker compose --env-file .env up -d --build
 
-# 4. Применить миграции
-docker compose exec backend alembic upgrade head
+# Миграции применяются backend-контейнером при старте
 
-# 5. Проверить
-docker compose ps
+# 4. Проверить
+docker compose --env-file .env ps
+curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:2097/healthz
 ```
+
+Для локальной разработки используется единственная рабочая копия проекта:
+`BALAGAN-STUFF`. Старые compose-проекты должны быть остановлены перед запуском,
+потому что Backend и Sub Hub занимают фиксированные порты `8000` и `2097`.
 
 ---
 
@@ -101,10 +106,10 @@ Credentials VPN-нод (panel login/password) добавляются в `.env` �
 | Сервис | Образ | Порты | Зависимости |
 |---|---|---|---|
 | postgres | postgres:16-alpine | 127.0.0.1:5432 | — |
-| backend | ./backend | 127.0.0.1:8000 | postgres |
-| provisioner | ./provisioner | — | backend |
-| telegram_bot | ./telegram_bot | — | backend |
-| sub_hub | ./sub_hub | 0.0.0.0:2097 | backend |
+| backend | ./backend | 127.0.0.1:8000 | postgres healthy |
+| provisioner | ./provisioner | — | backend healthy |
+| telegram_bot | ./telegram_bot | — | backend healthy |
+| sub_hub | ./sub_hub | 0.0.0.0:2097 | backend healthy |
 
 ---
 
@@ -113,10 +118,8 @@ Credentials VPN-нод (panel login/password) добавляются в `.env` �
 ```bash
 cd /opt/balagan/app
 git pull origin main
-docker compose build
-docker compose up -d
-docker compose exec backend alembic upgrade head
-docker compose ps
+docker compose --env-file .env up -d --build
+docker compose --env-file .env ps
 ```
 
 ---

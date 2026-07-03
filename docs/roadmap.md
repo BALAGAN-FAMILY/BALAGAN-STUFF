@@ -14,53 +14,63 @@
 - [x] Репозиторий BALAGAN-STUFF структурирован
 - [x] Документация и ADR созданы
 
-### Этап 1: Backend (ТЕКУЩИЙ)
+### Этап 1: Backend (ЗАВЕРШЕНО ЛОКАЛЬНО)
 
 - [x] SQLAlchemy 2.x модели (backend/app/db/models.py)
 - [x] Alembic: первая миграция (все 10 таблиц)
-- [ ] Применить миграцию на Core Server
+- [x] Применить миграцию локально через Docker Compose
 - [x] Repositories (user, subscription, payment, vpn_client, vpn_node, provisioning)
 - [x] Services (user, plan, subscription, payment, token, provisioning)
 - [x] API v1 эндпоинты (users, plans, subscriptions, payments, tokens)
-- [ ] Internal API (provisioner jobs, sub_hub bundle)
+- [x] Internal API (provisioner jobs, sub_hub bundle)
 - [x] Robokassa webhook
-- [ ] Dockerfile для Backend
-- [ ] docker-compose.yml (postgres + backend)
+- [x] Dockerfile для Backend
+- [x] docker-compose.yml (postgres + backend + остальные сервисы)
 - [x] Тесты Repository Layer + Service Layer + API Layer
 
-### Этап 2: Provisioner
+### Этап 2: Provisioner (ЗАВЕРШЕНО ЛОКАЛЬНО)
 
-- [ ] Xray Client (auth, CRUD, UUID-ротация)
-- [ ] Worker (polling jobs, execute, report)
-- [ ] Reconciler (30-минутная сверка)
-- [ ] Retry с backoff
-- [ ] Dockerfile
-- [ ] Добавить в docker-compose.yml
+- [x] Xray Client (auth, CRUD, UUID-ротация)
+- [x] Worker (polling jobs, execute, report)
+- [x] Reconciler (30-минутная сверка)
+- [x] Retry с backoff
+- [x] Dockerfile
+- [x] Добавить в docker-compose.yml
 
-### Этап 3: Telegram Bot
+### Этап 3: Telegram Bot (ЗАВЕРШЕНО ЛОКАЛЬНО)
 
-- [ ] /start — регистрация
-- [ ] /status — статус подписки + subscription-ссылка
-- [ ] /buy — выбор тарифа + Robokassa URL
-- [ ] /help
-- [ ] Уведомления (истечение подписки, успешная оплата)
-- [ ] Admin-команды (/grant, /ban, /info)
-- [ ] Dockerfile
-- [ ] Добавить в docker-compose.yml
+- [x] /start — регистрация
+- [x] Главное меню и статус подписки + subscription-ссылка
+- [x] Выбор тарифа + Robokassa URL
+- [x] Инструкции, поддержка, FAQ
+- [x] Уведомления об истечении подписки
+- [x] Admin-команды (/stats, /grant, /ban, /unban, /checksub, /getlink)
+- [x] Dockerfile
+- [x] Добавить в docker-compose.yml
 
-### Этап 4: Subscription Hub
+### Этап 4: Subscription Hub (ЗАВЕРШЕНО ЛОКАЛЬНО)
 
-- [ ] GET /sub/{token} → VLESS URI bundle
-- [ ] Заголовки: profile-title, subscription-userinfo
-- [ ] Dockerfile
-- [ ] Добавить в docker-compose.yml
+- [x] GET /sub/{token} → VLESS URI bundle
+- [x] GET /sub/{token}/qr
+- [x] Заголовки: profile-title, subscription-userinfo
+- [x] Dockerfile
+- [x] Добавить в docker-compose.yml
 
-### Этап 5: Nginx + TLS
+### Этап 5: Первая VPN-нода (ТЕКУЩИЙ)
+
+- [ ] Установить 3x-ui + Xray на VPS первой ноды
+- [ ] Создать VLESS TCP Reality inbound
+- [ ] Включить Xray access.log для limitIp
+- [ ] Зарегистрировать ноду в `vpn_nodes`
+- [ ] Проверить Provisioner: create/update/disable клиента на ноде
+- [ ] Проверить Sub Hub: валидный токен отдаёт VLESS bundle
+
+### Этап 6: Nginx + TLS
 
 - [ ] Nginx конфиг (reverse proxy для Backend и Sub Hub)
 - [ ] Let's Encrypt / сертификат
 
-### Этап 6: Production-ready
+### Этап 7: Production-ready
 
 - [ ] Зарегистрировать VPN-ноды в Backend (таблица vpn_nodes)
 - [ ] backup.sh (cron каждую ночь)

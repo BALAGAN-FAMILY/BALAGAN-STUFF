@@ -26,23 +26,20 @@ VLESS + Reality конфигурацию и подключаются к VPN-но
 - **docker-compose.yml**: все 5 сервисов (postgres, backend, sub_hub, telegram_bot, provisioner)
 - **Тесты**: 44 теста telegram_bot, 23 теста sub_hub, 60 тестов backend — все зелёные
 
-**Что НЕ работает (баг к исправлению):**
-- **Admin API (`/api/v1/admin/*`)**: возвращает 403 "invalid admin key" несмотря на корректный ключ.
-  - Причина: `lru_cache` в `get_settings()` кеширует Settings при первом вызове в тестах/startup.
-    Docker Compose читает значения env vars из shell-окружения, а не из `.env`-файла,
-    если в shell уже есть переменные от `backend/.env`.
-  - **Как исправить:** Запускать через `docker compose --env-file .env up` (а не просто `docker compose up`).
-    Проверить: `docker compose --env-file .env exec backend env | grep ADMIN_API_KEY`
-    должно вернуть `ADMIN_API_KEY=balaganadmin2026`.
-    Также можно убрать `lru_cache` с `get_settings()` → `functools.cache` уже достаточен для prod.
-  - Telegram Bot admin-команды (`/stats`, `/grant` и т.д.) пока недоступны из-за этого бага.
+**Актуальные ограничения:**
+- `pytest` не установлен в runtime Docker-образах. Полный test suite запускается только
+  в test/dev-образе или окружении с dev-зависимостями; runtime-проверка выполняется
+  через `docker compose`, healthcheck, smoke-сценарии API и `compileall`.
+- Subscription Hub возвращает `403` для валидного токена без нод/клиентов. Это
+  ожидаемо до регистрации первой VPN-ноды и первой синхронизации Provisioner.
 
 **Старая инфраструктура:**
-- Старый бот (`vpn_bot` на сервере 185.74.46.72) — **остановлен** (`docker stop vpn_bot`)
-- Старый sub hub (`balagan-sub`) — **остановлен** (`docker stop balagan-sub`)
-- Тот сервер больше не используется в новой архитектуре
+- Старый локальный compose-проект `balagan-platform` остановлен.
+- Единственная рабочая копия для разработки: `BALAGAN-STUFF`.
 
-**Следующий шаг:** исправить Admin API, запустить provisioner с реальными данными нод, добавить ноды в БД.
+**Следующий шаг:** подключить первую VPN-ноду: установить 3x-ui/Xray, создать VLESS
+Reality inbound, зарегистрировать ноду в `vpn_nodes`, затем проверить, что
+Provisioner создаёт клиентов и Sub Hub начинает отдавать VLESS bundle.
 
 ---
 

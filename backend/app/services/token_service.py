@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import SubscriptionToken
 from app.db.repositories.subscription_repo import SubscriptionRepository
 from app.db.repositories.subscription_token_repo import SubscriptionTokenRepository
+from app.db.repositories.user_repo import UserRepository
 from app.db.repositories.vpn_client_repo import VpnClientRepository
 from app.db.repositories.vpn_node_repo import VpnNodeRepository
 from app.domain.exceptions import NoActiveSubscriptionError, UserNotFoundError
@@ -18,6 +19,7 @@ class TokenService:
         self._session = session
         self._token_repo = SubscriptionTokenRepository(session)
         self._subscription_repo = SubscriptionRepository(session)
+        self._user_repo = UserRepository(session)
         self._client_repo = VpnClientRepository(session)
         self._node_repo = VpnNodeRepository(session)
 
@@ -40,6 +42,34 @@ class TokenService:
                 await self._token_repo.save(old)
 
             return await self.get_or_create(user_id)
+
+    async def get_or_create_for_telegram_id(self, telegram_id: int) -> SubscriptionToken:
+        async with transaction(self._session):
+            user = await self._user_repo.get_by_telegram_id(telegram_id)
+            if user is None:
+                raise UserNotFoundError(f"user telegram_id={telegram_id} not found")
+
+            token = await self._token_repo.get_active_for_user(user.id)
+            if token is not None:
+                return token
+
+            return await self._token_repo.save(
+                SubscriptionToken(user_id=user.id, token=str(uuid.uuid4()))
+            )
+
+    async def revoke_and_reissue_for_telegram_id(self, telegram_id: int) -> SubscriptionToken:
+        async with transaction(self._session):
+            user = await self._user_repo.get_by_telegram_id(telegram_id)
+            if user is None:
+                raise UserNotFoundError(f"user telegram_id={telegram_id} not found")
+
+            old = await self._token_repo.get_active_for_user(user.id)
+            if old is not None:
+                old.is_active = False
+                old.revoked_at = datetime.now(tz=timezone.utc)
+                await self._token_repo.save(old)
+
+            return await self.get_or_create(user.id)
 
     async def get_bundle_data(self, token_value: str) -> dict[str, Any]:
         token = await self._token_repo.get_by_token_value(token_value)
