@@ -126,6 +126,32 @@ Xray Client получает его при аутентификации и пр�
 - Открыты только управляющие публичные порты: `22/tcp`, `80/tcp`,
   `443/tcp`, `443/udp`.
 - Проверен reboot: базовые сервисы стартуют автоматически.
+- Установлен 3x-ui `v3.4.2` с SQLite backend.
+- 3x-ui управляет локальным Xray; сервис `x-ui` включён в автозапуск.
+- Создан inbound через официальный 3x-ui API:
+  - protocol: `vless`
+  - transport: `tcp`
+  - security: `reality`
+  - port: `8443`
+  - inbound id: `1`
+  - tag: `balagan-nl1-reality-8443`
+- Xray access log включён через 3x-ui Xray Settings API:
+  `/var/log/xray/access.log`.
+- UFW дополнительно открыл `8443/tcp` и `8443/udp` для VPN-трафика.
+- Настроен nginx reverse proxy для панели `panel.nl1.balaganet.ru`.
+- Проверено через локальный Host-header запрос: nginx отдаёт страницу входа 3x-ui.
+
+Операционные параметры первой ноды, которые нужны для регистрации в Backend,
+хранятся на VPS в:
+
+```text
+/root/balagan/nl1-node-public.env
+```
+
+Файл содержит только параметры, необходимые для `vpn_nodes`
+(`panel_url`, `panel_inbound_id`, `xray_port`, Reality public key/short id
+и т.п.). Panel credentials остаются в `/etc/x-ui/install-result.env` и должны
+попасть только в runtime `.env` Provisioner, не в Git.
 
 Плановый домен панели:
 
@@ -142,3 +168,6 @@ panel.nl1.balaganet.ru A <node-ip>
 
 Без этой A-записи certbot не сможет пройти HTTP-01 validation, а панель 3x-ui
 не должна считаться доступной по постоянному HTTPS-домену.
+
+Текущая архитектура остаётся без Node Agent: Provisioner напрямую работает
+с официальным API 3x-ui на ноде.
