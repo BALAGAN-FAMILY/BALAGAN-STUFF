@@ -20,7 +20,7 @@ Core Server — единственный VPS с управляющей логи�
 
 ```
 /opt/balagan/
-├── app/         ← git clone репозитория
+├── BALAGAN-STUFF/  ← git clone репозитория
 ├── logs/
 ├── backups/
 └── scripts/
@@ -32,8 +32,8 @@ Core Server — единственный VPS с управляющей логи�
 
 ```bash
 # 1. Клонировать репозиторий
-git clone git@github.com:Tim2la/BALAGAN-STUFF.git /opt/balagan/app
-cd /opt/balagan/app
+git clone git@github.com:Tim2la/BALAGAN-STUFF.git /opt/balagan/BALAGAN-STUFF
+cd /opt/balagan/BALAGAN-STUFF
 
 # 2. Создать .env из примера
 cp .env.example .env
@@ -53,6 +53,10 @@ curl http://127.0.0.1:2097/healthz
 Для локальной разработки используется единственная рабочая копия проекта:
 `BALAGAN-STUFF`. Старые compose-проекты должны быть остановлены перед запуском,
 потому что Backend и Sub Hub занимают фиксированные порты `8000` и `2097`.
+
+Production Core должен обновляться через `git pull` в рабочей копии
+`/opt/balagan/BALAGAN-STUFF`. Ручное копирование кода или отдельные compose-файлы
+не используются.
 
 ---
 
@@ -111,12 +115,16 @@ Credentials VPN-нод (panel login/password) добавляются в `.env` �
 | telegram_bot | ./telegram_bot | — | backend healthy |
 | sub_hub | ./sub_hub | 0.0.0.0:2097 | backend healthy |
 
+PostgreSQL volume закреплён в compose как `balagan_postgres_data`.
+Это production-safe настройка: повторный запуск compose из репозитория должен
+использовать существующие данные, а не создавать новый volume.
+
 ---
 
 ## Обновление
 
 ```bash
-cd /opt/balagan/app
+cd /opt/balagan/BALAGAN-STUFF
 git pull origin main
 docker compose --env-file .env up -d --build
 docker compose --env-file .env ps

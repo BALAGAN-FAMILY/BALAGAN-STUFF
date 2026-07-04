@@ -51,7 +51,8 @@ Flow:      xtls-rprx-vision
 2. Установить 3x-ui.
 3. Создать inbound: VLESS, TCP, Reality. Запомнить Inbound ID.
 4. Настроить access.log в Xray (обязательно для limitIp).
-5. Добавить запись в таблицу `vpn_nodes` через Backend Admin API или SQL.
+5. Добавить запись в таблицу `vpn_nodes` через Backend Admin API или
+   операционный SQL на Core.
 6. Provisioner автоматически начнёт создавать клиентов на новой ноде
    при следующем reconciliation.
 
@@ -147,6 +148,15 @@ Xray Client получает его при аутентификации и пр�
   проходит успешно.
 - Проверено автопродление: `certbot renew --dry-run
   --no-random-sleep-on-renew` завершился успешно.
+- Нода зарегистрирована в production Backend как `eu-nl-1`.
+- Provisioner с Foreign Core успешно выполняет CRUD через официальный API
+  3x-ui на `panel.nl1.balaganet.ru`.
+- Production Provisioner создал тестового клиента в inbound `1` через API
+  3x-ui и записал результат в Backend.
+- Subscription Hub вернул валидный VLESS Reality bundle для активного
+  production token.
+- Полный production E2E проверен:
+  Telegram Bot -> Backend -> Provisioner -> 3x-ui -> Xray -> Subscription Hub.
 
 Операционные параметры первой ноды, которые нужны для регистрации в Backend,
 хранятся на VPS в:
@@ -168,3 +178,6 @@ panel.nl1.balaganet.ru
 
 Текущая архитектура остаётся без Node Agent: Provisioner напрямую работает
 с официальным API 3x-ui на ноде.
+
+Прямое изменение SQLite базы 3x-ui не используется. Inbound, клиенты и
+настройки ноды должны изменяться только через официальный API 3x-ui.

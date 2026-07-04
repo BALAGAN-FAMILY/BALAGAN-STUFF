@@ -14,7 +14,7 @@
 - [x] Репозиторий BALAGAN-STUFF структурирован
 - [x] Документация и ADR созданы
 
-### Этап 1: Backend (ЗАВЕРШЕНО ЛОКАЛЬНО)
+### Этап 1: Backend (ЗАВЕРШЕНО)
 
 - [x] SQLAlchemy 2.x модели (backend/app/db/models.py)
 - [x] Alembic: первая миграция (все 10 таблиц)
@@ -27,8 +27,9 @@
 - [x] Dockerfile для Backend
 - [x] docker-compose.yml (postgres + backend + остальные сервисы)
 - [x] Тесты Repository Layer + Service Layer + API Layer
+- [x] Развёрнут на Foreign Core из GitHub-репозитория
 
-### Этап 2: Provisioner (ЗАВЕРШЕНО ЛОКАЛЬНО)
+### Этап 2: Provisioner (ЗАВЕРШЕНО)
 
 - [x] Xray Client (auth, CRUD, UUID-ротация)
 - [x] Worker (polling jobs, execute, report)
@@ -36,8 +37,9 @@
 - [x] Retry с backoff
 - [x] Dockerfile
 - [x] Добавить в docker-compose.yml
+- [x] Развёрнут на Foreign Core и проверен через официальный API 3x-ui
 
-### Этап 3: Telegram Bot (ЗАВЕРШЕНО ЛОКАЛЬНО)
+### Этап 3: Telegram Bot (ЗАВЕРШЕНО)
 
 - [x] /start — регистрация
 - [x] Главное меню и статус подписки + subscription-ссылка
@@ -47,25 +49,29 @@
 - [x] Admin-команды (/stats, /grant, /ban, /unban, /checksub, /getlink)
 - [x] Dockerfile
 - [x] Добавить в docker-compose.yml
+- [x] Развёрнут на Foreign Core; регистрация пользователя через Backend проверена
 
-### Этап 4: Subscription Hub (ЗАВЕРШЕНО ЛОКАЛЬНО)
+### Этап 4: Subscription Hub (ЗАВЕРШЕНО)
 
 - [x] GET /sub/{token} → VLESS URI bundle
 - [x] GET /sub/{token}/qr
 - [x] Заголовки: profile-title, subscription-userinfo
 - [x] Dockerfile
 - [x] Добавить в docker-compose.yml
+- [x] Развёрнут на Foreign Core; выдача VLESS bundle проверена
 
-### Этап 5: Первая VPN-нода (ТЕКУЩИЙ)
+### Этап 5: Первая VPN-нода (ЗАВЕРШЕНО)
 
 - [x] Подготовить VPS первой ноды (Ubuntu update, UFW, Fail2Ban, nginx, certbot)
 - [x] Установить 3x-ui + Xray на VPS первой ноды
 - [x] Создать VLESS TCP Reality inbound
 - [x] Включить Xray access.log для limitIp
 - [x] Выпустить TLS для `panel.nl1.balaganet.ru` после DNS A-записи
-- [ ] Зарегистрировать ноду в `vpn_nodes`
-- [ ] Проверить Provisioner: create/update/disable клиента на ноде
-- [ ] Проверить Sub Hub: валидный токен отдаёт VLESS bundle
+- [x] Зарегистрировать ноду `eu-nl-1` в `vpn_nodes`
+- [x] Проверить Provisioner: create/update/delete через официальный API 3x-ui
+- [x] Проверить Provisioner production flow: create client на ноде
+- [x] Проверить Sub Hub: валидный токен отдаёт VLESS bundle
+- [x] Провести production E2E: Telegram Bot -> Backend -> Provisioner -> 3x-ui -> Xray -> Subscription Hub
 
 ### Этап 6: Nginx + TLS
 
@@ -74,7 +80,11 @@
 
 ### Этап 7: Production-ready
 
-- [ ] Зарегистрировать VPN-ноды в Backend (таблица vpn_nodes)
+- [x] Зарегистрировать первую VPN-ноду в Backend (таблица vpn_nodes)
+- [x] Закрепить production PostgreSQL volume `balagan_postgres_data`
+- [x] Развернуть Core из репозитория BALAGAN-STUFF через GitHub Deploy Key
+- [x] Проверить автозапуск Docker Compose сервисов (`restart: unless-stopped`)
+- [x] Проверить health checks Backend и Subscription Hub
 - [ ] backup.sh (cron каждую ночь)
 - [ ] health_check.sh
 - [ ] Мониторинг (uptime, PostgreSQL, Provisioner)

@@ -10,6 +10,15 @@ BALAGAN — VPN-сервис с Telegram-ботом, автоматически�
 - **Core Server** — управляет бизнес-логикой, хранит данные, оркестрирует ноды.
 - **VPN-ноды** — принимают VPN-соединения пользователей, полностью независимы.
 
+Production-статус на 2026-07-04:
+
+- Foreign Core развёрнут из GitHub-репозитория `Tim2la/BALAGAN-STUFF`.
+- Docker Compose из репозитория является единственным источником истины.
+- PostgreSQL использует закреплённый production volume `balagan_postgres_data`.
+- Первая VPN-нода `eu-nl-1` подключена и зарегистрирована в Backend.
+- Production E2E проверен: Telegram Bot -> Backend -> Provisioner -> 3x-ui
+  -> Xray -> Subscription Hub.
+
 ---
 
 ## Схема
@@ -77,6 +86,8 @@ BALAGAN — VPN-сервис с Telegram-ботом, автоматически�
 - Читает очередь `provisioning_jobs`, выполняет задачи, отчитывается.
 - Делает reconciliation каждые 30 минут.
 - При падении — при перезапуске обрабатывает накопленные задачи.
+- Все операции с нодой выполняет только через официальный API 3x-ui.
+- Прямое изменение SQLite базы 3x-ui не используется и не допускается.
 
 ### Telegram Bot
 
@@ -109,6 +120,11 @@ BALAGAN — VPN-сервис с Telegram-ботом, автоматически�
 
 5. **Reconciliation гарантирует eventual consistency.**
    При расхождении PostgreSQL побеждает. Provisioner исправляет ноды.
+
+6. **Node Agent не входит в текущую architecture baseline.**
+   Provisioner напрямую взаимодействует с API 3x-ui на VPN-ноде. Если
+   дополнительный слой управления нодами понадобится позже, он будет вынесен
+   в отдельный архитектурный этап.
 
 ---
 
