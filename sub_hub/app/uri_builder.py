@@ -9,6 +9,7 @@
     &sid={reality_sid}
     &fp={reality_fp}
     &flow={flow}
+    &encryption=none
     &type=tcp
     #{display_name}
 
@@ -27,6 +28,7 @@ def build_vless_uri(node: NodeData) -> str:
         f"&sid={node.reality_sid}"
         f"&fp={node.reality_fp}"
         f"&flow={node.flow}"
+        "&encryption=none"
         "&type=tcp"
     )
     fragment = quote(node.display_name, safe="")

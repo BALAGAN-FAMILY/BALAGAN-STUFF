@@ -101,6 +101,7 @@ async def test_sub_multi_node_vless_format(client: AsyncClient):
     for line in body.strip().split("\n"):
         assert line.startswith("vless://")
         assert "security=reality" in line
+        assert "encryption=none" in line
         assert "type=tcp" in line
 
 

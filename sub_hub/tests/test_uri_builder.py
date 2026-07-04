@@ -46,6 +46,11 @@ def test_vless_uri_contains_flow_and_type():
     assert "type=tcp" in uri
 
 
+def test_vless_uri_contains_required_encryption_param():
+    uri = build_vless_uri(_make_node())
+    assert "encryption=none" in uri
+
+
 def test_vless_uri_fragment_is_display_name():
     node = _make_node(display_name="Simple Name")
     uri = build_vless_uri(node)
