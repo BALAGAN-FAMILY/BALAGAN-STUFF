@@ -2,7 +2,39 @@
 
 > Этот документ — полный handoff для AI-разработчика (Codex, Claude и др.).
 > Прочитай его полностью перед любыми действиями с кодом.
-> Последнее обновление: 3 июля 2026.
+> Последнее обновление: 4 июля 2026.
+
+## Актуализация от 4 июля 2026
+
+Production Core развернут и работает: Backend, PostgreSQL, Telegram Bot,
+Provisioner и Subscription Hub. NL1 зарегистрирована как `eu-nl-1`, Provisioner
+создает клиентов в 3x-ui, Backend регистрирует `vpn_clients`, Sub Hub выдает
+VLESS Reality subscription. В Sub Hub исправлена генерация VLESS URI:
+добавлен обязательный параметр `encryption=none`.
+
+Текущая нерешенная проблема не в CRUD/Subscription path, а в VLESS/REALITY
+handshake на стороне реального клиента. Во время подключения Xray фиксирует:
+
+```text
+REALITY: processed invalid connection from <client-ip>:<port>: failed to read client hello
+```
+
+Проверено и исключено:
+
+- UUID, publicKey/privateKey, shortId, flow, SNI и inbound совпадают.
+- Клиент существует в 3x-ui и в runtime Xray.
+- TCP до NL1 доходит; tcpdump видит handshake.
+- UFW/NAT/reverse proxy не объясняют проблему.
+- Native share link 3x-ui для NL1 не решил проблему.
+- Старая рабочая DE-нода `45.9.116.138` подключена к новой архитектуре как
+  `eu-de-old`; Provisioner штатно создал клиента и Sub Hub выдал URI, но у
+  пользователя симптом остался тем же.
+
+Следующая сессия должна начинаться с анализа VLESS/REALITY handshake. Не
+менять транспорт на gRPC/WS и не менять архитектуру без доказательств.
+Ближайший контроль: создать клиента на старой DE-ноде именно через web UI
+3x-ui, экспортировать native share link и сравнить с Provisioner-created
+client только если manual UI client заработает.
 
 ## Актуализация от 3 июля 2026
 

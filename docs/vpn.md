@@ -181,3 +181,65 @@ panel.nl1.balaganet.ru
 
 Прямое изменение SQLite базы 3x-ui не используется. Inbound, клиенты и
 настройки ноды должны изменяться только через официальный API 3x-ui.
+
+## Production Reality диагностика от 2026-07-04
+
+Статус: Core, Provisioner, Sub Hub и 3x-ui CRUD работают, но пользовательский
+VPN-трафик через VLESS Reality пока не проходит.
+
+Проверено:
+
+- Sub Hub генерирует VLESS URI с `encryption=none`.
+- UUID, shortId, publicKey, flow, SNI, inbound и клиент в runtime Xray
+  совпадают с данными Backend.
+- Xray на NL1 слушает `0.0.0.0:8443`.
+- TCP доходит до NL1: tcpdump видит `SYN/SYN-ACK/ACK` от клиента.
+- UFW разрешает `8443/tcp`; NAT/reverse proxy перед Xray не обнаружен.
+- Внешний `openssl s_client` до `45.128.232.102:8443` получает TLS 1.3
+  decoy certificate `www.microsoft.com`, что подтверждает рабочий TCP path
+  до Xray/REALITY.
+- Native 3x-ui share link для NL1 не решил проблему.
+
+Первая подтвержденная ошибка Xray во время подключения клиента:
+
+```text
+REALITY: processed invalid connection from <client-ip>:<port>: failed to read client hello
+```
+
+Это происходит до VLESS user session. В `access.log` пользовательская VLESS
+сессия не появляется.
+
+### Контрольная старая DE-нода
+
+Старая рабочая DE-нода `45.9.116.138` была подключена к новой архитектуре как
+контрольная нода `eu-de-old`, без переноса её конфигурации на NL1.
+
+Факты:
+
+- 3x-ui старой ноды доступна на `http://45.9.116.138:2053`.
+- Runtime Xray старой ноды слушает `0.0.0.0:443`.
+- Inbound: VLESS + TCP + Reality, inbound id `1`.
+- Reality:
+  - SNI: `www.microsoft.com`
+  - shortId: `6c1cef265d081b44`
+  - public key: `zcYNXHkSgQAezSLA_Hc_i2QS94OkMMMSHoZdFQ9HIFg`
+  - flow: `xtls-rprx-vision`
+- Provisioner штатно создал клиента через 3x-ui API.
+- Backend зарегистрировал `vpn_client`.
+- Sub Hub выдал URI старой ноды в production subscription.
+
+Контрольный клиент старой ноды, созданный Provisioner:
+
+```text
+vless://3fab4c1f-7749-43e1-9bf5-86581037e3b9@45.9.116.138:443?security=reality&sni=www.microsoft.com&pbk=zcYNXHkSgQAezSLA_Hc_i2QS94OkMMMSHoZdFQ9HIFg&sid=6c1cef265d081b44&fp=chrome&flow=xtls-rprx-vision&encryption=none&type=tcp#Germany%20DE%20Old
+```
+
+Результат пользовательского контроля: старая DE-нода через новую архитектуру
+тоже не заработала. Это снижает вероятность дефекта, локализованного только в
+NL1.
+
+Следующий обязательный контроль: создать нового тестового клиента на старой
+DE-ноде именно через web UI 3x-ui, экспортировать native share link и проверить
+его в клиенте. Если manual UI client работает, сравнить его с клиентом,
+созданным Provisioner. Если manual UI client тоже не работает, искать проблему
+в Xray/3x-ui/Reality/client compatibility, а не в Backend/Core.
