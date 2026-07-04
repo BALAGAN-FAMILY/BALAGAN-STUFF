@@ -111,6 +111,7 @@ services:
 
 volumes:
   postgres_data:
+    name: balagan_postgres_data
 
 networks:
   balagan_net:
