@@ -1,0 +1,138 @@
+---
+- name: Validate vpn-agent instance declarations
+  ansible.builtin.assert:
+    that:
+      - vpn_agent_instances | length > 0
+      - vpn_agent_instances | map(attribute='instance_id') | list | unique | length == vpn_agent_instances | length
+      - vpn_agent_instances | map(attribute='api_port') | list | unique | length == vpn_agent_instances | length
+      - vpn_agent_instances | map(attribute='api_port') | min >= 1024
+      - vpn_agent_instances | map(attribute='api_port') | max <= 65535
+      - vpn_agent_wheel_sha256 is match('^sha256:[a-f0-9]{64}$')
+    fail_msg: Instance IDs/API ports must be unique and artifact digest must be pinned.
+
+- name: Create service group
+  ansible.builtin.group:
+    name: "{{ vpn_agent_group }}"
+    system: true
+
+- name: Create service account
+  ansible.builtin.user:
+    name: "{{ vpn_agent_user }}"
+    group: "{{ vpn_agent_group }}"
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Create configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: "{{ vpn_agent_group }}"
+    mode: "0750"
+  loop:
+    - "{{ vpn_agent_base_dir }}"
+    - "{{ vpn_agent_base_dir }}/secrets"
+    - "{{ vpn_agent_descriptor_dir }}"
+    - "{{ vpn_agent_artifact_dir }}"
+
+- name: Install local compatibility token
+  ansible.builtin.copy:
+    content: "{{ vpn_agent_local_token }}"
+    dest: "{{ vpn_agent_local_token_file }}"
+    owner: "{{ vpn_agent_user }}"
+    group: "{{ vpn_agent_group }}"
+    mode: "0600"
+  no_log: true
+
+- name: Create per-instance configuration directory
+  ansible.builtin.file:
+    path: "{{ vpn_agent_base_dir }}/{{ item.instance_id }}"
+    state: directory
+    owner: root
+    group: "{{ vpn_agent_group }}"
+    mode: "0750"
+  loop: "{{ vpn_agent_instances }}"
+
+- name: Render agent configuration
+  ansible.builtin.template:
+    src: config.yml.j2
+    dest: "{{ vpn_agent_base_dir }}/{{ item.instance_id }}/config.yml"
+    owner: root
+    group: "{{ vpn_agent_group }}"
+    mode: "0640"
+  vars:
+    agent: "{{ item }}"
+  loop: "{{ vpn_agent_instances }}"
+  notify: Restart vpn-agent instances
+
+- name: Render inbound configuration
+  ansible.builtin.template:
+    src: "{{ item.inbound_template }}"
+    dest: "{{ vpn_agent_base_dir }}/{{ item.instance_id }}/inbound.yml"
+    owner: root
+    group: "{{ vpn_agent_group }}"
+    mode: "0640"
+  vars:
+    agent: "{{ item }}"
+  loop: "{{ vpn_agent_instances }}"
+  notify: Restart vpn-agent instances
+
+- name: Render Node Agent descriptors
+  ansible.builtin.template:
+    src: inbound-descriptor.yml.j2
+    dest: "{{ vpn_agent_descriptor_dir }}/{{ item.instance_id }}.yml"
+    owner: root
+    group: "{{ vpn_agent_group }}"
+    mode: "0640"
+  vars:
+    agent: "{{ item }}"
+  loop: "{{ vpn_agent_instances }}"
+
+- name: Install systemd template
+  ansible.builtin.template:
+    src: vpn-agent@.service.j2
+    dest: /etc/systemd/system/vpn-agent@.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart vpn-agent instances
+
+- name: Calculate controller-side artifact digest
+  ansible.builtin.stat:
+    path: "{{ vpn_agent_wheel_path }}"
+    checksum_algorithm: sha256
+  delegate_to: localhost
+  become: false
+  register: vpn_agent_wheel_stat
+
+- name: Verify pinned artifact digest before transfer
+  ansible.builtin.assert:
+    that:
+      - vpn_agent_wheel_stat.stat.exists
+      - vpn_agent_wheel_stat.stat.checksum == vpn_agent_wheel_sha256 | regex_replace('^sha256:', '')
+    fail_msg: vpn-agent wheel is missing or does not match vpn_agent_wheel_sha256.
+
+- name: Transfer verified vpn-agent wheel
+  ansible.builtin.copy:
+    src: "{{ vpn_agent_wheel_path }}"
+    dest: "{{ vpn_agent_artifact_dir }}/{{ vpn_agent_wheel_path | basename }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install pinned vpn-agent wheel
+  ansible.builtin.pip:
+    name: "{{ vpn_agent_artifact_dir }}/{{ vpn_agent_wheel_path | basename }}"
+    virtualenv: "{{ vpn_agent_venv }}"
+    virtualenv_command: "python3.12 -m venv"
+    state: forcereinstall
+  notify: Restart vpn-agent instances
+
+- name: Enable vpn-agent instances
+  ansible.builtin.systemd:
+    name: "vpn-agent@{{ item.instance_id }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: "{{ vpn_agent_instances }}"

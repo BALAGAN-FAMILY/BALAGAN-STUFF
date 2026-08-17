@@ -28,6 +28,8 @@ BALAGAN — VPN-сервис на базе VLESS + Reality. Telegram-бот, а�
 
 ```
 BALAGAN-STUFF/
+├── core/             ← целевой Core MVP (реализация с этапа 3)
+├── nodes/            ← Node Agent, legacy vpn-agent и безопасный Ansible
 ├── backend/          ← FastAPI: API, бизнес-логика, Source of Truth
 ├── provisioner/      ← прежний worker; исходный материал для миграции
 ├── contracts/        ← executable Core–Node/descriptor contracts этапа 0

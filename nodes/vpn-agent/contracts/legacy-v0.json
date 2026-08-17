@@ -1,0 +1,23 @@
+{
+  "adapter": "legacy_vpn_agent_v0",
+  "version": "0",
+  "auth": {
+    "scheme": "bearer",
+    "unauthenticated_routes": ["GET /health"]
+  },
+  "routes": [
+    "GET /health",
+    "GET /info",
+    "POST /users",
+    "GET /users/{uuid}",
+    "DELETE /users/{uuid}",
+    "POST /users/{uuid}/enable",
+    "POST /users/{uuid}/disable",
+    "GET /users/{uuid}/config"
+  ],
+  "invariants": {
+    "post_users_idempotent_by_uuid": true,
+    "delete_absent_is_adapter_normalized_success": true,
+    "client_config_is_generated_by_agent": true
+  }
+}

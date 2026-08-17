@@ -1,0 +1,85 @@
+vpn_agent_local_backend_url: http://127.0.0.1:9080
+vpn_agent_local_token_file: /etc/vpn-agents/secrets/node_agent_token
+vpn_agent_wheel_path: /path/to/vpn_agent-0.1.0-py3-none-any.whl
+vpn_agent_wheel_sha256: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+vpn_agent_instances:
+  - instance_id: test-xhttp-direct
+    profile: xhttp-direct
+    api_port: 9101
+    inbound_template: inbound-xhttp.yml.j2
+    inbound:
+      id: 101
+      protocol: vless
+      listen: {host: 0.0.0.0, port: 8443}
+      public: {host: direct.example, port: 443}
+      network: xhttp
+      security: reality
+      xhttp:
+        path: "/api/v1/connect test"
+        host: direct.example
+        mode: auto
+        scMaxBufferedPosts: 30
+        scMaxEachPostBytes: 1000000
+        scStreamUpServerSecs: 20
+        noSSEHeader: false
+        xPaddingBytes: "100-1000"
+        xPaddingObfsMode: random
+        xPaddingKey: padding
+        xPaddingHeader: X-Padding
+        xPaddingPlacement: header
+        xPaddingMethod: random
+        uplinkHTTPMethod: POST
+        sessionPlacement: header
+        sessionKey: X-Session
+        seqPlacement: header
+        seqKey: X-Seq
+        uplinkDataPlacement: body
+        uplinkDataKey: data
+        uplinkChunkSize: 65536
+      reality:
+        sni: sni.example
+        fingerprint: chrome
+        public_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+        short_id: 0123456789abcdef
+
+  - instance_id: test-xhttp-cdn
+    profile: xhttp-cdn
+    api_port: 9102
+    inbound_template: inbound-cdn.yml.j2
+    inbound:
+      id: 102
+      protocol: vless
+      listen: {host: 127.0.0.1, port: 8003}
+      public: {host: cdn.example, port: 443}
+      network: xhttp
+      security: none
+      xhttp:
+        path: "/edge/vpn connect"
+        host: origin.example
+        mode: auto
+      client:
+        security: tls
+        alpn: "h2,http/1.1"
+        fingerprint: chrome
+        allowInsecure: false
+
+  - instance_id: test-grpc
+    profile: grpc
+    api_port: 9103
+    inbound_template: inbound-grpc.yml.j2
+    inbound:
+      id: 103
+      protocol: vless
+      listen: {host: 127.0.0.1, port: 8004}
+      public: {host: grpc.example, port: 443}
+      network: grpc
+      security: tls
+      tls:
+        sni: grpc.example
+      grpc:
+        service_name: "balagan/grpc service"
+        multi_mode: false
+      client:
+        alpn: h2
+        fingerprint: chrome

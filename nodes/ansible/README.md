@@ -1,0 +1,26 @@
+# Node Ansible
+
+Роль разворачивает несколько экземпляров legacy `vpn-agent` на уникальных
+loopback ports и создаёт descriptors для единого Node Agent.
+
+Безопасные свойства:
+
+- SSH host key checking включён;
+- artifact digest проверяется на controller до передачи;
+- management API слушают только `127.0.0.1`;
+- секрет находится в Ansible Vault и не записывается в обычные vars;
+- rollout использует `serial: 1`, `max_fail_percentage: 0`;
+- playbook не создаёт inbound в x-ui и не исполняет remote shell из Core.
+
+Подготовка без deployment:
+
+```bash
+python3.12 -m build nodes/vpn-agent
+shasum -a 256 nodes/vpn-agent/dist/vpn_agent-*.whl
+python3.12 -m pip install -r nodes/ansible/requirements-dev.txt
+ANSIBLE_CONFIG=nodes/ansible/ansible.cfg \
+  ansible-playbook --syntax-check nodes/ansible/playbooks/deploy-vpn-agents.yml
+```
+
+Перед реальным запуском нужны отдельное подтверждение, реальный inventory,
+Vault secret и проверенный wheel digest.

@@ -1,0 +1,194 @@
+"""
+XUIClient — единственное место в проекте, которое формирует HTTP-запросы
+к x-ui. Остальной код агента работает только через методы этого класса
+(раздел 11 ТЗ).
+
+Аутентификация: Bearer <api_token> из /opt/xui_api_config.json.
+
+ВАЖНО (допущение, стоит свериться с вашей реальной панелью):
+ТЗ описывает x-ui как API, авторизуемое по единому api_token без
+username/password. Реальные сборки 3x-ui обычно используют
+cookie-based сессию, полученную через POST /login. Здесь реализована
+модель "Bearer token в заголовке Authorization" как более простая и
+соответствующая ТЗ буквально. Если ваша инсталляция 3x-ui на самом деле
+требует сессионный логин — вся замена ограничивается этим файлом:
+достаточно поменять реализацию _request()/аутентификации, наружный
+интерфейс класса (get_inbound/add_client/delete_client/set_client_enabled)
+менять не придётся.
+
+Пути API соответствуют стандартному REST-интерфейсу панели x-ui:
+  GET  /panel/api/inbounds/get/{id}
+  POST /panel/api/inbounds/addClient
+  POST /panel/api/inbounds/{id}/delClient/{clientId}
+  POST /panel/api/inbounds/updateClient/{clientId}
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+import requests
+
+logger = logging.getLogger("vpn_agent.xui")
+
+
+class XUIError(Exception):
+    """Базовая ошибка при работе с x-ui API."""
+
+
+class XUIConnectionError(XUIError):
+    """Не удалось достучаться до x-ui (сеть, таймаут, DNS и т.п.)."""
+
+
+class XUIAPIError(XUIError):
+    """x-ui ответил, но с ошибкой (HTTP-код >=400 или success=false)."""
+
+    def __init__(self, message: str, status_code: int | None = None, body: Any = None):
+        super().__init__(message)
+        self.status_code = status_code
+        self.body = body
+
+
+class XUINotFoundError(XUIAPIError):
+    """Inbound или client не найден."""
+
+
+class XUIClient:
+    def __init__(
+        self,
+        base_url: str,
+        api_token: str,
+        web_base_path: str = "",
+        timeout: float = 10.0,
+        session: requests.Session | None = None,
+    ) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._web_base_path = web_base_path.strip("/")
+        self._timeout = timeout
+        self._session = session or requests.Session()
+        self._session.headers.update(
+            {
+                "Authorization": f"Bearer {api_token}",
+                "Accept": "application/json",
+            }
+        )
+
+    # -- низкоуровневые запросы -------------------------------------------
+
+    def _url(self, path: str) -> str:
+        parts = [self._base_url]
+        if self._web_base_path:
+            parts.append(self._web_base_path)
+        parts.append(path.lstrip("/"))
+        return "/".join(p.strip("/") for p in parts if p)
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        url = self._url(path)
+        try:
+            resp = self._session.request(method, url, timeout=self._timeout, **kwargs)
+        except requests.RequestException as exc:
+            raise XUIConnectionError(
+                f"не удалось подключиться к x-ui ({url}): {exc}"
+            ) from exc
+
+        if resp.status_code == 404:
+            raise XUINotFoundError(
+                f"x-ui вернул 404 на {method} {path}", status_code=404, body=resp.text
+            )
+        if resp.status_code >= 400:
+            raise XUIAPIError(
+                f"x-ui API ошибка {resp.status_code} на {method} {path}: {resp.text[:500]}",
+                status_code=resp.status_code,
+                body=resp.text,
+            )
+
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise XUIAPIError(
+                f"x-ui вернул не-JSON ответ на {method} {path}: {resp.text[:500]}",
+                status_code=resp.status_code,
+                body=resp.text,
+            ) from exc
+
+        if isinstance(data, dict) and data.get("success") is False:
+            raise XUIAPIError(
+                data.get("msg", "x-ui API вернул success=false"),
+                status_code=resp.status_code,
+                body=data,
+            )
+
+        return data
+
+    # -- inbound ------------------------------------------------------------
+
+    def get_inbound(self, inbound_id: int) -> dict[str, Any]:
+        """Возвращает объект inbound из x-ui. Кидает XUINotFoundError, если его нет."""
+        data = self._request("GET", f"/panel/api/inbounds/get/{inbound_id}")
+        obj = data.get("obj", data) if isinstance(data, dict) else data
+        if not obj:
+            raise XUINotFoundError(f"inbound {inbound_id} не найден", status_code=404)
+        return obj
+
+    def inbound_exists(self, inbound_id: int) -> bool:
+        try:
+            self.get_inbound(inbound_id)
+            return True
+        except XUINotFoundError:
+            return False
+
+    def list_clients(self, inbound_id: int) -> list[dict[str, Any]]:
+        inbound = self.get_inbound(inbound_id)
+        settings = inbound.get("settings")
+        if isinstance(settings, str):
+            try:
+                settings = json.loads(settings) if settings else {}
+            except json.JSONDecodeError:
+                settings = {}
+        return list((settings or {}).get("clients") or [])
+
+    def find_client(self, inbound_id: int, uuid: str) -> dict[str, Any] | None:
+        for client in self.list_clients(inbound_id):
+            if client.get("id") == uuid:
+                return client
+        return None
+
+    # -- client CRUD ----------------------------------------------------------
+
+    def add_client(
+        self, inbound_id: int, uuid: str, email: str | None = None
+    ) -> dict[str, Any]:
+        email = email or uuid.split("-")[0]
+        payload = {
+            "id": inbound_id,
+            "settings": json.dumps(
+                {"clients": [{"id": uuid, "email": email, "enable": True}]}
+            ),
+        }
+        logger.info("adding client %s to inbound %s", uuid, inbound_id)
+        return self._request("POST", "/panel/api/inbounds/addClient", json=payload)
+
+    def delete_client(self, inbound_id: int, uuid: str) -> dict[str, Any]:
+        logger.info("deleting client %s from inbound %s", uuid, inbound_id)
+        return self._request(
+            "POST", f"/panel/api/inbounds/{inbound_id}/delClient/{uuid}"
+        )
+
+    def set_client_enabled(
+        self, inbound_id: int, uuid: str, enabled: bool
+    ) -> dict[str, Any]:
+        client = self.find_client(inbound_id, uuid)
+        if client is None:
+            raise XUINotFoundError(
+                f"client {uuid} не найден в inbound {inbound_id}", status_code=404
+            )
+        client = dict(client)
+        client["enable"] = enabled
+        payload = {"id": inbound_id, "settings": json.dumps({"clients": [client]})}
+        action = "enabling" if enabled else "disabling"
+        logger.info("%s client %s in inbound %s", action, uuid, inbound_id)
+        return self._request(
+            "POST", f"/panel/api/inbounds/updateClient/{uuid}", json=payload
+        )

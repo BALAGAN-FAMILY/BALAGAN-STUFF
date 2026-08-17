@@ -1,0 +1,15 @@
+descriptor_version: "1.0"
+instance_id: {{ agent.instance_id | to_json }}
+inbound_type: "xray-vless"
+profile: {{ agent.profile | to_json }}
+adapter: "legacy_vpn_agent_v0"
+base_url: {{ ("http://127.0.0.1:" ~ agent.api_port) | to_json }}
+token_file: {{ vpn_agent_local_token_file | to_json }}
+config_schema: {{ ("balagan://schemas/inbounds/" ~ agent.profile ~ "/1.0.0") | to_json }}
+capabilities:
+  - user.create
+  - user.get
+  - user.enable
+  - user.disable
+  - user.delete
+  - client_config.get

@@ -1,0 +1,12 @@
+{{ ansible_managed | comment }}
+agent:
+  id: {{ agent.instance_id | to_json }}
+backend:
+  url: {{ vpn_agent_local_backend_url | to_json }}
+  token_file: {{ vpn_agent_local_token_file | to_json }}
+http:
+  listen_host: "127.0.0.1"
+  listen_port: {{ agent.api_port }}
+heartbeat:
+  interval_seconds: 30
+  path: "/agents/heartbeat"

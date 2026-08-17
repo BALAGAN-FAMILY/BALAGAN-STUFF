@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "balagan://schemas/inbounds/xray-vless/1.0.0",
+  "type": "object",
+  "required": ["inbound"],
+  "properties": {
+    "inbound": {
+      "type": "object",
+      "required": ["id", "protocol", "listen", "public", "network", "security"],
+      "properties": {
+        "id": {"type": "integer", "minimum": 1},
+        "protocol": {"const": "vless"},
+        "listen": {"$ref": "#/$defs/endpoint"},
+        "public": {"$ref": "#/$defs/endpoint"},
+        "network": {"enum": ["xhttp", "grpc", "tcp"]},
+        "security": {"enum": ["none", "tls", "reality"]},
+        "reality": {
+          "type": "object",
+          "required": ["sni", "fingerprint", "public_key", "short_id"],
+          "properties": {
+            "sni": {"type": "string", "minLength": 1},
+            "fingerprint": {"type": "string", "minLength": 1},
+            "public_key": {"type": "string", "minLength": 1},
+            "short_id": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": true
+        },
+        "tls": {
+          "type": "object",
+          "required": ["sni"],
+          "properties": {"sni": {"type": "string", "minLength": 1}},
+          "additionalProperties": true
+        },
+        "grpc": {
+          "type": "object",
+          "required": ["service_name", "multi_mode"],
+          "properties": {
+            "service_name": {"type": "string", "minLength": 1},
+            "multi_mode": {"type": "boolean"}
+          },
+          "additionalProperties": true
+        },
+        "xhttp": {
+          "type": "object",
+          "required": ["path", "host", "mode"],
+          "properties": {
+            "path": {"type": "string", "pattern": "^/"},
+            "host": {"type": "string", "minLength": 1},
+            "mode": {"type": "string", "minLength": 1},
+            "scMaxBufferedPosts": {"type": "integer", "minimum": 0},
+            "scMaxEachPostBytes": {"type": "integer", "minimum": 0},
+            "scStreamUpServerSecs": {"type": "integer", "minimum": 0},
+            "noSSEHeader": {"type": "boolean"},
+            "xPaddingBytes": {"type": "string", "minLength": 1},
+            "xPaddingObfsMode": {"type": "string", "minLength": 1},
+            "xPaddingKey": {"type": "string", "minLength": 1},
+            "xPaddingHeader": {"type": "string", "minLength": 1},
+            "xPaddingPlacement": {"type": "string", "minLength": 1},
+            "xPaddingMethod": {"type": "string", "minLength": 1},
+            "uplinkHTTPMethod": {"type": "string", "minLength": 1},
+            "sessionPlacement": {"type": "string", "minLength": 1},
+            "sessionKey": {"type": "string", "minLength": 1},
+            "seqPlacement": {"type": "string", "minLength": 1},
+            "seqKey": {"type": "string", "minLength": 1},
+            "uplinkDataPlacement": {"type": "string", "minLength": 1},
+            "uplinkDataKey": {"type": "string", "minLength": 1},
+            "uplinkChunkSize": {"type": "integer", "minimum": 1}
+          },
+          "additionalProperties": true
+        },
+        "client": {
+          "type": "object",
+          "properties": {
+            "flow": {"type": "string", "minLength": 1},
+            "security": {"enum": ["none", "tls", "reality"]},
+            "alpn": {"type": "string", "minLength": 1},
+            "fingerprint": {"type": "string", "minLength": 1},
+            "allowInsecure": {"type": "boolean"},
+            "echfq": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": true
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"network": {"const": "xhttp"}}},
+          "then": {"required": ["xhttp"]}
+        },
+        {
+          "if": {"properties": {"network": {"const": "grpc"}}},
+          "then": {"required": ["grpc"]}
+        },
+        {
+          "if": {"properties": {"security": {"const": "reality"}}},
+          "then": {"required": ["reality"]}
+        },
+        {
+          "if": {"properties": {"security": {"const": "tls"}}},
+          "then": {"required": ["tls"]}
+        }
+      ],
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "endpoint": {
+      "type": "object",
+      "required": ["host", "port"],
+      "properties": {
+        "host": {"type": "string", "minLength": 1},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

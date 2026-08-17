@@ -1,0 +1,24 @@
+{{ ansible_managed | comment }}
+inbound:
+  id: {{ agent.inbound.id }}
+  protocol: {{ agent.inbound.protocol | to_json }}
+  listen:
+    host: {{ agent.inbound.listen.host | to_json }}
+    port: {{ agent.inbound.listen.port }}
+  public:
+    host: {{ agent.inbound.public.host | to_json }}
+    port: {{ agent.inbound.public.port }}
+  network: "xhttp"
+  security: {{ agent.inbound.security | to_json }}
+  xhttp:
+    path: {{ agent.inbound.xhttp.path | to_json }}
+    host: {{ agent.inbound.xhttp.host | to_json }}
+    mode: {{ agent.inbound.xhttp.mode | to_json }}
+  client:
+    security: {{ agent.inbound.client.security | to_json }}
+    alpn: {{ agent.inbound.client.alpn | to_json }}
+    fingerprint: {{ agent.inbound.client.fingerprint | to_json }}
+    allowInsecure: {{ agent.inbound.client.allowInsecure | to_json }}
+{% if agent.inbound.client.echfq is defined %}
+    echfq: {{ agent.inbound.client.echfq | to_json }}
+{% endif %}

@@ -1,0 +1,8 @@
+---
+- name: Deploy legacy inbound agents
+  hosts: vpn_nodes
+  become: true
+  serial: 1
+  max_fail_percentage: 0
+  roles:
+    - vpn_agent

@@ -1,0 +1,136 @@
+import json
+
+import pytest
+
+from vpn_agent.xui_client import (
+    XUIAPIError,
+    XUIClient,
+    XUIConnectionError,
+    XUINotFoundError,
+)
+
+BASE = "http://127.0.0.1:2053"
+WEB_BASE_PATH = "abc123"
+
+
+@pytest.fixture
+def client() -> XUIClient:
+    return XUIClient(base_url=BASE, api_token="tok", web_base_path=WEB_BASE_PATH)
+
+
+def _url(path: str) -> str:
+    return f"{BASE}/{WEB_BASE_PATH}{path}"
+
+
+def test_get_inbound_success(client, requests_mock):
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={"success": True, "obj": {"id": 5, "settings": "{}"}},
+    )
+    obj = client.get_inbound(5)
+    assert obj["id"] == 5
+
+
+def test_get_inbound_not_found_404(client, requests_mock):
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/999"), status_code=404, text="not found"
+    )
+    with pytest.raises(XUINotFoundError):
+        client.get_inbound(999)
+
+
+def test_get_inbound_empty_obj_is_not_found(client, requests_mock):
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"), json={"success": True, "obj": None}
+    )
+    with pytest.raises(XUINotFoundError):
+        client.get_inbound(5)
+
+
+def test_api_success_false_raises(client, requests_mock):
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={"success": False, "msg": "boom"},
+    )
+    with pytest.raises(XUIAPIError, match="boom"):
+        client.get_inbound(5)
+
+
+def test_connection_error_wrapped(client, requests_mock):
+    import requests
+
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"), exc=requests.ConnectionError("refused")
+    )
+    with pytest.raises(XUIConnectionError):
+        client.get_inbound(5)
+
+
+def test_authorization_header_sent(client, requests_mock):
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"), json={"success": True, "obj": {"id": 5}}
+    )
+    client.get_inbound(5)
+    assert requests_mock.last_request.headers["Authorization"] == "Bearer tok"
+
+
+def test_find_client_parses_settings_string(client, requests_mock):
+    settings = json.dumps(
+        {"clients": [{"id": "uuid-1", "email": "u1", "enable": True}]}
+    )
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={"success": True, "obj": {"id": 5, "settings": settings}},
+    )
+    found = client.find_client(5, "uuid-1")
+    assert found["email"] == "u1"
+
+    not_found = client.find_client(5, "uuid-missing")
+    assert not_found is None
+
+
+def test_add_client_sends_expected_payload(client, requests_mock):
+    requests_mock.post(_url("/panel/api/inbounds/addClient"), json={"success": True})
+    client.add_client(5, "uuid-1", email="uuid-1")
+
+    sent = json.loads(requests_mock.last_request.json()["settings"])
+    assert sent["clients"][0]["id"] == "uuid-1"
+    assert sent["clients"][0]["enable"] is True
+
+
+def test_set_client_enabled_updates_flag(client, requests_mock):
+    settings = json.dumps(
+        {"clients": [{"id": "uuid-1", "email": "u1", "enable": True}]}
+    )
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={"success": True, "obj": {"id": 5, "settings": settings}},
+    )
+    requests_mock.post(
+        _url("/panel/api/inbounds/updateClient/uuid-1"), json={"success": True}
+    )
+
+    client.set_client_enabled(5, "uuid-1", False)
+
+    sent = json.loads(requests_mock.last_request.json()["settings"])
+    assert sent["clients"][0]["enable"] is False
+
+
+def test_set_client_enabled_missing_client_raises(client, requests_mock):
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={
+            "success": True,
+            "obj": {"id": 5, "settings": json.dumps({"clients": []})},
+        },
+    )
+    with pytest.raises(XUINotFoundError):
+        client.set_client_enabled(5, "ghost-uuid", True)
+
+
+def test_delete_client(client, requests_mock):
+    requests_mock.post(
+        _url("/panel/api/inbounds/5/delClient/uuid-1"), json={"success": True}
+    )
+    client.delete_client(5, "uuid-1")
+    assert requests_mock.called

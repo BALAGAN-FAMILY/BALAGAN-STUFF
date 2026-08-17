@@ -1,0 +1,199 @@
+import json
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from vpn_agent.api import create_app
+from vpn_agent.config import Settings, load_settings
+from vpn_agent.xui_client import XUINotFoundError
+
+UUID = "550e8400-e29b-41d4-a716-446655440000"
+TOKEN = "bt-secret"
+
+
+def _write_yaml(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+
+@pytest.fixture
+def settings(tmp_path: Path) -> Settings:
+    base_dir = tmp_path / "vpn-agents"
+    secrets_dir = base_dir / "secrets"
+    secrets_dir.mkdir(parents=True)
+    (secrets_dir / "backend_token").write_text(TOKEN, encoding="utf-8")
+
+    _write_yaml(
+        base_dir / "cdn" / "config.yml",
+        {
+            "agent": {"id": "ams01-cdn"},
+            "backend": {
+                "url": "https://api.balaganet.site",
+                "token_file": str(secrets_dir / "backend_token"),
+            },
+            "heartbeat": {"interval_seconds": 3600},
+        },
+    )
+    _write_yaml(
+        base_dir / "cdn" / "inbound.yml",
+        {
+            "inbound": {
+                "id": 14,
+                "protocol": "vless",
+                "listen": {"host": "127.0.0.1", "port": 8003},
+                "public": {"host": "amst1.balaganet.site", "port": 443},
+                "network": "xhttp",
+                "security": "none",
+                "xhttp": {"path": "/api-test", "mode": "auto"},
+            }
+        },
+    )
+
+    xui_config_path = tmp_path / "xui_api_config.json"
+    xui_config_path.write_text(
+        json.dumps(
+            {
+                "api_token": "xtok",
+                "port": 2053,
+                "web_base_path": "abc",
+                "local_api_url": "http://127.0.0.1:2053",
+                "domain_name": "panel.example.com",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    return load_settings(
+        base_dir=base_dir, agent_type="cdn", xui_config_path=xui_config_path
+    )
+
+
+@pytest.fixture
+def xui_mock() -> MagicMock:
+    return MagicMock()
+
+
+@pytest.fixture
+def client(settings, xui_mock) -> TestClient:
+    app = create_app(settings, xui_mock)
+    with TestClient(app) as c:
+        yield c
+
+
+def auth_headers(token: str = TOKEN) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_health_requires_no_auth(client):
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
+
+
+def test_users_endpoint_requires_auth(client):
+    resp = client.post("/users", json={"uuid": UUID})
+    assert resp.status_code == 401
+
+
+def test_users_endpoint_rejects_wrong_token(client):
+    resp = client.post(
+        "/users", json={"uuid": UUID}, headers=auth_headers("wrong-token")
+    )
+    assert resp.status_code == 401
+
+
+def test_create_user_new_client(client, xui_mock):
+    xui_mock.find_client.return_value = None
+    resp = client.post("/users", json={"uuid": UUID}, headers=auth_headers())
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["success"] is True
+    assert body["uuid"] == UUID
+    assert body["config"].startswith("vless://")
+    xui_mock.add_client.assert_called_once_with(14, UUID)
+
+
+def test_create_user_is_idempotent(client, xui_mock):
+    xui_mock.find_client.return_value = {"id": UUID, "email": "x", "enable": True}
+    resp = client.post("/users", json={"uuid": UUID}, headers=auth_headers())
+
+    assert resp.status_code == 200
+    xui_mock.add_client.assert_not_called()
+
+
+def test_create_user_rejects_invalid_uuid(client):
+    resp = client.post("/users", json={"uuid": "not-a-uuid"}, headers=auth_headers())
+    assert resp.status_code == 422
+
+
+def test_get_user_not_found(client, xui_mock):
+    xui_mock.find_client.return_value = None
+    resp = client.get(f"/users/{UUID}", headers=auth_headers())
+    assert resp.status_code == 404
+
+
+def test_get_user_found(client, xui_mock):
+    xui_mock.find_client.return_value = {"id": UUID, "email": "u1", "enable": False}
+    resp = client.get(f"/users/{UUID}", headers=auth_headers())
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "success": True,
+        "uuid": UUID,
+        "email": "u1",
+        "enabled": False,
+    }
+
+
+def test_delete_user(client, xui_mock):
+    resp = client.delete(f"/users/{UUID}", headers=auth_headers())
+    assert resp.status_code == 200
+    xui_mock.delete_client.assert_called_once_with(14, UUID)
+
+
+def test_delete_user_not_found_maps_to_404(client, xui_mock):
+    xui_mock.delete_client.side_effect = XUINotFoundError("not found", status_code=404)
+    resp = client.delete(f"/users/{UUID}", headers=auth_headers())
+    assert resp.status_code == 404
+
+
+def test_enable_disable_user(client, xui_mock):
+    resp = client.post(f"/users/{UUID}/disable", headers=auth_headers())
+    assert resp.status_code == 200
+    xui_mock.set_client_enabled.assert_called_with(14, UUID, False)
+
+    resp = client.post(f"/users/{UUID}/enable", headers=auth_headers())
+    assert resp.status_code == 200
+    xui_mock.set_client_enabled.assert_called_with(14, UUID, True)
+
+
+def test_get_user_config_regenerates_from_current_inbound(client, xui_mock):
+    xui_mock.find_client.return_value = {"id": UUID, "email": "u1", "enable": True}
+    resp = client.get(f"/users/{UUID}/config", headers=auth_headers())
+    assert resp.status_code == 200
+    assert "amst1.balaganet.site" in resp.json()["config"]
+
+
+def test_info_endpoint(client):
+    resp = client.get("/info", headers=auth_headers())
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["agent_id"] == "ams01-cdn"
+    assert body["inbound_id"] == 14
+
+
+def test_legacy_v0_route_contract_is_frozen(settings, xui_mock):
+    app = create_app(settings, xui_mock)
+    contract_path = Path(__file__).resolve().parents[1] / "contracts/legacy-v0.json"
+    contract = json.loads(contract_path.read_text(encoding="utf-8"))
+    actual = {
+        f"{method} {route.path}"
+        for route in app.routes
+        for method in route.methods
+        if route.path
+        not in {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
+    }
+    assert actual == set(contract["routes"])
