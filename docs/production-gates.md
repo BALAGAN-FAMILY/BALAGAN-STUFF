@@ -1,31 +1,55 @@
-# Production gates после локального этапа 4
+# Production gates после canary-развёртывания этапа 4
 
-Ниже перечислены обязательные действия, которые намеренно не выполнялись
-локальной реализацией и требуют отдельного подтверждения оператора.
+Документ фиксирует состояние временного IP-only canary на 18 августа 2026 года.
+Адреса серверов, учётные данные, ключи и токены в репозитории не хранятся.
 
-## Блокирующие проверки
+## Что проверено на реальной инфраструктуре
+
+- Core и PostgreSQL 16 развёрнуты на отдельном Core host. FastAPI слушает только
+  loopback, внешний HTTPS обслуживает Nginx.
+- Node Agent зарегистрирован одноразовым enrollment token, установил исходящее
+  WSS-соединение с клиентским сертификатом и передал capability report.
+- На canary node установлен 3x-ui `v3.6.0` из pinned AMD64 artifact с SHA-256
+  `3c6b72f216ca6acc6c0b99b1f90b629579a483824b6cf744b23aeba28ebf3bd3`.
+  Удалённый `master/install.sh` не выполнялся.
+- Проверены Bearer-аутентификация и global client API 3x-ui `v3.6.0`. Legacy
+  adapter использует совместимый fallback для create/update/delete клиента.
+- XHTTP direct + REALITY inbound проходит встроенную проверку конфигурации Xray
+  и слушает публичный data-plane порт `443/tcp`.
+- 3x-ui panel и vpn-agent слушают только loopback. Встроенный subscription
+  server 3x-ui отключён; подписками владеет Core.
+- Выполнен полный lifecycle через реальный control path: create -> subscription
+  -> suspend -> enable с тем же UUID/config -> delete -> `410 Gone`.
+- После проверки удалены synthetic client и активные assignments. Node остаётся
+  подключённой, inbound имеет состояние `ready`.
+
+## Блокирующие проверки перед production
 
 - `HAPP_IMPORT_NOT_VERIFIED`: импорт synthetic XHTTP direct, XHTTP CDN и gRPC
-  URI в реальный Happ не проверен. До проверки нельзя объявлять client config
-  format production-ready.
-- Не проверена фактическая схема API установленной версии x-ui для создания
-  inbound. Поэтому архивный `ensure_inbound.yml` не включён в rollout path.
-- Нужны pinned x-ui artifact/installer digest и canary validation; исполнение
-  `master/install.sh` запрещено.
-- Для временного IP-only canary подготовлен Core ingress с private CA, mTLS и
-  удалением внешнего `X-Balagan-Node-Id`. Перед production всё ещё нужны
-  реальные DNS/public TLS, PostgreSQL backup/PITR и Vault secrets.
-- Перед первым rollout оператор подставляет реальные wheel digests и отдельный
-  last-known-good artifact в Ansible release declaration.
+  URI в реальный Happ не проверен. До этой проверки нельзя объявлять формат
+  client config production-ready.
+- XHTTP CDN и gRPC не развёрнуты: для них нужны утверждённые DNS-имена, публичные
+  сертификаты и параметры CDN/reverse proxy.
+- Временный Core ingress использует private CA и TLS-сертификат с IP SAN. Перед
+  production нужны DNS и публичный TLS, при сохранении mTLS для node control.
+- Секреты пока находятся в root/group-protected файлах на серверах. Перед
+  расширением fleet нужен Ansible Vault либо внешний secret store и регламент
+  ротации.
+- Нужны резервные копии PostgreSQL с проверенным restore. Replica/PITR остаются
+  запланированным post-MVP улучшением согласно baseline.
+- REALITY target для canary выбран только для технической проверки. Xray
+  предупреждает о риске блокировки выбранной цели; production target требуется
+  подобрать и проверить отдельно.
+- Нужны observation window, повторная canary-проверка rollback playbook и только
+  затем последовательное расширение fleet (`serial: 1`,
+  `max_fail_percentage: 0`).
 
-## Разрешённая последовательность после подтверждения
+## Следующая разрешённая последовательность
 
-1. Выполнить локальный `rehearse-node-update.yml`.
-2. Подготовить одну чистую canary VPN node и вручную проверить x-ui/inbound API.
-3. Запустить `deploy-node-agent.yml` только на группе `vpn_canary`.
-4. Проверить enrollment, WSS, capability report и synthetic user lifecycle.
-5. Выполнить canary update с health/rollback и выдержать observation window.
-6. Развернуть отдельный Core/PostgreSQL server.
-7. Расширять VPN fleet строго `serial: 1`, `max_fail_percentage: 0`.
-
-Ни один из этих deployment-шагов не запускался в рамках текущей работы.
+1. Выделить DNS-имена Core, XHTTP direct, XHTTP CDN и gRPC.
+2. Настроить публичный TLS и CDN/reverse proxy, не меняя mTLS node-control path.
+3. Развернуть CDN и gRPC как отдельные inbound instances и отдельные loopback
+   vpn-agent processes.
+4. Проверить три URI импортом в Happ и снять `HAPP_IMPORT_NOT_VERIFIED`.
+5. Настроить и проверить backup/restore, secret rotation и observation window.
+6. Повторить canary rollback rehearsal, затем расширять fleet по одной ноде.
