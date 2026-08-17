@@ -1,0 +1,12 @@
+[Unit]
+Description=BALAGAN Core local health check
+After=balagan-core.service nginx.service postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/balagan-core-healthcheck
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true

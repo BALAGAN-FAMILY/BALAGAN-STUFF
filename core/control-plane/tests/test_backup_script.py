@@ -6,6 +6,9 @@ import subprocess
 from pathlib import Path
 
 SCRIPT = Path(__file__).parents[1] / "ops" / "balagan-core-backup.sh"
+HEALTHCHECK_SCRIPT = (
+    Path(__file__).parents[1] / "ops" / "balagan-core-healthcheck.sh"
+)
 BASH = shutil.which("bash")
 assert BASH is not None
 
@@ -65,3 +68,13 @@ def test_backup_rejects_broad_destination() -> None:
 
     assert result.returncode == 2
     assert "too broad" in result.stderr
+
+
+def test_core_healthcheck_has_valid_shell_syntax() -> None:
+    subprocess.run(  # noqa: S603
+        [BASH, "-n", str(HEALTHCHECK_SCRIPT)], check=True
+    )
+    source = HEALTHCHECK_SCRIPT.read_text(encoding="utf-8")
+    assert "pg_isready" in source
+    assert "balagan-core nginx postgresql" in source
+    assert "BALAGAN_BACKUP_MAX_AGE_MINUTES" in source

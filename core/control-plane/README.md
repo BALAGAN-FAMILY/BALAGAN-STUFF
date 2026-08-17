@@ -43,3 +43,8 @@ format dump во временный файл, проверяет его чере
 `/var/backups/balagan-postgres` и хранится 14 дней. Наличие локального dump не
 заменяет offsite-копию или PITR; restore необходимо регулярно репетировать на
 отдельной базе.
+
+`balagan-core-healthcheck.timer` каждые пять минут проверяет systemd services,
+loopback health Core, PostgreSQL readiness и наличие dump не старше 36 часов.
+Неуспешный oneshot остаётся в состоянии failed и записывает причину в journal;
+доставку внешнего алерта следует подключить отдельно.

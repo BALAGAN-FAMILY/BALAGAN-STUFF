@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -10,6 +12,9 @@ from node_agent.config import NodeAgentConfig
 REPO = Path(__file__).resolve().parents[3]
 ANSIBLE = REPO / "nodes/ansible"
 NODE_AGENT_TEMPLATES = ANSIBLE / "roles/node_agent/templates"
+NODE_HEALTHCHECK = REPO / "nodes/ops/balagan-node-healthcheck.sh"
+BASH = shutil.which("bash")
+assert BASH is not None
 
 
 def _environment() -> Environment:
@@ -69,6 +74,14 @@ def test_all_role_task_files_are_valid_yaml() -> None:
     for path in (ANSIBLE / "roles").glob("*/tasks/*.yml"):
         document = yaml.safe_load(path.read_text(encoding="utf-8"))
         assert isinstance(document, list), path
+
+
+def test_node_healthcheck_has_valid_shell_syntax() -> None:
+    subprocess.run([BASH, "-n", str(NODE_HEALTHCHECK)], check=True)
+    source = NODE_HEALTHCHECK.read_text(encoding="utf-8")
+    assert "vpn-agent@xhttp-direct" in source
+    assert "2096" in source
+    assert "run -test" in source
 
 
 def test_local_token_uses_shared_read_only_group() -> None:

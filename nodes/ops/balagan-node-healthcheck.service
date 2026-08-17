@@ -1,0 +1,13 @@
+[Unit]
+Description=BALAGAN canary node local health check
+After=x-ui.service balagan-node-agent.service vpn-agent@xhttp-direct.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/balagan-node-healthcheck
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+

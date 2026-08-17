@@ -32,6 +32,8 @@ Core ingress временно использует private CA и IP SAN. Node co
 - Реальный Ansible rollback path проверен на vpn-agent: candidate health failure
   вызвал `rescue`, восстановление pinned LKG artifact, повторный restart и
   успешный HTTP health check. Serial rollout после отката был остановлен.
+- На обоих host включены пятиминутные локальные health timers; первые ручные
+  запуски и systemd unit verification завершились успешно.
 
 ## Артефакты canary
 

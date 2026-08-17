@@ -28,6 +28,9 @@
 - На реальной canary node выполнена преднамеренная rollback rehearsal: после
   неуспешного candidate health check Ansible восстановил pinned
   last-known-good vpn-agent, проверил service и HTTP health и остановил rollout.
+- На Core и canary node включены пятиминутные systemd health timers. Они
+  проверяют процессы, loopback API, PostgreSQL/backup freshness, Xray config и
+  отсутствие неожиданного subscription listener 3x-ui. Первые запуски успешны.
 
 ## Блокирующие проверки перед production
 
@@ -41,8 +44,9 @@
 - Секреты пока находятся в root/group-protected файлах на серверах. Перед
   расширением fleet нужен Ansible Vault либо внешний secret store и регламент
   ротации.
-- Локальный backup/restore проверен, но до production нужны offsite-копирование,
-  мониторинг timer failures и регламент периодической restore-репетиции.
+- Локальный backup/restore и health timers проверены, но до production нужны
+  offsite-копирование, внешний канал доставки timer failure alerts и регламент
+  периодической restore-репетиции.
   Replica/PITR остаются запланированным post-MVP улучшением согласно baseline.
 - REALITY target для canary выбран только для технической проверки. Xray
   предупреждает о риске блокировки выбранной цели; production target требуется
@@ -58,5 +62,6 @@
 3. Развернуть CDN и gRPC как отдельные inbound instances и отдельные loopback
    vpn-agent processes.
 4. Проверить три URI импортом в Happ и снять `HAPP_IMPORT_NOT_VERIFIED`.
-5. Добавить offsite backup, мониторинг, secret rotation и observation window.
+5. Добавить offsite backup, внешний alert channel, secret rotation и
+   observation window.
 6. После observation window расширять fleet по одной ноде.

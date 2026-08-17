@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodic BALAGAN canary node local health check
+
+[Timer]
+OnBootSec=2m
+OnUnitActiveSec=5m
+RandomizedDelaySec=30s
+Persistent=true
+Unit=balagan-node-healthcheck.service
+
+[Install]
+WantedBy=timers.target
