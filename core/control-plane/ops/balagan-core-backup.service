@@ -1,0 +1,22 @@
+[Unit]
+Description=BALAGAN Core PostgreSQL backup
+Requires=postgresql.service
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+Environment=BALAGAN_DATABASE_NAME=balagan
+Environment=BALAGAN_BACKUP_DIR=/var/backups/balagan-postgres
+Environment=BALAGAN_BACKUP_RETENTION_DAYS=14
+ExecStart=/usr/local/sbin/balagan-core-backup
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/backups/balagan-postgres
+
+[Install]
+WantedBy=multi-user.target

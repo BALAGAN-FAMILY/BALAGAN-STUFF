@@ -32,3 +32,14 @@ python3.12 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key
 
 `Base.metadata.create_all()` используется только тестами. Production schema
 изменяется исключительно миграциями Alembic.
+
+## Резервное копирование PostgreSQL
+
+Файлы из `ops/` устанавливают ежедневный systemd timer. Скрипт создаёт custom
+format dump во временный файл, проверяет его через `pg_restore --list`, атомарно
+публикует архив и SHA-256, затем удаляет архивы старше заданного retention.
+
+По умолчанию backup создаётся пользователем `postgres` в
+`/var/backups/balagan-postgres` и хранится 14 дней. Наличие локального dump не
+заменяет offsite-копию или PITR; restore необходимо регулярно репетировать на
+отдельной базе.

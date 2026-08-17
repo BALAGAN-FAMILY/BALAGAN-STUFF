@@ -22,6 +22,9 @@
   -> suspend -> enable с тем же UUID/config -> delete -> `410 Gone`.
 - После проверки удалены synthetic client и активные assignments. Node остаётся
   подключённой, inbound имеет состояние `ready`.
+- На Core включён ежедневный PostgreSQL custom-format backup с SHA-256,
+  14-дневным retention и проверкой `pg_restore --list`. Первый архив успешно
+  восстановлен во временную отдельную БД, схема и Alembic revision проверены.
 
 ## Блокирующие проверки перед production
 
@@ -35,8 +38,9 @@
 - Секреты пока находятся в root/group-protected файлах на серверах. Перед
   расширением fleet нужен Ansible Vault либо внешний secret store и регламент
   ротации.
-- Нужны резервные копии PostgreSQL с проверенным restore. Replica/PITR остаются
-  запланированным post-MVP улучшением согласно baseline.
+- Локальный backup/restore проверен, но до production нужны offsite-копирование,
+  мониторинг timer failures и регламент периодической restore-репетиции.
+  Replica/PITR остаются запланированным post-MVP улучшением согласно baseline.
 - REALITY target для canary выбран только для технической проверки. Xray
   предупреждает о риске блокировки выбранной цели; production target требуется
   подобрать и проверить отдельно.
@@ -51,5 +55,5 @@
 3. Развернуть CDN и gRPC как отдельные inbound instances и отдельные loopback
    vpn-agent processes.
 4. Проверить три URI импортом в Happ и снять `HAPP_IMPORT_NOT_VERIFIED`.
-5. Настроить и проверить backup/restore, secret rotation и observation window.
+5. Добавить offsite backup, мониторинг, secret rotation и observation window.
 6. Повторить canary rollback rehearsal, затем расширять fleet по одной ноде.

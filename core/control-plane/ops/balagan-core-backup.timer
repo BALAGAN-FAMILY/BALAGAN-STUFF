@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily BALAGAN Core PostgreSQL backup
+
+[Timer]
+OnCalendar=*-*-* 03:25:00 UTC
+RandomizedDelaySec=20m
+Persistent=true
+Unit=balagan-core-backup.service
+
+[Install]
+WantedBy=timers.target

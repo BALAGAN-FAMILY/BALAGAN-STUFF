@@ -26,6 +26,9 @@ Core ingress временно использует private CA и IP SAN. Node co
   UUID, после delete subscription endpoint отвечает `410 Gone`.
 - VPN data plane не проходит через Core. На VPN host нет публичного management
   listener или встроенного subscription listener 3x-ui.
+- Systemd timer создаёт ежедневный PostgreSQL dump, проверяет архив и checksum.
+  Первый dump успешно восстановлен в изолированную временную БД и удалён после
+  проверки.
 
 ## Артефакты canary
 
@@ -41,5 +44,5 @@ release artifacts и не копируются в Git.
 ## Незакрытый объём
 
 Canary подтверждает только XHTTP direct и control plane. XHTTP CDN, gRPC,
-публичный DNS/TLS, импорт в Happ, backup/restore и production secret management
-остаются обязательными gates в `production-gates.md`.
+публичный DNS/TLS, импорт в Happ, offsite backup/monitoring и production secret
+management остаются обязательными gates в `production-gates.md`.
