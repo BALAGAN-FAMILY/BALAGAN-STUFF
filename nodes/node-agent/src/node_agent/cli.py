@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
 
 async def _enroll(config: NodeAgentConfig) -> int:
     store = IdentityStore(config.private_key_path, config.certificate_path)
-    client = EnrollmentClient(config.core_url, store)
+    client = EnrollmentClient(config.core_url, store, ca_path=config.ca_path)
     result = await client.enroll(
         config.enrollment_token_path, config.node_name, __version__
     )

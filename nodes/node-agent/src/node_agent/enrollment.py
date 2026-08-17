@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import platform
 import secrets
+import ssl
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,10 +23,13 @@ class EnrollmentClient:
         core_url: str,
         identity_store: IdentityStore,
         client: httpx.AsyncClient | None = None,
+        *,
+        ca_path: Path | None = None,
     ) -> None:
         self.core_url = core_url.rstrip("/")
         self.identity_store = identity_store
         self._client = client
+        self.ca_path = ca_path
 
     async def enroll(
         self, token_path: Path, requested_name: str, node_agent_version: str
@@ -56,7 +60,10 @@ class EnrollmentClient:
             },
         }
         owns_client = self._client is None
-        client = self._client or httpx.AsyncClient(timeout=15)
+        ssl_context = None
+        if self.ca_path is not None:
+            ssl_context = ssl.create_default_context(cafile=str(self.ca_path))
+        client = self._client or httpx.AsyncClient(timeout=15, verify=ssl_context or True)
         try:
             response = await client.post(
                 f"{self.core_url}/control/v1/enroll", json=request

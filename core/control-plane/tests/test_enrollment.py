@@ -85,6 +85,8 @@ def test_one_time_enrollment_is_idempotent_for_same_nonce_and_csr(
         leaf = x509.load_pem_x509_certificate(
             first["certificate"]["certificate_chain_pem"].encode()
         )
+        common_name = leaf.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0]
+        assert common_name.value == first["node_id"]
         assert (
             leaf.public_key().public_numbers() == node_key.public_key().public_numbers()
         )

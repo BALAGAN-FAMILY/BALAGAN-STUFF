@@ -12,8 +12,9 @@
   inbound. Поэтому архивный `ensure_inbound.yml` не включён в rollout path.
 - Нужны pinned x-ui artifact/installer digest и canary validation; исполнение
   `master/install.sh` запрещено.
-- Должны быть подготовлены реальные DNS/TLS, Core ingress с mTLS и удалением
-  внешнего `X-Balagan-Node-Id`, PostgreSQL backup/PITR и Vault secrets.
+- Для временного IP-only canary подготовлен Core ingress с private CA, mTLS и
+  удалением внешнего `X-Balagan-Node-Id`. Перед production всё ещё нужны
+  реальные DNS/public TLS, PostgreSQL backup/PITR и Vault secrets.
 - Перед первым rollout оператор подставляет реальные wheel digests и отдельный
   last-known-good artifact в Ansible release declaration.
 

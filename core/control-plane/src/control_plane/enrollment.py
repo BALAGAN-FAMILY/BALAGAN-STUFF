@@ -95,7 +95,7 @@ class EnrollmentAuthority:
         certificate = (
             x509.CertificateBuilder()
             .subject_name(
-                x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, node.name)])
+                x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, node.id)])
             )
             .issuer_name(ca_certificate.subject)
             .public_key(csr.public_key())
