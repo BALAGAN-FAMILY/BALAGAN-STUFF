@@ -16,6 +16,15 @@ loopback ports и создаёт descriptors для единого Node Agent.
 CDN/XHTTP reverse proxy. Она принимает только loopback upstreams, не содержит
 production inventory и требует заранее выпущенный TLS-сертификат.
 
+`node_agent` устанавливает pinned wheel, создаёт непривилегированную identity,
+передаёт one-time enrollment token с mode `0600` и запускает enrollment только
+при отсутствии `node-id`. Локальный token inbound adapters доступен обоим
+процессам через отдельную read-only группу `balagan-node`.
+
+`python_component_update` проверяет digest нового и last-known-good wheel,
+сохраняет конфигурацию, обновляет один компонент, проверяет health и в `rescue`
+восстанавливает wheel/config. Rollout playbooks всегда используют `serial: 1`.
+
 Подготовка без deployment:
 
 ```bash
@@ -26,6 +35,12 @@ ANSIBLE_CONFIG=nodes/ansible/ansible.cfg \
   ansible-playbook --syntax-check nodes/ansible/playbooks/deploy-vpn-agents.yml
 ANSIBLE_CONFIG=nodes/ansible/ansible.cfg \
   ansible-playbook --syntax-check nodes/ansible/playbooks/configure-xhttp-proxy.yml
+ANSIBLE_CONFIG=nodes/ansible/ansible.cfg \
+  ansible-playbook --syntax-check nodes/ansible/playbooks/deploy-node-agent.yml
+ANSIBLE_CONFIG=nodes/ansible/ansible.cfg \
+  ansible-playbook --syntax-check nodes/ansible/playbooks/update-node-components.yml
+ANSIBLE_CONFIG=nodes/ansible/ansible.cfg \
+  ansible-playbook -i localhost, nodes/ansible/playbooks/rehearse-node-update.yml
 ```
 
 Перед реальным запуском нужны отдельное подтверждение, реальный inventory,

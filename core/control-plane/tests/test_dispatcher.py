@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 
-from conftest import seeded_service
 from sqlalchemy import select
 
 from control_plane.dispatcher import CommandDispatcher
 from control_plane.models import Command, CommandOutbox, utcnow
+
+from .helpers import seeded_service
 
 
 class FakeGateway:

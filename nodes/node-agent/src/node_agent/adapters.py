@@ -140,10 +140,10 @@ class LegacyVpnAgentV0:
     def _read_token(self) -> str:
         token_file: Path = self.descriptor.token_file  # type: ignore[assignment]
         try:
-            if token_file.stat().st_mode & 0o077:
+            if token_file.stat().st_mode & 0o037:
                 raise AdapterError(
                     "DEPENDENCY_UNAVAILABLE",
-                    "local adapter token permissions are too broad",
+                    "local adapter token permissions may only allow owner/group read",
                     retryable=False,
                 )
             token = token_file.read_text(encoding="utf-8").strip()

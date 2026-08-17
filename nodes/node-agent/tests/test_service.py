@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import NODE_ID
 from jsonschema import Draft202012Validator, FormatChecker
 
 from node_agent.adapters import AdapterError, AdapterResult
@@ -12,6 +11,7 @@ from node_agent.journal import CommandJournal
 from node_agent.service import NodeAgentService
 
 REPO = Path(__file__).resolve().parents[3]
+NODE_ID = "00000000-0000-4000-8000-000000000010"
 
 
 class FakeAdapter:

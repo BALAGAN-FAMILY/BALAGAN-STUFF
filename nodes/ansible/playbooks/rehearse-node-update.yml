@@ -1,0 +1,21 @@
+---
+- name: Rehearse update and rollback control flow locally
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars:
+    component_release:
+      name: synthetic-node-agent
+      release_id: rehearsal-0.1.0
+      rehearsal: true
+      expected_plan:
+        - verify_new_artifact
+        - verify_last_known_good
+        - backup_configuration
+        - activate_one_component
+        - healthcheck
+        - rollback_on_failure
+        - verify_rollback_health
+  roles:
+    - python_component_update

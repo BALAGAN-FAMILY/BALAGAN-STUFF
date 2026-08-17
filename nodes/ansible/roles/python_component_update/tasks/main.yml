@@ -1,0 +1,8 @@
+---
+- name: Run local update/rollback rehearsal
+  ansible.builtin.include_tasks: rehearsal.yml
+  when: component_release.rehearsal | default(false) | bool
+
+- name: Run verified component update
+  ansible.builtin.include_tasks: update.yml
+  when: not (component_release.rehearsal | default(false) | bool)

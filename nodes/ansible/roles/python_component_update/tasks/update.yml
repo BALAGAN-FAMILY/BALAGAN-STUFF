@@ -1,0 +1,180 @@
+---
+- name: Validate component release declaration
+  ansible.builtin.assert:
+    that:
+      - component_release.name is match('^[A-Za-z0-9._-]+$')
+      - component_release.release_id is match('^[A-Za-z0-9._-]+$')
+      - component_release.wheel_sha256 is match('^sha256:[a-f0-9]{64}$')
+      - component_release.rollback_wheel_sha256 is match('^sha256:[a-f0-9]{64}$')
+      - component_release.venv is match('^/opt/balagan/[A-Za-z0-9/._-]+$')
+      - component_release.services | length > 0
+    fail_msg: Release metadata, pinned artifacts, venv and services are required.
+
+- name: Calculate new artifact digest on controller
+  ansible.builtin.stat:
+    path: "{{ component_release.wheel_path }}"
+    checksum_algorithm: sha256
+  delegate_to: localhost
+  become: false
+  register: component_new_artifact
+
+- name: Calculate last-known-good digest on controller
+  ansible.builtin.stat:
+    path: "{{ component_release.rollback_wheel_path }}"
+    checksum_algorithm: sha256
+  delegate_to: localhost
+  become: false
+  register: component_rollback_artifact
+
+- name: Verify new and last-known-good artifacts
+  ansible.builtin.assert:
+    that:
+      - component_new_artifact.stat.exists
+      - component_rollback_artifact.stat.exists
+      - component_new_artifact.stat.checksum == component_release.wheel_sha256 | regex_replace('^sha256:', '')
+      - component_rollback_artifact.stat.checksum == component_release.rollback_wheel_sha256 | regex_replace('^sha256:', '')
+    fail_msg: New or rollback artifact is missing or has an unexpected digest.
+
+- name: Create immutable release staging directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ python_component_release_root }}/{{ component_release.name }}/{{ component_release.release_id }}/new"
+    - "{{ python_component_release_root }}/{{ component_release.name }}/{{ component_release.release_id }}/rollback"
+    - "{{ python_component_release_root }}/{{ component_release.name }}/{{ component_release.release_id }}/config-backup"
+
+- name: Stage verified new artifact
+  ansible.builtin.copy:
+    src: "{{ component_release.wheel_path }}"
+    dest: "{{ python_component_release_root }}/{{ component_release.name }}/{{ component_release.release_id }}/new/{{ component_release.wheel_path | basename }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Stage verified last-known-good artifact
+  ansible.builtin.copy:
+    src: "{{ component_release.rollback_wheel_path }}"
+    dest: "{{ python_component_release_root }}/{{ component_release.name }}/{{ component_release.release_id }}/rollback/{{ component_release.rollback_wheel_path | basename }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Back up component configuration
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ python_component_release_root }}/{{ component_release.name }}/{{ component_release.release_id }}/config-backup/{{ item | basename }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: preserve
+  loop: "{{ component_release.backup_paths | default([]) }}"
+
+- name: Activate and verify component
+  block:
+    - name: Install verified new component wheel
+      ansible.builtin.pip:
+        name: "{{ python_component_release_root }}/{{ component_release.name }}/{{ component_release.release_id }}/new/{{ component_release.wheel_path | basename }}"
+        virtualenv: "{{ component_release.venv }}"
+        virtualenv_command: python3.12 -m venv
+        state: forcereinstall
+
+    - name: Restart only the updated component services
+      ansible.builtin.systemd:
+        name: "{{ item.name }}"
+        state: restarted
+        daemon_reload: true
+      loop: "{{ component_release.services }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Verify updated services stay active
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-active
+          - "{{ item.name }}"
+      changed_when: false
+      register: component_service_active
+      retries: 12
+      delay: 5
+      until: component_service_active.stdout == 'active'
+      loop: "{{ component_release.services }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Verify updated component health
+      ansible.builtin.uri:
+        url: "{{ item.health_url }}"
+        method: GET
+        status_code: 200
+        return_content: false
+      register: component_health
+      retries: 12
+      delay: 5
+      until: component_health.status == 200
+      loop: "{{ component_release.services | selectattr('health_url', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+  rescue:
+    - name: Reinstall verified last-known-good wheel
+      ansible.builtin.pip:
+        name: "{{ python_component_release_root }}/{{ component_release.name }}/{{ component_release.release_id }}/rollback/{{ component_release.rollback_wheel_path | basename }}"
+        virtualenv: "{{ component_release.venv }}"
+        virtualenv_command: python3.12 -m venv
+        state: forcereinstall
+
+    - name: Restore backed-up component configuration
+      ansible.builtin.copy:
+        src: "{{ python_component_release_root }}/{{ component_release.name }}/{{ component_release.release_id }}/config-backup/{{ item | basename }}"
+        dest: "{{ item }}"
+        remote_src: true
+        mode: preserve
+      loop: "{{ component_release.backup_paths | default([]) }}"
+
+    - name: Restart rolled-back component services
+      ansible.builtin.systemd:
+        name: "{{ item.name }}"
+        state: restarted
+        daemon_reload: true
+      loop: "{{ component_release.services }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Verify rolled-back services stay active
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-active
+          - "{{ item.name }}"
+      changed_when: false
+      register: component_rollback_service_active
+      retries: 12
+      delay: 5
+      until: component_rollback_service_active.stdout == 'active'
+      loop: "{{ component_release.services }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Verify rollback health
+      ansible.builtin.uri:
+        url: "{{ item.health_url }}"
+        method: GET
+        status_code: 200
+        return_content: false
+      register: component_rollback_health
+      retries: 12
+      delay: 5
+      until: component_rollback_health.status == 200
+      loop: "{{ component_release.services | selectattr('health_url', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Stop rollout after verified rollback
+      ansible.builtin.fail:
+        msg: >-
+          {{ component_release.name }} update failed. Last-known-good artifact and
+          configuration were restored; the serial rollout has been stopped.

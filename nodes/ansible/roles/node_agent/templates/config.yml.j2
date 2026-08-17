@@ -1,0 +1,8 @@
+{{ ansible_managed | comment }}
+core_url: {{ node_agent_core_url | to_json }}
+state_dir: {{ node_agent_state_dir | to_json }}
+descriptors_dir: {{ node_agent_descriptor_dir | to_json }}
+node_name: {{ node_agent_name | to_json }}
+heartbeat_interval_seconds: {{ node_agent_heartbeat_interval_seconds }}
+descriptor_scan_interval_seconds: {{ node_agent_descriptor_scan_interval_seconds }}
+reconnect_max_seconds: {{ node_agent_reconnect_max_seconds }}

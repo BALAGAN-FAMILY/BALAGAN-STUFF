@@ -1,0 +1,148 @@
+---
+- name: Validate Node Agent deployment declaration
+  ansible.builtin.assert:
+    that:
+      - node_agent_core_url is match('^https://[^/]+')
+      - node_agent_name is match('^[a-z0-9][a-z0-9.-]{2,62}$')
+      - node_agent_wheel_sha256 is match('^sha256:[a-f0-9]{64}$')
+      - node_agent_enrollment_token | length >= 32
+    fail_msg: Node identity, HTTPS Core URL, token and artifact digest are required.
+
+- name: Create Node Agent groups
+  ansible.builtin.group:
+    name: "{{ item }}"
+    system: true
+  loop:
+    - "{{ node_agent_group }}"
+    - "{{ balagan_node_group }}"
+
+- name: Create Node Agent service account
+  ansible.builtin.user:
+    name: "{{ node_agent_user }}"
+    group: "{{ node_agent_group }}"
+    groups:
+      - "{{ balagan_node_group }}"
+    append: true
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Create Node Agent directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - path: "{{ node_agent_config_dir }}"
+      owner: root
+      group: "{{ balagan_node_group }}"
+      mode: "0750"
+    - path: "{{ node_agent_descriptor_dir }}"
+      owner: root
+      group: "{{ balagan_node_group }}"
+      mode: "0750"
+    - path: "{{ node_agent_state_dir }}"
+      owner: "{{ node_agent_user }}"
+      group: "{{ node_agent_group }}"
+      mode: "0700"
+    - path: "{{ node_agent_state_dir }}/identity"
+      owner: "{{ node_agent_user }}"
+      group: "{{ node_agent_group }}"
+      mode: "0700"
+    - path: "{{ node_agent_artifact_dir }}"
+      owner: root
+      group: root
+      mode: "0755"
+
+- name: Calculate controller-side Node Agent artifact digest
+  ansible.builtin.stat:
+    path: "{{ node_agent_wheel_path }}"
+    checksum_algorithm: sha256
+  delegate_to: localhost
+  become: false
+  register: node_agent_wheel_stat
+
+- name: Verify pinned Node Agent artifact
+  ansible.builtin.assert:
+    that:
+      - node_agent_wheel_stat.stat.exists
+      - node_agent_wheel_stat.stat.checksum == node_agent_wheel_sha256 | regex_replace('^sha256:', '')
+    fail_msg: Node Agent wheel is missing or does not match its pinned digest.
+
+- name: Transfer verified Node Agent artifact
+  ansible.builtin.copy:
+    src: "{{ node_agent_wheel_path }}"
+    dest: "{{ node_agent_artifact_dir }}/{{ node_agent_wheel_path | basename }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install pinned Node Agent wheel
+  ansible.builtin.pip:
+    name: "{{ node_agent_artifact_dir }}/{{ node_agent_wheel_path | basename }}"
+    virtualenv: "{{ node_agent_venv }}"
+    virtualenv_command: python3.12 -m venv
+    state: forcereinstall
+  notify: Restart node-agent
+
+- name: Render Node Agent config
+  ansible.builtin.template:
+    src: config.yml.j2
+    dest: "{{ node_agent_config_dir }}/config.yml"
+    owner: root
+    group: "{{ balagan_node_group }}"
+    mode: "0640"
+  notify: Restart node-agent
+
+- name: Install Core trust bundle
+  ansible.builtin.copy:
+    src: "{{ node_agent_ca_bundle_path }}"
+    dest: "{{ node_agent_state_dir }}/identity/ca.crt"
+    owner: "{{ node_agent_user }}"
+    group: "{{ node_agent_group }}"
+    mode: "0600"
+
+- name: Check whether node identity is already enrolled
+  ansible.builtin.stat:
+    path: "{{ node_agent_state_dir }}/identity/node-id"
+  register: node_agent_identity
+
+- name: Install one-time enrollment token
+  ansible.builtin.copy:
+    content: "{{ node_agent_enrollment_token }}"
+    dest: "{{ node_agent_state_dir }}/enrollment.token"
+    owner: "{{ node_agent_user }}"
+    group: "{{ node_agent_group }}"
+    mode: "0600"
+  no_log: true
+  when: not node_agent_identity.stat.exists
+
+- name: Enroll node identity once
+  ansible.builtin.command:
+    argv:
+      - "{{ node_agent_venv }}/bin/balagan-node-agent"
+      - --config
+      - "{{ node_agent_config_dir }}/config.yml"
+      - enroll
+    creates: "{{ node_agent_state_dir }}/identity/node-id"
+  become_user: "{{ node_agent_user }}"
+  no_log: true
+  when: not node_agent_identity.stat.exists
+
+- name: Install Node Agent systemd unit
+  ansible.builtin.template:
+    src: balagan-node-agent.service.j2
+    dest: /etc/systemd/system/balagan-node-agent.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart node-agent
+
+- name: Enable Node Agent
+  ansible.builtin.systemd:
+    name: balagan-node-agent
+    enabled: true
+    state: started
+    daemon_reload: true

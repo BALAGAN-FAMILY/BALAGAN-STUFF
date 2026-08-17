@@ -1,0 +1,9 @@
+---
+- name: Deploy BALAGAN Node Agent
+  hosts: vpn_nodes
+  become: true
+  serial: 1
+  max_fail_percentage: 0
+  any_errors_fatal: true
+  roles:
+    - node_agent

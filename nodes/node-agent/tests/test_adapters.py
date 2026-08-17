@@ -123,3 +123,22 @@ async def test_adapter_rejects_world_readable_local_token(tmp_path: Path) -> Non
         await adapter.info()
     assert error.value.retryable is False
     await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_adapter_accepts_shared_group_read_only_token(tmp_path: Path) -> None:
+    token = tmp_path / "token"
+    token.write_text("local-token", encoding="utf-8")
+    token.chmod(0o640)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer local-token"
+        return httpx.Response(200, json={"agent_version": "0.1.0"})
+
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        base_url="http://127.0.0.1:9101",
+    )
+    adapter = LegacyVpnAgentV0(_descriptor(token), client)
+    assert (await adapter.info())["agent_version"] == "0.1.0"
+    await client.aclose()

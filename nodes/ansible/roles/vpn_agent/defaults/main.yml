@@ -1,5 +1,6 @@
 vpn_agent_user: vpn-agent
 vpn_agent_group: vpn-agent
+balagan_node_group: balagan-node
 vpn_agent_base_dir: /etc/vpn-agents
 vpn_agent_venv: /opt/balagan/vpn-agent/venv
 vpn_agent_artifact_dir: /opt/balagan/vpn-agent/artifacts

@@ -1,0 +1,15 @@
+---
+- name: Canary or serial update of Python node components
+  hosts: "{{ rollout_target | default('vpn_canary') }}"
+  become: true
+  serial: 1
+  max_fail_percentage: 0
+  any_errors_fatal: true
+  tasks:
+    - name: Update each declared component
+      ansible.builtin.include_role:
+        name: python_component_update
+      loop: "{{ python_component_releases }}"
+      loop_control:
+        loop_var: component_release
+        label: "{{ component_release.name }} {{ component_release.release_id }}"

@@ -5,12 +5,13 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
-from conftest import NODE_ID
 
 from node_agent.adapters import AdapterResult
 from node_agent.control import ControlClient, _stream_url
 from node_agent.journal import CommandJournal
 from node_agent.service import NodeAgentService
+
+NODE_ID = "00000000-0000-4000-8000-000000000010"
 
 
 class FakeAdapter:

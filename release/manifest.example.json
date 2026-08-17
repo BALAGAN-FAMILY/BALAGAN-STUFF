@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "component": "node-agent",
+  "version": "0.1.0",
+  "channel": "canary",
+  "artifact": {
+    "filename": "balagan_node_agent-0.1.0-py3-none-any.whl",
+    "sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "size": 12345,
+    "signature": null
+  },
+  "compatibility": {
+    "python": "3.12",
+    "control_api_min": "1.0",
+    "control_api_max": "1.0"
+  },
+  "published_at": "2026-08-18T00:00:00Z"
+}

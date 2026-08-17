@@ -28,22 +28,21 @@ BALAGAN — VPN-сервис на базе VLESS + Reality. Telegram-бот, а�
 
 ```
 BALAGAN-STUFF/
-├── core/             ← целевой Core MVP (реализация с этапа 3)
+├── core/             ← FastAPI Core MVP и PostgreSQL migrations
 ├── nodes/            ← Node Agent, legacy vpn-agent и безопасный Ansible
 ├── backend/          ← FastAPI: API, бизнес-логика, Source of Truth
 ├── provisioner/      ← прежний worker; исходный материал для миграции
 ├── contracts/        ← executable Core–Node/descriptor contracts этапа 0
+├── release/          ← release manifest schema и synthetic example
+├── tests/e2e/        ← lifecycle, restart, partial failure и 2k load tests
 ├── telegram_bot/     ← пользовательский интерфейс (aiogram)
 ├── sub_hub/          ← выдача subscription-ссылок (VLESS URI)
 ├── infra/            ← Nginx, PostgreSQL init.sql
 ├── docs/             ← вся документация
 │   ├── adr/          ← Architecture Decision Records
 │   └── archive/      ← исторические документы
-├── scripts/          ← bash-скрипты операций
-├── docker-compose.yml
-├── docker-compose.dev.yml
-├── Makefile
-├── .env.example
+├── scripts/          ← локальные операционные скрипты
+├── docker-compose.yml ← legacy compose до отдельной миграции
 └── README.md
 ```
 
@@ -64,6 +63,7 @@ BALAGAN-STUFF/
 | [docs/roadmap.md](docs/roadmap.md) | Roadmap и этапы реализации |
 | [MVP baseline](docs/mvp-baseline-and-codex-plan.md) | Приоритетные решения и последовательность этапов |
 | [Production readiness](docs/production-readiness.md) | Обязательные внешние проверки перед production |
+| [Production gates этапа 4](docs/production-gates.md) | Не выполненные реальные deployment/Happ/x-ui проверки |
 
 ### Architecture Decision Records
 
@@ -78,25 +78,21 @@ BALAGAN-STUFF/
 
 ---
 
-## Быстрый старт
+## Локальная проверка нового runtime path
 
 ```bash
-# 1. Клонировать репозиторий
-git clone git@github.com:Tim2la/BALAGAN-STUFF.git
-cd BALAGAN-STUFF
-
-# 2. Создать .env из примера
-cp .env.example .env
-# Заполнить значения в .env
-
-# 3. Запустить
-docker compose up -d
-
-# 4. Применить миграции
-docker compose exec backend alembic upgrade head
+python3.12 -m venv .venv
+.venv/bin/pip install -e './core/control-plane[dev]'
+.venv/bin/pip install -e './nodes/node-agent[dev]'
+.venv/bin/pip install -e './nodes/vpn-agent[dev]'
+.venv/bin/pytest core/control-plane/tests
+.venv/bin/pytest nodes/node-agent/tests
+.venv/bin/pytest nodes/vpn-agent/tests nodes/ansible/tests
+.venv/bin/pytest tests/e2e --durations=10
 ```
 
-Подробнее: [docs/deployment.md](docs/deployment.md)
+Это не deployment. Реальные серверы используются только после отдельного
+подтверждения и прохождения [production gates](docs/production-gates.md).
 
 ---
 

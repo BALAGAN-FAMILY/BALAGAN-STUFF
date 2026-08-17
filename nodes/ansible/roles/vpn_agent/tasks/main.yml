@@ -15,6 +15,11 @@
     name: "{{ vpn_agent_group }}"
     system: true
 
+- name: Create shared local control group
+  ansible.builtin.group:
+    name: "{{ balagan_node_group }}"
+    system: true
+
 - name: Create service account
   ansible.builtin.user:
     name: "{{ vpn_agent_user }}"
@@ -22,6 +27,9 @@
     system: true
     create_home: false
     shell: /usr/sbin/nologin
+    groups:
+      - "{{ balagan_node_group }}"
+    append: true
 
 - name: Create configuration directories
   ansible.builtin.file:
@@ -40,10 +48,18 @@
   ansible.builtin.copy:
     content: "{{ vpn_agent_local_token }}"
     dest: "{{ vpn_agent_local_token_file }}"
-    owner: "{{ vpn_agent_user }}"
-    group: "{{ vpn_agent_group }}"
-    mode: "0600"
+    owner: root
+    group: "{{ balagan_node_group }}"
+    mode: "0640"
   no_log: true
+
+- name: Allow Node Agent to discover inbound descriptors
+  ansible.builtin.file:
+    path: "{{ vpn_agent_descriptor_dir }}"
+    state: directory
+    owner: root
+    group: "{{ balagan_node_group }}"
+    mode: "0750"
 
 - name: Create per-instance configuration directory
   ansible.builtin.file:
@@ -83,7 +99,7 @@
     src: inbound-descriptor.yml.j2
     dest: "{{ vpn_agent_descriptor_dir }}/{{ item.instance_id }}.yml"
     owner: root
-    group: "{{ vpn_agent_group }}"
+    group: "{{ balagan_node_group }}"
     mode: "0640"
   vars:
     agent: "{{ item }}"

@@ -3,12 +3,13 @@ from __future__ import annotations
 import hashlib
 from datetime import timedelta
 
-from conftest import capability_payload, seeded_service, validate_control_message
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from control_plane.app import create_app
 from control_plane.models import ClientConfig, Command, UserAssignment, utcnow
+
+from .helpers import capability_payload, seeded_service, validate_control_message
 
 
 def _result(command: Command, effects: list[dict], configs: list[dict], status: str):

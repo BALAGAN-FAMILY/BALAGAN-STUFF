@@ -90,3 +90,6 @@ xhttp_proxy_instances:
     path: /edge/vpn
     upstream_host: 127.0.0.1
     upstream_port: 8003
+
+python_component_releases: []
+python_component_rollback_releases: []

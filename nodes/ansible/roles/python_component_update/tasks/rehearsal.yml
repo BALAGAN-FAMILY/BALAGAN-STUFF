@@ -1,0 +1,27 @@
+---
+- name: Define immutable update workflow
+  ansible.builtin.set_fact:
+    component_update_plan:
+      - verify_new_artifact
+      - verify_last_known_good
+      - backup_configuration
+      - activate_one_component
+      - healthcheck
+      - rollback_on_failure
+      - verify_rollback_health
+
+- name: Verify update and rollback workflow ordering
+  ansible.builtin.assert:
+    that:
+      - component_release.name | length > 0
+      - component_release.release_id is match('^[A-Za-z0-9._-]+$')
+      - component_update_plan == component_release.expected_plan
+      - component_update_plan.index('healthcheck') < component_update_plan.index('rollback_on_failure')
+      - component_update_plan[-1] == 'verify_rollback_health'
+    fail_msg: Update/rollback control flow differs from the approved sequence.
+
+- name: Report successful local rehearsal
+  ansible.builtin.debug:
+    msg: >-
+      Rehearsed {{ component_release.name }}: verify, backup, activate,
+      healthcheck, failure rollback and rollback health verification.

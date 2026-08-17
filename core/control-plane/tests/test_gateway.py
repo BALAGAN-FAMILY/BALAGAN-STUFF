@@ -4,13 +4,14 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
-from conftest import capability_payload, validate_control_message
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
 
 from control_plane.app import create_app
 from control_plane.models import InboundInstance, Node
+
+from .helpers import capability_payload, validate_control_message
 
 
 def _envelope(node_id: str, message_type: str, payload: dict) -> dict:

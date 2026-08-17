@@ -1,0 +1,6 @@
+---
+- name: Restart node-agent
+  ansible.builtin.systemd:
+    name: balagan-node-agent
+    state: restarted
+    daemon_reload: true

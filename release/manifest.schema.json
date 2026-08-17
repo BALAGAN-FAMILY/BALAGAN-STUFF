@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.balagan.example/releases/manifest-v1.json",
+  "title": "BALAGAN release manifest v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "component",
+    "version",
+    "channel",
+    "artifact",
+    "compatibility",
+    "published_at"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "component": {"enum": ["core", "node-agent", "vpn-agent"]},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "channel": {"enum": ["canary", "beta", "stable"]},
+    "artifact": {
+      "type": "object",
+      "required": ["filename", "sha256", "size"],
+      "properties": {
+        "filename": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+        "size": {"type": "integer", "minimum": 1},
+        "signature": {
+          "oneOf": [
+            {"type": "string", "minLength": 1},
+            {"type": "null"}
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "compatibility": {
+      "type": "object",
+      "required": ["python", "control_api_min", "control_api_max"],
+      "properties": {
+        "python": {"const": "3.12"},
+        "control_api_min": {"type": "string", "pattern": "^1\\.[0-9]+$"},
+        "control_api_max": {"type": "string", "pattern": "^1\\.[0-9]+$"}
+      },
+      "additionalProperties": true
+    },
+    "published_at": {"type": "string", "format": "date-time"}
+  },
+  "additionalProperties": false
+}
