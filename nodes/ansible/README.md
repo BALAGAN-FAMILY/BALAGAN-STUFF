@@ -12,6 +12,10 @@ loopback ports и создаёт descriptors для единого Node Agent.
 - rollout использует `serial: 1`, `max_fail_percentage: 0`;
 - playbook не создаёт inbound в x-ui и не исполняет remote shell из Core.
 
+Из архива `vpn-ansible (1).zip` добавлена отдельная роль `xhttp_proxy` для
+CDN/XHTTP reverse proxy. Она принимает только loopback upstreams, не содержит
+production inventory и требует заранее выпущенный TLS-сертификат.
+
 Подготовка без deployment:
 
 ```bash
@@ -20,6 +24,8 @@ shasum -a 256 nodes/vpn-agent/dist/vpn_agent-*.whl
 python3.12 -m pip install -r nodes/ansible/requirements-dev.txt
 ANSIBLE_CONFIG=nodes/ansible/ansible.cfg \
   ansible-playbook --syntax-check nodes/ansible/playbooks/deploy-vpn-agents.yml
+ANSIBLE_CONFIG=nodes/ansible/ansible.cfg \
+  ansible-playbook --syntax-check nodes/ansible/playbooks/configure-xhttp-proxy.yml
 ```
 
 Перед реальным запуском нужны отдельное подтверждение, реальный inventory,

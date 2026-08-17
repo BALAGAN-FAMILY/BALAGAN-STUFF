@@ -1,0 +1,7 @@
+---
+xhttp_proxy_domain: cdn.example
+xhttp_proxy_tls_certificate: "/etc/letsencrypt/live/{{ xhttp_proxy_domain }}/fullchain.pem"
+xhttp_proxy_tls_private_key: "/etc/letsencrypt/live/{{ xhttp_proxy_domain }}/privkey.pem"
+xhttp_proxy_static_root: /var/www/balagan
+xhttp_proxy_disable_default_site: true
+xhttp_proxy_instances: []

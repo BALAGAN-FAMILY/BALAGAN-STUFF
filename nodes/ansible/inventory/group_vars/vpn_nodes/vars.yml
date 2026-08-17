@@ -83,3 +83,10 @@ vpn_agent_instances:
       client:
         alpn: h2
         fingerprint: chrome
+
+xhttp_proxy_domain: cdn.example
+xhttp_proxy_instances:
+  - instance_id: test-xhttp-cdn
+    path: /edge/vpn
+    upstream_host: 127.0.0.1
+    upstream_port: 8003

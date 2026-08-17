@@ -1,0 +1,8 @@
+---
+- name: Configure XHTTP CDN reverse proxy
+  hosts: vpn_nodes
+  become: true
+  serial: 1
+  max_fail_percentage: 0
+  roles:
+    - xhttp_proxy

@@ -1,0 +1,5 @@
+{{ ansible_managed | comment }}
+map $request_method $balagan_xhttp_proxy_method {
+    default  $request_method;
+    OPTIONS  POST;
+}

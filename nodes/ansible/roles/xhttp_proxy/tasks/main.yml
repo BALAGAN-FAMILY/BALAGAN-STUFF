@@ -1,0 +1,95 @@
+---
+- name: Validate XHTTP proxy declaration
+  ansible.builtin.assert:
+    that:
+      - xhttp_proxy_domain is match('^[a-z0-9][a-z0-9.-]{2,252}$')
+      - xhttp_proxy_instances | length > 0
+      - xhttp_proxy_instances | map(attribute='instance_id') | list | unique | length == xhttp_proxy_instances | length
+      - xhttp_proxy_instances | map(attribute='path') | list | unique | length == xhttp_proxy_instances | length
+      - xhttp_proxy_instances | map(attribute='upstream_port') | list | unique | length == xhttp_proxy_instances | length
+    fail_msg: Domain, instance IDs, paths and upstream ports must be valid and unique.
+
+- name: Validate each XHTTP loopback upstream
+  ansible.builtin.assert:
+    that:
+      - item.path is match('^/[A-Za-z0-9/_-]+$')
+      - item.upstream_host in ['127.0.0.1', '::1', 'localhost']
+      - item.upstream_port | int >= 1024
+      - item.upstream_port | int <= 65535
+    fail_msg: XHTTP upstreams must use a safe path and a loopback-only port.
+  loop: "{{ xhttp_proxy_instances }}"
+  loop_control:
+    label: "{{ item.instance_id }}"
+
+- name: Install nginx
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+    update_cache: true
+
+- name: Check TLS certificate
+  ansible.builtin.stat:
+    path: "{{ xhttp_proxy_tls_certificate }}"
+  register: xhttp_proxy_certificate_stat
+
+- name: Check TLS private key
+  ansible.builtin.stat:
+    path: "{{ xhttp_proxy_tls_private_key }}"
+  register: xhttp_proxy_private_key_stat
+
+- name: Require pre-provisioned TLS material
+  ansible.builtin.assert:
+    that:
+      - xhttp_proxy_certificate_stat.stat.exists
+      - xhttp_proxy_private_key_stat.stat.exists
+    fail_msg: Provision the TLS certificate before configuring the XHTTP proxy.
+
+- name: Create static site root
+  ansible.builtin.file:
+    path: "{{ xhttp_proxy_static_root }}"
+    state: directory
+    owner: www-data
+    group: www-data
+    mode: "0755"
+
+- name: Install XHTTP method map
+  ansible.builtin.template:
+    src: xhttp-method.conf.j2
+    dest: /etc/nginx/conf.d/balagan-xhttp-method.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Install XHTTP reverse proxy site
+  ansible.builtin.template:
+    src: xhttp-origin.conf.j2
+    dest: /etc/nginx/sites-available/balagan-xhttp.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Enable XHTTP reverse proxy site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/balagan-xhttp.conf
+    dest: /etc/nginx/sites-enabled/balagan-xhttp.conf
+    state: link
+  notify: Reload nginx
+
+- name: Disable default nginx site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  when: xhttp_proxy_disable_default_site
+  notify: Reload nginx
+
+- name: Validate nginx configuration
+  ansible.builtin.command: nginx -t
+  changed_when: false
+
+- name: Enable nginx
+  ansible.builtin.systemd:
+    name: nginx
+    enabled: true
+    state: started
