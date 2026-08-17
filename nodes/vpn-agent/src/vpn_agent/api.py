@@ -92,18 +92,23 @@ class InfoResponse(BaseModel):
 
 
 def create_app(settings: Settings, xui: XUIClient) -> FastAPI:
-    backend = BackendClient(
-        base_url=settings.backend.url,
-        token=settings.backend_token,
-        path=settings.heartbeat.path,
-    )
+    backend = None
+    if settings.heartbeat.enabled:
+        backend = BackendClient(
+            base_url=settings.backend.url,
+            token=settings.backend_token,
+            path=settings.heartbeat.path,
+        )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        if backend is None:
+            logger.info("legacy heartbeat disabled; Node Agent owns node liveness")
+            yield
+            return
+
         await asyncio.to_thread(backend.report_ready, settings.agent.id)
-        logger.info(
-            "agent %s (%s) reported ready", settings.agent.id, settings.agent_type
-        )
+        logger.info("agent %s reported ready", settings.agent.id)
 
         stop_event = asyncio.Event()
 

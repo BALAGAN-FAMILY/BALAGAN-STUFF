@@ -74,6 +74,7 @@ class HttpConfig:
 
 @dataclass(frozen=True)
 class HeartbeatConfig:
+    enabled: bool = True
     interval_seconds: int = 30
     path: str = "/agents/heartbeat"
 
@@ -124,7 +125,11 @@ class AgentFileConfig:
             )
 
         hb_raw = data.get("heartbeat") or {}
+        heartbeat_enabled = hb_raw.get("enabled", HeartbeatConfig.enabled)
+        if not isinstance(heartbeat_enabled, bool):
+            raise ConfigError(f"{path}: heartbeat.enabled должен быть boolean")
         heartbeat = HeartbeatConfig(
+            enabled=heartbeat_enabled,
             interval_seconds=int(
                 hb_raw.get("interval_seconds", HeartbeatConfig.interval_seconds)
             ),

@@ -8,5 +8,6 @@ http:
   listen_host: "127.0.0.1"
   listen_port: {{ agent.api_port }}
 heartbeat:
+  enabled: false
   interval_seconds: 30
   path: "/agents/heartbeat"

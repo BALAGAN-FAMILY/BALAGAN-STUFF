@@ -34,7 +34,7 @@ def settings(tmp_path: Path) -> Settings:
                 "url": "https://api.balaganet.site",
                 "token_file": str(secrets_dir / "backend_token"),
             },
-            "heartbeat": {"interval_seconds": 3600},
+            "heartbeat": {"enabled": False, "interval_seconds": 3600},
         },
     )
     _write_yaml(

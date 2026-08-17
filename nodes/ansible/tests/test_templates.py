@@ -108,6 +108,7 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
             "listen_host": "127.0.0.1",
             "listen_port": agent["api_port"],
         }
+        assert config_document["heartbeat"]["enabled"] is False
         assert descriptor_document["base_url"].endswith(f":{agent['api_port']}")
 
         settings = load_settings(
