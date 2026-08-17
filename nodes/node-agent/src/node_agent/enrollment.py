@@ -62,7 +62,8 @@ class EnrollmentClient:
         owns_client = self._client is None
         ssl_context = None
         if self.ca_path is not None:
-            ssl_context = ssl.create_default_context(cafile=str(self.ca_path))
+            ssl_context = ssl.create_default_context()
+            ssl_context.load_verify_locations(cafile=str(self.ca_path))
         client = self._client or httpx.AsyncClient(timeout=15, verify=ssl_context or True)
         try:
             response = await client.post(

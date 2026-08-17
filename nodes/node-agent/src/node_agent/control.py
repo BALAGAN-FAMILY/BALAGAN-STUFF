@@ -185,7 +185,9 @@ class ControlClient:
 def build_ssl_context(
     certificate_path: Path, private_key_path: Path, ca_path: Path | None = None
 ) -> ssl.SSLContext:
-    context = ssl.create_default_context(cafile=str(ca_path) if ca_path else None)
+    context = ssl.create_default_context()
+    if ca_path is not None:
+        context.load_verify_locations(cafile=str(ca_path))
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(
         certfile=str(certificate_path), keyfile=str(private_key_path)

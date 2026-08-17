@@ -4,11 +4,12 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from node_agent.adapters import AdapterResult
-from node_agent.control import ControlClient, _stream_url
+from node_agent.control import ControlClient, _stream_url, build_ssl_context
 from node_agent.journal import CommandJournal
 from node_agent.service import NodeAgentService
 
@@ -139,6 +140,24 @@ def test_stream_url_is_outbound_wss_only() -> None:
     )
     with pytest.raises(ValueError):
         _stream_url("http://core.example")
+
+
+def test_ssl_context_keeps_system_roots_and_adds_private_ca(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    context = Mock()
+    monkeypatch.setattr(
+        "node_agent.control.ssl.create_default_context", Mock(return_value=context)
+    )
+    certificate = tmp_path / "node.crt"
+    private_key = tmp_path / "node.key"
+    private_ca = tmp_path / "private-ca.crt"
+
+    assert build_ssl_context(certificate, private_key, private_ca) is context
+    context.load_verify_locations.assert_called_once_with(cafile=str(private_ca))
+    context.load_cert_chain.assert_called_once_with(
+        certfile=str(certificate), keyfile=str(private_key)
+    )
 
 
 @pytest.mark.asyncio
