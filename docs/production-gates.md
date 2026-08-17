@@ -1,6 +1,6 @@
 # Production gates после canary-развёртывания этапа 4
 
-Документ фиксирует состояние временного IP-only canary на 18 августа 2026 года.
+Документ фиксирует состояние canary на 18 августа 2026 года.
 Адреса серверов, учётные данные, ключи и токены в репозитории не хранятся.
 
 ## Что проверено на реальной инфраструктуре
@@ -16,10 +16,16 @@
   adapter использует совместимый fallback для create/update/delete клиента.
 - XHTTP direct + REALITY inbound проходит встроенную проверку конфигурации Xray
   и слушает публичный data-plane порт `443/tcp`.
+- gRPC + TLS inbound слушает отдельный публичный `9443/tcp`. TLS-проверка
+  подтверждает SAN ноды, доверенную цепочку Let's Encrypt и ALPN `h2`.
+- Core и node доступны по выделенным DNS-именам. Публичные сертификаты выпущены
+  Certbot и автоматически продлеваются через systemd timer; node-control mTLS
+  сохранён поверх публичного Core TLS.
 - 3x-ui panel и vpn-agent слушают только loopback. Встроенный subscription
   server 3x-ui отключён; подписками владеет Core.
-- Выполнен полный lifecycle через реальный control path: create -> subscription
-  -> suspend -> enable с тем же UUID/config -> delete -> `410 Gone`.
+- Выполнен полный lifecycle через реальный control path и fanout на XHTTP direct
+  и gRPC: create -> subscription -> suspend -> enable с тем же UUID/config ->
+  delete -> `410 Gone`.
 - После проверки удалены synthetic client и активные assignments. Node остаётся
   подключённой, inbound имеет состояние `ready`.
 - На Core включён ежедневный PostgreSQL custom-format backup с SHA-256,
@@ -37,10 +43,8 @@
 - `HAPP_IMPORT_NOT_VERIFIED`: импорт synthetic XHTTP direct, XHTTP CDN и gRPC
   URI в реальный Happ не проверен. До этой проверки нельзя объявлять формат
   client config production-ready.
-- XHTTP CDN и gRPC не развёрнуты: для них нужны утверждённые DNS-имена, публичные
-  сертификаты и параметры CDN/reverse proxy.
-- Временный Core ingress использует private CA и TLS-сертификат с IP SAN. Перед
-  production нужны DNS и публичный TLS, при сохранении mTLS для node control.
+- XHTTP CDN отложен решением оператора. Перед его включением всё ещё нужны
+  параметры CDN/reverse proxy и отдельная проверка origin-защиты.
 - Секреты пока находятся в root/group-protected файлах на серверах. Перед
   расширением fleet нужен Ansible Vault либо внешний secret store и регламент
   ротации.
@@ -57,11 +61,8 @@
 
 ## Следующая разрешённая последовательность
 
-1. Выделить DNS-имена Core, XHTTP direct, XHTTP CDN и gRPC.
-2. Настроить публичный TLS и CDN/reverse proxy, не меняя mTLS node-control path.
-3. Развернуть CDN и gRPC как отдельные inbound instances и отдельные loopback
-   vpn-agent processes.
-4. Проверить три URI импортом в Happ и снять `HAPP_IMPORT_NOT_VERIFIED`.
-5. Добавить offsite backup, внешний alert channel, secret rotation и
+1. Проверить XHTTP direct и gRPC URI импортом в Happ; после возврата к CDN
+   проверить и третий URI, затем снять `HAPP_IMPORT_NOT_VERIFIED`.
+2. Добавить offsite backup, внешний alert channel, secret rotation и
    observation window.
-6. После observation window расширять fleet по одной ноде.
+3. После observation window расширять fleet по одной ноде.

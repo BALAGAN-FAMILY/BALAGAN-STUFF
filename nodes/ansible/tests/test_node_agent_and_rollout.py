@@ -80,6 +80,9 @@ def test_node_healthcheck_has_valid_shell_syntax() -> None:
     subprocess.run([BASH, "-n", str(NODE_HEALTHCHECK)], check=True)
     source = NODE_HEALTHCHECK.read_text(encoding="utf-8")
     assert "vpn-agent@xhttp-direct" in source
+    assert "vpn-agent@grpc" in source
+    assert "9103/health" in source
+    assert "9443" in source
     assert "2096" in source
     assert "run -test" in source
 

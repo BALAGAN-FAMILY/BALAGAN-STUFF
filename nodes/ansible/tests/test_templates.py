@@ -154,4 +154,6 @@ def test_grpc_tls_template_contains_sni() -> None:
     rendered = yaml.safe_load(
         _render("inbound-grpc.yml.j2", agent, Path("/tmp/synthetic-token"))
     )
-    assert rendered["inbound"]["tls"]["sni"] == "grpc.example"
+    assert rendered["inbound"]["tls"]["sni"] == "node.example"
+    assert rendered["inbound"]["listen"]["port"] == 9443
+    assert rendered["inbound"]["public"]["port"] == 9443

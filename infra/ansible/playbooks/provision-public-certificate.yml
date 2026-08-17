@@ -1,0 +1,95 @@
+---
+- name: Provision and renew a public ACME certificate
+  hosts: certificate_hosts
+  become: true
+  gather_facts: false
+  vars:
+    acme_challenge_mode: webroot
+    acme_webroot: /var/www/acme
+    acme_email: ""
+    acme_reload_service: nginx
+  tasks:
+    - name: Validate certificate declaration
+      ansible.builtin.assert:
+        that:
+          - acme_domain is match('^[a-z0-9][a-z0-9.-]{2,252}$')
+          - acme_challenge_mode in ['webroot', 'standalone']
+          - acme_reload_service is match('^[A-Za-z0-9@_.-]+$')
+        fail_msg: Domain, challenge mode and reload service must be explicit and valid.
+
+    - name: Install Certbot
+      ansible.builtin.apt:
+        name: certbot
+        state: present
+        update_cache: true
+
+    - name: Create ACME webroot
+      ansible.builtin.file:
+        path: "{{ acme_webroot }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: acme_challenge_mode == 'webroot'
+
+    - name: Select ACME account identity arguments
+      ansible.builtin.set_fact:
+        acme_identity_args: >-
+          {{ ['--email', acme_email, '--no-eff-email']
+             if acme_email | length > 0
+             else ['--register-unsafely-without-email'] }}
+
+    - name: Build Certbot command
+      ansible.builtin.set_fact:
+        acme_certbot_argv: >-
+          {{ ['certbot', 'certonly', '--non-interactive', '--agree-tos',
+              '--keep-until-expiring', '--cert-name', acme_domain,
+              '--domain', acme_domain]
+             + (['--webroot', '--webroot-path', acme_webroot]
+                if acme_challenge_mode == 'webroot'
+                else ['--standalone'])
+             + acme_identity_args }}
+
+    - name: Obtain or keep the public certificate
+      ansible.builtin.command:
+        argv: "{{ acme_certbot_argv }}"
+      register: acme_certbot_result
+      changed_when: "'Certificate not yet due for renewal' not in acme_certbot_result.stdout"
+
+    - name: Create Certbot deploy-hook directory
+      ansible.builtin.file:
+        path: /etc/letsencrypt/renewal-hooks/deploy
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install service-specific renewal hook
+      ansible.builtin.copy:
+        dest: "/etc/letsencrypt/renewal-hooks/deploy/balagan-{{ acme_domain }}.sh"
+        owner: root
+        group: root
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          set -eu
+          test "${RENEWED_LINEAGE:-}" = "/etc/letsencrypt/live/{{ acme_domain }}" || exit 0
+          systemctl try-reload-or-restart {{ acme_reload_service }}
+
+    - name: Enable automatic certificate renewal
+      ansible.builtin.systemd:
+        name: certbot.timer
+        enabled: true
+        state: started
+
+    - name: Verify certificate validity for at least seven days
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - x509
+          - -checkend
+          - "604800"
+          - -noout
+          - -in
+          - "/etc/letsencrypt/live/{{ acme_domain }}/fullchain.pem"
+      changed_when: false

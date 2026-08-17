@@ -2,11 +2,11 @@
   "verification_status": "HAPP_IMPORT_NOT_VERIFIED",
   "profile": "grpc",
   "uuid": "00000000-0000-4000-8000-000000000001",
-  "uri": "vless://00000000-0000-4000-8000-000000000001@grpc.example:443?type=grpc&security=tls&encryption=none&serviceName=balagan%2Fgrpc%20service&mode=gun&sni=grpc.example&fp=chrome&alpn=h2#BALAGAN%20gRPC",
+  "uri": "vless://00000000-0000-4000-8000-000000000001@node.example:9443?type=grpc&security=tls&encryption=none&serviceName=balagan%2Fgrpc%20service&mode=gun&sni=node.example&fp=chrome&alpn=h2#BALAGAN%20gRPC",
   "expected": {
     "scheme": "vless",
-    "hostname": "grpc.example",
-    "port": 443,
+    "hostname": "node.example",
+    "port": 9443,
     "fragment": "BALAGAN gRPC",
     "query": {
       "type": "grpc",
@@ -14,7 +14,7 @@
       "encryption": "none",
       "serviceName": "balagan/grpc service",
       "mode": "gun",
-      "sni": "grpc.example",
+      "sni": "node.example",
       "fp": "chrome",
       "alpn": "h2"
     }

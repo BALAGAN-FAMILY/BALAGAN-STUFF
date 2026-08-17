@@ -6,12 +6,14 @@
 
 | Host role | Компоненты | Сетевой контур |
 |---|---|---|
-| Core | Nginx, BALAGAN Core, PostgreSQL 16 | `80/443` public; application и DB loopback-only |
-| VPN canary | Node Agent, vpn-agent, 3x-ui `v3.6.0`, Xray `26.7.28` | `443` data plane; management API loopback-only |
+| Core | Nginx, BALAGAN Core, PostgreSQL 16 | `core.balaganet.site:80/443`; application и DB loopback-only |
+| VPN canary | Node Agent, два vpn-agent, 3x-ui `v3.6.0`, Xray `26.7.28` | `neth1.balaganet.site:443` XHTTP direct; `:9443` gRPC; management API loopback-only |
 
-Core ingress временно использует private CA и IP SAN. Node control endpoints
-защищены mTLS; внешний `X-Balagan-Node-Id` удаляется на границе Nginx, а identity
-берётся из проверенного клиентского сертификата.
+Публичный Core ingress использует сертификат Let's Encrypt. Node control
+endpoints дополнительно защищены mTLS: внешний `X-Balagan-Node-Id` удаляется на
+границе Nginx, а identity берётся из проверенного клиентского сертификата.
+Сертификаты Core и VPN node автоматически продлеваются через `certbot.timer`;
+deploy hooks перезагружают только соответствующий сервис.
 
 ## Проверенные свойства
 
@@ -20,10 +22,16 @@ Core ingress временно использует private CA и IP SAN. Node co
   descriptor-файла.
 - Команды доставляются at-least-once и исполняются через локальный generic
   `legacy_vpn_agent_v0` adapter.
+- Node Agent использует публичную DNS/TLS-точку
+  `https://core.balaganet.site`, сохраняя private CA в trust store для mTLS.
 - Реальный 3x-ui `v3.6.0` поддержан через global clients API; клиент после
   lifecycle-теста удалён.
+- gRPC использует отдельный VLESS+TLS inbound на `9443/tcp`; сертификат проверен
+  по имени `neth1.balaganet.site`, согласован ALPN `h2`.
 - При suspend готовая конфигурация не меняется, при enable используется прежний
   UUID, после delete subscription endpoint отвечает `410 Gone`.
+- Повторный lifecycle после подключения gRPC подтвердил fanout на два inbound:
+  XHTTP direct `:443` и gRPC `:9443`. После теста оба synthetic client удалены.
 - VPN data plane не проходит через Core. На VPN host нет публичного management
   listener или встроенного subscription listener 3x-ui.
 - Systemd timer создаёт ежедневный PostgreSQL dump, проверяет архив и checksum.
@@ -40,7 +48,7 @@ Core ingress временно использует private CA и IP SAN. Node co
 | Артефакт | SHA-256 |
 |---|---|
 | 3x-ui `v3.6.0` AMD64 release | `3c6b72f216ca6acc6c0b99b1f90b629579a483824b6cf744b23aeba28ebf3bd3` |
-| Node Agent wheel | `85e2a7b32d27a52332cf37e6930f9973f180b728e777473a8cf7874cd0f46019` |
+| Node Agent wheel | `165419955649b0674ee3da4bf011ab5f5d099f276adcfc1857aed9d47c11c1bf` |
 | vpn-agent wheel | `65b9d129564af2a2bd1f42ece87fb5291b3243957400c90c1a15dd92a14739a6` |
 
 Фактические server-side конфиги, приватные ключи и credentials не являются
@@ -48,6 +56,7 @@ release artifacts и не копируются в Git.
 
 ## Незакрытый объём
 
-Canary подтверждает только XHTTP direct и control plane. XHTTP CDN, gRPC,
-публичный DNS/TLS, импорт в Happ, offsite backup/monitoring и production secret
-management остаются обязательными gates в `production-gates.md`.
+Canary подтверждает XHTTP direct, gRPC и control plane с публичным DNS/TLS.
+XHTTP CDN отложен по решению оператора. Импорт в Happ, offsite
+backup/monitoring и production secret management остаются обязательными gates
+в `production-gates.md`.

@@ -71,12 +71,12 @@ vpn_agent_instances:
     inbound:
       id: 103
       protocol: vless
-      listen: {host: 127.0.0.1, port: 8004}
-      public: {host: grpc.example, port: 443}
+      listen: {host: 0.0.0.0, port: 9443}
+      public: {host: node.example, port: 9443}
       network: grpc
       security: tls
       tls:
-        sni: grpc.example
+        sni: node.example
       grpc:
         service_name: "balagan/grpc service"
         multi_mode: false

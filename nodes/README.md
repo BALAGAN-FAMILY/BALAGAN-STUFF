@@ -9,5 +9,6 @@ Management API inbound agents слушают только loopback. Canary deplo
 разрешён и выполнен; расширение fleet требует отдельного inventory и прохождения
 оставшихся production gates.
 
-`balagan-node-healthcheck.timer` проверяет systemd services, loopback vpn-agent,
-Xray config и отсутствие встроенного subscription listener 3x-ui на `2096`.
+`balagan-node-healthcheck.timer` проверяет systemd services, loopback API
+XHTTP/gRPC adapters, Xray config, data-plane listeners `443`/`9443` и отсутствие
+встроенного subscription listener 3x-ui на `2096`.

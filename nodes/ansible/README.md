@@ -12,6 +12,10 @@ loopback ports и создаёт descriptors для единого Node Agent.
 - rollout использует `serial: 1`, `max_fail_percentage: 0`;
 - playbook не создаёт inbound в x-ui и не исполняет remote shell из Core.
 
+Пример gRPC объявляет отдельный публичный listener `9443/tcp`. XHTTP direct
+остаётся на `443/tcp`; оба транспорта используют одно DNS-имя ноды, поскольку
+порт является частью endpoint, а не DNS.
+
 Из архива `vpn-ansible (1).zip` добавлена отдельная роль `xhttp_proxy` для
 CDN/XHTTP reverse proxy. Она принимает только loopback upstreams, не содержит
 production inventory и требует заранее выпущенный TLS-сертификат.
