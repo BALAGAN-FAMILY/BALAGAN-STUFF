@@ -1,0 +1,7 @@
+core_url: https://core.example
+state_dir: /var/lib/balagan/node-agent
+descriptors_dir: /etc/balagan/node-agent/inbounds.d
+node_name: test-node
+heartbeat_interval_seconds: 20
+descriptor_scan_interval_seconds: 30
+reconnect_max_seconds: 60

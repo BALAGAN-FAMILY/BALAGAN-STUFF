@@ -7,6 +7,7 @@
     {"$ref": "#/$defs/helloAck"},
     {"$ref": "#/$defs/heartbeat"},
     {"$ref": "#/$defs/capabilityReport"},
+    {"$ref": "#/$defs/versionReport"},
     {"$ref": "#/$defs/command"},
     {"$ref": "#/$defs/commandAck"},
     {"$ref": "#/$defs/commandResult"},
@@ -180,6 +181,42 @@
                 "inbound_instances": {
                   "type": "array",
                   "items": {"$ref": "#/$defs/inboundInstance"}
+                }
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      ]
+    },
+    "versionReport": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "version_report"},
+            "payload": {
+              "type": "object",
+              "required": ["inventory_hash", "components"],
+              "properties": {
+                "inventory_hash": {"$ref": "#/$defs/hash"},
+                "components": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": ["component", "version"],
+                    "properties": {
+                      "component": {"type": "string", "minLength": 1},
+                      "instance_id": {"type": "string", "minLength": 1},
+                      "version": {"type": "string", "minLength": 1},
+                      "digest": {"$ref": "#/$defs/hash"},
+                      "api_min": {"$ref": "#/$defs/version"},
+                      "api_max": {"$ref": "#/$defs/version"}
+                    },
+                    "additionalProperties": true
+                  }
                 }
               },
               "additionalProperties": true

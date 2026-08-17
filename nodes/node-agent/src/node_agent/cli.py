@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+import signal
+from pathlib import Path
+
+from . import __version__
+from .config import NodeAgentConfig
+from .control import ControlClient, build_ssl_context
+from .descriptors import DescriptorLoader
+from .enrollment import EnrollmentClient
+from .identity import IdentityStore
+from .journal import CommandJournal
+from .service import NodeAgentService
+from .watcher import DescriptorWatcher
+
+
+def parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(prog="balagan-node-agent")
+    result.add_argument(
+        "--config", type=Path, default=Path("/etc/balagan/node-agent/config.yml")
+    )
+    subcommands = result.add_subparsers(dest="command", required=True)
+    subcommands.add_parser("enroll")
+    subcommands.add_parser("run")
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    config = NodeAgentConfig.load(args.config)
+    if args.command == "enroll":
+        return asyncio.run(_enroll(config))
+    return asyncio.run(_run(config))
+
+
+async def _enroll(config: NodeAgentConfig) -> int:
+    store = IdentityStore(config.private_key_path, config.certificate_path)
+    client = EnrollmentClient(config.core_url, store)
+    result = await client.enroll(
+        config.enrollment_token_path, config.node_name, __version__
+    )
+    node_id_path = config.state_dir / "identity/node-id"
+    node_id_path.write_text(result["node_id"], encoding="utf-8")
+    node_id_path.chmod(0o600)
+    return 0
+
+
+async def _run(config: NodeAgentConfig) -> int:
+    node_id_path = config.state_dir / "identity/node-id"
+    node_id = config.node_id or node_id_path.read_text(encoding="utf-8").strip()
+    descriptor_loader = DescriptorLoader()
+    descriptors = descriptor_loader.discover(config.descriptors_dir)
+    journal = CommandJournal(config.database_path)
+    service = NodeAgentService(
+        node_id, journal, descriptors, node_agent_version=__version__
+    )
+    ssl_context = build_ssl_context(
+        config.certificate_path,
+        config.private_key_path,
+        config.ca_path if config.ca_path.exists() else None,
+    )
+    client = ControlClient(
+        config.core_url,
+        service,
+        journal,
+        ssl_context,
+        heartbeat_interval_seconds=config.heartbeat_interval_seconds,
+    )
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for signal_name in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(signal_name, stop_event.set)
+
+    async def descriptors_changed(updated_descriptors):
+        if await service.refresh_descriptors(updated_descriptors):
+            report = await service.capability_report()
+            journal.enqueue_outbound(report["message_id"], report)
+
+    watcher = DescriptorWatcher(
+        descriptor_loader,
+        config.descriptors_dir,
+        config.descriptor_scan_interval_seconds,
+        descriptors_changed,
+        descriptors,
+    )
+    watcher_task = asyncio.create_task(watcher.run(stop_event))
+    try:
+        await client.run_forever(stop_event, config.reconnect_max_seconds)
+    finally:
+        stop_event.set()
+        watcher_task.cancel()
+        await asyncio.gather(watcher_task, return_exceptions=True)
+        journal.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

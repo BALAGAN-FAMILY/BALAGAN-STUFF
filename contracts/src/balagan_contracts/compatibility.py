@@ -23,6 +23,7 @@ KNOWN_MESSAGE_TYPES = frozenset(
         "hello_ack",
         "heartbeat",
         "capability_report",
+        "version_report",
         "command",
         "command_ack",
         "command_result",
@@ -78,7 +79,9 @@ def is_command_transition_allowed(current: str, target: str) -> bool:
     """Check the baseline command state machine; same-state writes are idempotent."""
 
     if current not in COMMAND_TRANSITIONS or target not in COMMAND_TRANSITIONS:
-        raise ContractViolation(f"unknown command state transition: {current} -> {target}")
+        raise ContractViolation(
+            f"unknown command state transition: {current} -> {target}"
+        )
     return current == target or target in COMMAND_TRANSITIONS[current]
 
 

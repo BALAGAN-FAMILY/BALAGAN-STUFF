@@ -1,0 +1,21 @@
+[Unit]
+Description=BALAGAN Node Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=balagan-node-agent
+Group=balagan-node-agent
+ExecStart=/opt/balagan/node-agent/venv/bin/balagan-node-agent --config /etc/balagan/node-agent/config.yml run
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/balagan/node-agent
+ReadOnlyPaths=/etc/balagan/node-agent /etc/vpn-agents/secrets
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import os
+import platform
+import secrets
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+
+from .identity import IdentityStore
+
+
+class EnrollmentError(RuntimeError):
+    pass
+
+
+class EnrollmentClient:
+    def __init__(
+        self,
+        core_url: str,
+        identity_store: IdentityStore,
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self.core_url = core_url.rstrip("/")
+        self.identity_store = identity_store
+        self._client = client
+
+    async def enroll(
+        self, token_path: Path, requested_name: str, node_agent_version: str
+    ) -> dict:
+        if not token_file_is_private(token_path):
+            raise EnrollmentError("enrollment token file must be mode 0600 or stricter")
+        token = token_path.read_text(encoding="utf-8").strip()
+        if not token:
+            raise EnrollmentError("enrollment token is empty")
+        csr_pem = self.identity_store.create_csr(requested_name)
+        request = {
+            "schema_version": "1.0",
+            "api_version": "1.0",
+            "message_id": str(uuid.uuid4()),
+            "correlation_id": str(uuid.uuid4()),
+            "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+            "enrollment_token": token,
+            "request_nonce": secrets.token_urlsafe(24),
+            "csr_pem": csr_pem,
+            "node": {
+                "requested_name": requested_name,
+                "node_agent_version": node_agent_version,
+                "os": {
+                    "name": platform.system().lower(),
+                    "version": platform.release(),
+                    "arch": platform.machine(),
+                },
+            },
+        }
+        owns_client = self._client is None
+        client = self._client or httpx.AsyncClient(timeout=15)
+        try:
+            response = await client.post(
+                f"{self.core_url}/control/v1/enroll", json=request
+            )
+            response.raise_for_status()
+            result = response.json()
+            certificate = result.get("certificate", {}).get("certificate_chain_pem")
+            node_id = result.get("node_id")
+            if not isinstance(certificate, str) or not isinstance(node_id, str):
+                raise EnrollmentError("Core returned an incomplete enrollment response")
+            self.identity_store.save_certificate(certificate)
+            token_path.unlink()
+            return result
+        except (httpx.HTTPError, OSError, ValueError) as exc:
+            raise EnrollmentError(str(exc)) from exc
+        finally:
+            if owns_client:
+                await client.aclose()
+
+
+def token_file_is_private(path: Path) -> bool:
+    return path.exists() and (os.stat(path).st_mode & 0o077) == 0

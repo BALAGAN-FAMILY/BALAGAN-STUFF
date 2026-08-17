@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from conftest import NODE_ID
+from jsonschema import Draft202012Validator, FormatChecker
+
+from node_agent.adapters import AdapterError, AdapterResult
+from node_agent.journal import CommandJournal
+from node_agent.service import NodeAgentService
+
+REPO = Path(__file__).resolve().parents[3]
+
+
+class FakeAdapter:
+    def __init__(self, instance_id: str, behavior: str = "success") -> None:
+        self.instance_id = instance_id
+        self.behavior = behavior
+        self.calls: list[tuple[str, str]] = []
+
+    async def health(self) -> dict:
+        if self.behavior == "health-failure":
+            raise AdapterError("DEPENDENCY_UNAVAILABLE", "offline", retryable=True)
+        return {"status": "ok"}
+
+    async def info(self) -> dict:
+        return {"agent_version": "0.1.0"}
+
+    async def execute(self, command_type: str, user_id: str) -> AdapterResult:
+        self.calls.append((command_type, user_id))
+        if self.behavior == "retryable":
+            raise AdapterError("DEPENDENCY_UNAVAILABLE", "offline", retryable=True)
+        if self.behavior == "permanent":
+            raise AdapterError("VALIDATION_FAILED", "bad", retryable=False)
+        return AdapterResult("applied", f"vless://{user_id}@{self.instance_id}.example")
+
+
+def _service(tmp_path: Path, descriptors, behaviors: dict[str, str] | None = None):
+    adapters: dict[str, FakeAdapter] = {}
+    behaviors = behaviors or {}
+
+    def factory(descriptor):
+        adapter = FakeAdapter(
+            descriptor.instance_id, behaviors.get(descriptor.instance_id, "success")
+        )
+        adapters[descriptor.instance_id] = adapter
+        return adapter
+
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    return NodeAgentService(NODE_ID, journal, descriptors, factory), journal, adapters
+
+
+@pytest.mark.asyncio
+async def test_successful_command_applies_all_inbounds_and_replay_uses_cache(
+    tmp_path: Path, descriptors, command_factory
+) -> None:
+    service, journal, adapters = _service(tmp_path, descriptors)
+    command = command_factory()
+    accepted = service.accept_command(command)
+    assert accepted.ack["payload"]["status"] == "accepted"
+    assert accepted.ack["payload"]["duplicate"] is False
+    result = await service.execute_command(command, accepted.acceptance)
+    assert result["payload"]["status"] == "succeeded"
+    assert result["payload"]["applied_revision"] == 1
+    assert len(result["payload"]["effects"]) == 3
+    assert len(result["payload"]["client_configs"]) == 3
+
+    replay = service.accept_command(command)
+    replay_result = await service.execute_command(command, replay.acceptance)
+    assert replay.ack["payload"]["duplicate"] is True
+    assert replay_result == result
+    assert sum(len(adapter.calls) for adapter in adapters.values()) == 3
+    journal.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_transient_failure_keeps_successful_configs(
+    tmp_path: Path, descriptors, command_factory
+) -> None:
+    failing = descriptors[1].instance_id
+    service, journal, _adapters = _service(
+        tmp_path, descriptors, {failing: "retryable"}
+    )
+    command = command_factory()
+    accepted = service.accept_command(command)
+    result = await service.execute_command(command, accepted.acceptance)
+    assert result["payload"]["status"] == "retrying"
+    assert result["payload"]["applied_revision"] is None
+    assert len(result["payload"]["client_configs"]) == 2
+    effects = {
+        item["inbound_instance_id"]: item for item in result["payload"]["effects"]
+    }
+    assert effects[failing]["status"] == "retrying"
+    assert effects[failing]["error"]["retryable"] is True
+    journal.close()
+
+
+@pytest.mark.asyncio
+async def test_generation_and_revision_conflicts_are_rejected(
+    tmp_path: Path, descriptors, command_factory
+) -> None:
+    service, journal, _adapters = _service(tmp_path, descriptors)
+    wrong_base = command_factory(base_revision=9)
+    rejected = service.accept_command(wrong_base)
+    assert rejected.rejected is True
+    assert rejected.ack["payload"]["error"]["code"] == "REVISION_CONFLICT"
+
+    delete = command_factory("user.delete")
+    accepted = service.accept_command(delete)
+    await service.execute_command(delete, accepted.acceptance)
+    stale = service.accept_command(
+        command_factory(
+            "user.enable", generation=1, base_revision=1, desired_revision=2
+        )
+    )
+    assert stale.rejected is True
+    assert stale.ack["payload"]["error"]["code"] == "STALE_USER_GENERATION"
+    journal.close()
+
+
+def test_expired_command_is_rejected_without_journal_side_effect(
+    tmp_path: Path, descriptors, command_factory
+) -> None:
+    service, journal, _adapters = _service(tmp_path, descriptors)
+    command = command_factory()
+    command["payload"]["deadline"] = "2000-01-01T00:00:00Z"
+    rejected = service.accept_command(command)
+    assert rejected.rejected is True
+    assert rejected.ack["payload"]["error"]["code"] == "COMMAND_EXPIRED"
+    assert journal.get(command["payload"]["command_id"]) is None
+    journal.close()
+
+
+@pytest.mark.asyncio
+async def test_capability_hash_sequence_is_stable_and_health_is_summarized(
+    tmp_path: Path, descriptors
+) -> None:
+    degraded = descriptors[2].instance_id
+    service, journal, _adapters = _service(
+        tmp_path, descriptors, {degraded: "health-failure"}
+    )
+    first = await service.capability_report()
+    second = await service.capability_report()
+    assert first["payload"]["capability_hash"] == second["payload"]["capability_hash"]
+    assert first["payload"]["sequence"] == second["payload"]["sequence"] == 1
+    assert first["payload"]["summary"] == {
+        "ready": 2,
+        "degraded": 1,
+        "incompatible": 0,
+    }
+    heartbeat = service.heartbeat(first["payload"]["summary"])
+    assert heartbeat["payload"]["status"] == "degraded"
+    journal.close()
+
+
+@pytest.mark.asyncio
+async def test_emitted_messages_match_control_schema(
+    tmp_path: Path, descriptors, command_factory
+) -> None:
+    schema = json.loads(
+        (REPO / "contracts/control/v1/control-message.schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    service, journal, _adapters = _service(tmp_path, descriptors)
+    capability = await service.capability_report()
+    command = command_factory()
+    accepted = service.accept_command(command)
+    result = await service.execute_command(command, accepted.acceptance)
+    for message in (
+        service.hello(),
+        capability,
+        service.heartbeat(capability["payload"]["summary"]),
+        service.version_report(),
+        accepted.ack,
+        result,
+    ):
+        validator.validate(message)
+    journal.close()

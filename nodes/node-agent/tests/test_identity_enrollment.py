@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+import json
+import stat
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import httpx
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+
+from node_agent.enrollment import EnrollmentClient, EnrollmentError
+from node_agent.identity import IdentityStore
+
+
+def _certificate_for_csr(csr_pem: str) -> str:
+    csr = x509.load_pem_x509_csr(csr_pem.encode())
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test CA")])
+    now = datetime.now(UTC)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(csr.subject)
+        .issuer_name(ca_name)
+        .public_key(csr.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=1))
+        .not_valid_after(now + timedelta(days=7))
+        .sign(ca_key, hashes.SHA256())
+    )
+    return certificate.public_bytes(serialization.Encoding.PEM).decode()
+
+
+@pytest.mark.asyncio
+async def test_enrollment_keeps_private_key_local_and_deletes_token(
+    tmp_path: Path,
+) -> None:
+    token_path = tmp_path / "enrollment.token"
+    token_path.write_text("synthetic-one-time-token", encoding="utf-8")
+    token_path.chmod(0o600)
+    store = IdentityStore(
+        tmp_path / "identity/node.key", tmp_path / "identity/node.crt"
+    )
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(json.loads(request.content))
+        certificate = _certificate_for_csr(captured["csr_pem"])
+        return httpx.Response(
+            201,
+            json={
+                "node_id": "00000000-0000-4000-8000-000000000010",
+                "certificate": {"certificate_chain_pem": certificate},
+            },
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    result = await EnrollmentClient("https://core.example", store, client).enroll(
+        token_path, "test-node", "0.1.0"
+    )
+    assert result["node_id"] == "00000000-0000-4000-8000-000000000010"
+    assert not token_path.exists()
+    assert store.private_key_path.exists()
+    assert store.certificate_path.exists()
+    assert stat.S_IMODE(store.private_key_path.stat().st_mode) == 0o600
+    assert "PRIVATE KEY" not in captured["csr_pem"]
+    assert "private" not in json.dumps(captured).lower()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_enrollment_rejects_world_readable_token(tmp_path: Path) -> None:
+    token_path = tmp_path / "enrollment.token"
+    token_path.write_text("synthetic", encoding="utf-8")
+    token_path.chmod(0o644)
+    store = IdentityStore(tmp_path / "node.key", tmp_path / "node.crt")
+    with pytest.raises(EnrollmentError, match="0600"):
+        await EnrollmentClient("https://core.example", store).enroll(
+            token_path, "test-node", "0.1.0"
+        )
+    assert token_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_failed_enrollment_preserves_token_for_retry(tmp_path: Path) -> None:
+    token_path = tmp_path / "enrollment.token"
+    token_path.write_text("synthetic", encoding="utf-8")
+    token_path.chmod(0o600)
+    store = IdentityStore(tmp_path / "node.key", tmp_path / "node.crt")
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _request: httpx.Response(503))
+    )
+    with pytest.raises(EnrollmentError):
+        await EnrollmentClient("https://core.example", store, client).enroll(
+            token_path, "test-node", "0.1.0"
+        )
+    assert token_path.exists()
+    await client.aclose()

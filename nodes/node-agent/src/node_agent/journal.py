@@ -1,0 +1,318 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+import threading
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+
+class JournalError(RuntimeError):
+    pass
+
+
+class ReplayConflict(JournalError):
+    pass
+
+
+class StaleGeneration(JournalError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class CommandAcceptance:
+    command_id: str
+    duplicate: bool
+    status: str
+    result: dict[str, Any] | None
+
+
+class CommandJournal:
+    def __init__(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
+        self._lock = threading.RLock()
+        self._connection = sqlite3.connect(
+            path, isolation_level=None, check_same_thread=False
+        )
+        self._connection.row_factory = sqlite3.Row
+        self._connection.execute("PRAGMA journal_mode=WAL")
+        self._connection.execute("PRAGMA synchronous=FULL")
+        self._migrate()
+
+    def close(self) -> None:
+        with self._lock:
+            self._connection.close()
+
+    def _migrate(self) -> None:
+        self._connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS commands (
+                command_id TEXT PRIMARY KEY,
+                payload_hash TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                command_type TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                user_generation INTEGER NOT NULL,
+                desired_revision INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                result_json TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS user_generations (
+                user_id TEXT PRIMARY KEY,
+                highest_generation INTEGER NOT NULL,
+                deleted INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS outbound_messages (
+                message_id TEXT PRIMARY KEY,
+                body_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                sent_at TEXT
+            );
+            """
+        )
+
+    def accept(self, message: Mapping[str, Any]) -> CommandAcceptance:
+        payload = message.get("payload")
+        if not isinstance(payload, Mapping):
+            raise JournalError("command payload must be an object")
+        command_id = _required_string(payload, "command_id")
+        command_type = _required_string(payload, "command_type")
+        user_id, user_generation = _user_identity(payload)
+        desired_revision = payload.get("desired_revision")
+        if not isinstance(desired_revision, int) or isinstance(desired_revision, bool):
+            raise JournalError("desired_revision must be an integer")
+        payload_json = json.dumps(
+            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        payload_hash = hashlib.sha256(payload_json.encode()).hexdigest()
+        now = _utc_now()
+
+        with self._transaction():
+            existing = self._connection.execute(
+                "SELECT payload_hash, status, result_json FROM commands WHERE command_id = ?",
+                (command_id,),
+            ).fetchone()
+            if existing is not None:
+                if existing["payload_hash"] != payload_hash:
+                    raise ReplayConflict(
+                        "same command_id was delivered with a different payload"
+                    )
+                result = (
+                    json.loads(existing["result_json"])
+                    if existing["result_json"]
+                    else None
+                )
+                return CommandAcceptance(command_id, True, existing["status"], result)
+
+            generation = self._connection.execute(
+                "SELECT highest_generation, deleted FROM user_generations WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            if generation is not None:
+                highest = generation["highest_generation"]
+                deleted = bool(generation["deleted"])
+                if user_generation < highest:
+                    raise StaleGeneration(
+                        f"user generation {user_generation} is older than {highest}"
+                    )
+                if (
+                    user_generation == highest
+                    and deleted
+                    and command_type != "user.delete"
+                ):
+                    raise StaleGeneration(
+                        "deleted generation cannot be enabled or recreated"
+                    )
+
+            self._connection.execute(
+                """
+                INSERT INTO user_generations(user_id, highest_generation, deleted)
+                VALUES (?, ?, 0)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    highest_generation = excluded.highest_generation,
+                    deleted = CASE
+                        WHEN excluded.highest_generation > user_generations.highest_generation
+                        THEN 0 ELSE user_generations.deleted END
+                """,
+                (user_id, user_generation),
+            )
+            self._connection.execute(
+                """
+                INSERT INTO commands(
+                    command_id, payload_hash, payload_json, command_type, user_id,
+                    user_generation, desired_revision, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'accepted', ?, ?)
+                """,
+                (
+                    command_id,
+                    payload_hash,
+                    payload_json,
+                    command_type,
+                    user_id,
+                    user_generation,
+                    desired_revision,
+                    now,
+                    now,
+                ),
+            )
+        return CommandAcceptance(command_id, False, "accepted", None)
+
+    def mark_running(self, command_id: str) -> None:
+        self._update_status(command_id, "running")
+
+    def mark_result(self, command_id: str, result: Mapping[str, Any]) -> None:
+        status = result.get("payload", {}).get("status")
+        if status not in {"succeeded", "retrying", "failed", "expired"}:
+            raise JournalError(f"invalid command result status: {status}")
+        result_json = json.dumps(
+            result, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        with self._transaction():
+            row = self._connection.execute(
+                "SELECT command_type, user_id, user_generation FROM commands WHERE command_id = ?",
+                (command_id,),
+            ).fetchone()
+            if row is None:
+                raise JournalError(f"unknown command_id: {command_id}")
+            self._connection.execute(
+                "UPDATE commands SET status = ?, result_json = ?, updated_at = ? WHERE command_id = ?",
+                (status, result_json, _utc_now(), command_id),
+            )
+            if row["command_type"] == "user.delete" and status == "succeeded":
+                self._connection.execute(
+                    """
+                    UPDATE user_generations SET deleted = 1
+                    WHERE user_id = ? AND highest_generation = ?
+                    """,
+                    (row["user_id"], row["user_generation"]),
+                )
+
+    def get(self, command_id: str) -> CommandAcceptance | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT status, result_json FROM commands WHERE command_id = ?",
+                (command_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        result = json.loads(row["result_json"]) if row["result_json"] else None
+        return CommandAcceptance(command_id, True, row["status"], result)
+
+    def set_applied_revision(self, revision: int) -> None:
+        self.set_metadata("applied_revision", str(revision))
+
+    def applied_revision(self) -> int:
+        return int(self.get_metadata("applied_revision", "0"))
+
+    def set_metadata(self, key: str, value: str) -> None:
+        with self._transaction():
+            self._connection.execute(
+                """
+                INSERT INTO metadata(key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (key, value),
+            )
+
+    def get_metadata(self, key: str, default: str) -> str:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT value FROM metadata WHERE key = ?", (key,)
+            ).fetchone()
+        return row["value"] if row else default
+
+    def enqueue_outbound(self, message_id: str, body: Mapping[str, Any]) -> None:
+        body_json = json.dumps(
+            body, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        with self._transaction():
+            self._connection.execute(
+                """
+                INSERT OR IGNORE INTO outbound_messages(message_id, body_json, created_at)
+                VALUES (?, ?, ?)
+                """,
+                (message_id, body_json, _utc_now()),
+            )
+
+    def pending_outbound(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT body_json FROM outbound_messages WHERE sent_at IS NULL ORDER BY created_at"
+            ).fetchall()
+        return [json.loads(row["body_json"]) for row in rows]
+
+    def mark_outbound_sent(self, message_id: str) -> None:
+        with self._transaction():
+            self._connection.execute(
+                "UPDATE outbound_messages SET sent_at = ? WHERE message_id = ?",
+                (_utc_now(), message_id),
+            )
+
+    def _update_status(self, command_id: str, status: Literal["running"]) -> None:
+        with self._transaction():
+            cursor = self._connection.execute(
+                "UPDATE commands SET status = ?, updated_at = ? WHERE command_id = ?",
+                (status, _utc_now(), command_id),
+            )
+            if cursor.rowcount != 1:
+                raise JournalError(f"unknown command_id: {command_id}")
+
+    def _transaction(self):
+        return _Transaction(self._connection, self._lock)
+
+
+class _Transaction:
+    def __init__(self, connection: sqlite3.Connection, lock: threading.RLock) -> None:
+        self.connection = connection
+        self.lock = lock
+
+    def __enter__(self):
+        self.lock.acquire()
+        self.connection.execute("BEGIN IMMEDIATE")
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        try:
+            self.connection.execute("ROLLBACK" if exc_type else "COMMIT")
+        finally:
+            self.lock.release()
+        return False
+
+
+def _required_string(payload: Mapping[str, Any], key: str) -> str:
+    value = payload.get(key)
+    if not isinstance(value, str) or not value:
+        raise JournalError(f"{key} must be a non-empty string")
+    return value
+
+
+def _user_identity(payload: Mapping[str, Any]) -> tuple[str, int]:
+    user = (
+        payload.get("user") if payload.get("command_type") == "user.upsert" else payload
+    )
+    if not isinstance(user, Mapping):
+        raise JournalError("user command must contain a user object")
+    user_id = _required_string(user, "user_id")
+    generation = user.get("user_generation")
+    if (
+        isinstance(generation, bool)
+        or not isinstance(generation, int)
+        or generation < 1
+    ):
+        raise JournalError("user_generation must be a positive integer")
+    return user_id, generation
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")

@@ -1,0 +1,201 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import random
+import ssl
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager
+from pathlib import Path
+from typing import Any, Protocol
+from urllib.parse import urlparse, urlunparse
+
+from websockets.asyncio.client import connect
+from websockets.exceptions import WebSocketException
+
+from .journal import CommandJournal
+from .messages import envelope
+from .service import NodeAgentService
+
+
+class WebSocket(Protocol):
+    async def send(self, message: str) -> None: ...
+
+    async def recv(self) -> str: ...
+
+    def __aiter__(self) -> AsyncIterator[str]: ...
+
+
+ConnectionFactory = Callable[..., AbstractAsyncContextManager[WebSocket]]
+
+
+class ControlProtocolError(RuntimeError):
+    pass
+
+
+class ControlClient:
+    def __init__(
+        self,
+        core_url: str,
+        service: NodeAgentService,
+        journal: CommandJournal,
+        ssl_context: ssl.SSLContext | None,
+        heartbeat_interval_seconds: int = 20,
+        connection_factory: ConnectionFactory | None = None,
+    ) -> None:
+        self.stream_url = _stream_url(core_url)
+        self.service = service
+        self.journal = journal
+        self.ssl_context = ssl_context
+        self.heartbeat_interval_seconds = heartbeat_interval_seconds
+        self.connection_factory = connection_factory or connect
+
+    async def run_once(self, stop_event: asyncio.Event) -> None:
+        async with self.connection_factory(
+            self.stream_url, ssl=self.ssl_context, max_size=1_048_576
+        ) as websocket:
+            await _send(websocket, self.service.hello())
+            hello_ack = _decode(await websocket.recv())
+            if hello_ack.get("type") != "hello_ack":
+                raise ControlProtocolError("first Core message must be hello_ack")
+            self._remember_core_message(hello_ack)
+
+            capability = await self.service.capability_report()
+            await _send(websocket, capability)
+            await _send(websocket, self.service.version_report())
+            summary = capability["payload"]["summary"]
+
+            for pending in self.journal.pending_outbound():
+                await _send(websocket, pending)
+                self.journal.mark_outbound_sent(pending["message_id"])
+
+            heartbeat_task = asyncio.create_task(
+                self._heartbeat_loop(websocket, stop_event, summary)
+            )
+            try:
+                async for raw_message in websocket:
+                    if stop_event.is_set():
+                        break
+                    message = _decode(raw_message)
+                    self._remember_core_message(message)
+                    if message.get("type") == "command":
+                        accepted = self.service.accept_command(message)
+                        await _send(websocket, accepted.ack)
+                        if not accepted.rejected and accepted.acceptance is not None:
+                            result = await self.service.execute_command(
+                                message, accepted.acceptance
+                            )
+                            self.journal.enqueue_outbound(result["message_id"], result)
+                            await _send(websocket, result)
+                            self.journal.mark_outbound_sent(result["message_id"])
+                    elif message.get("type") == "resync_required":
+                        revision = message.get("payload", {}).get("desired_revision")
+                        if isinstance(revision, int):
+                            self.journal.set_metadata(
+                                "resync_required_revision", str(revision)
+                            )
+                    else:
+                        error = envelope(
+                            node_id=self.service.node_id,
+                            message_type="error",
+                            correlation_id=str(
+                                message.get("correlation_id")
+                                or message.get("message_id")
+                            ),
+                            payload={
+                                "error": {
+                                    "code": "UNSUPPORTED_MESSAGE_TYPE",
+                                    "message": f"unsupported Core message: {message.get('type')}",
+                                    "retryable": False,
+                                    "details": {},
+                                    "causes": [],
+                                },
+                                "failed_message_id": message.get("message_id"),
+                            },
+                        )
+                        await _send(websocket, error)
+            finally:
+                heartbeat_task.cancel()
+                await asyncio.gather(heartbeat_task, return_exceptions=True)
+
+    async def run_forever(
+        self, stop_event: asyncio.Event, reconnect_max_seconds: int = 60
+    ) -> None:
+        attempt = 0
+        while not stop_event.is_set():
+            try:
+                await self.run_once(stop_event)
+                attempt = 0
+            except asyncio.CancelledError:
+                raise
+            except (
+                OSError,
+                ssl.SSLError,
+                TimeoutError,
+                ControlProtocolError,
+                WebSocketException,
+            ):
+                attempt += 1
+                maximum = min(reconnect_max_seconds, 2 ** min(attempt, 8))
+                try:
+                    await asyncio.wait_for(
+                        stop_event.wait(), timeout=random.uniform(0, maximum)
+                    )
+                except TimeoutError:
+                    continue
+
+    async def _heartbeat_loop(
+        self,
+        websocket: WebSocket,
+        stop_event: asyncio.Event,
+        summary: dict[str, int],
+    ) -> None:
+        while not stop_event.is_set():
+            try:
+                await asyncio.wait_for(
+                    stop_event.wait(), timeout=self.heartbeat_interval_seconds
+                )
+            except TimeoutError:
+                for pending in self.journal.pending_outbound():
+                    await _send(websocket, pending)
+                    self.journal.mark_outbound_sent(pending["message_id"])
+                await _send(websocket, self.service.heartbeat(summary))
+
+    def _remember_core_message(self, message: dict[str, Any]) -> None:
+        message_id = message.get("message_id")
+        if isinstance(message_id, str):
+            self.journal.set_metadata("last_core_message_id", message_id)
+
+
+def build_ssl_context(
+    certificate_path: Path, private_key_path: Path, ca_path: Path | None = None
+) -> ssl.SSLContext:
+    context = ssl.create_default_context(cafile=str(ca_path) if ca_path else None)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(
+        certfile=str(certificate_path), keyfile=str(private_key_path)
+    )
+    return context
+
+
+def _stream_url(core_url: str) -> str:
+    parsed = urlparse(core_url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError("Core URL must be absolute https")
+    return urlunparse(("wss", parsed.netloc, "/control/v1/stream", "", "", ""))
+
+
+def _decode(raw: str) -> dict[str, Any]:
+    try:
+        message = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ControlProtocolError("Core sent invalid JSON") from exc
+    if not isinstance(message, dict):
+        raise ControlProtocolError("Core message must be an object")
+    return message
+
+
+async def _send(websocket: WebSocket, message: dict[str, Any]) -> None:
+    await websocket.send(
+        json.dumps(message, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    )

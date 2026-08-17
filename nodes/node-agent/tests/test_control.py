@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+from conftest import NODE_ID
+
+from node_agent.adapters import AdapterResult
+from node_agent.control import ControlClient, _stream_url
+from node_agent.journal import CommandJournal
+from node_agent.service import NodeAgentService
+
+
+class FakeAdapter:
+    def __init__(self, events: list[str], instance_id: str) -> None:
+        self.events = events
+        self.instance_id = instance_id
+
+    async def health(self) -> dict:
+        return {"status": "ok"}
+
+    async def info(self) -> dict:
+        return {"agent_version": "0.1.0"}
+
+    async def execute(self, command_type: str, user_id: str) -> AdapterResult:
+        self.events.append(f"effect:{self.instance_id}")
+        return AdapterResult("applied", f"vless://{user_id}@{self.instance_id}.example")
+
+
+class FakeWebSocket:
+    def __init__(
+        self, hello_ack: dict, incoming: list[dict], events: list[str]
+    ) -> None:
+        self.hello_ack = hello_ack
+        self.incoming = incoming
+        self.events = events
+        self.sent: list[dict] = []
+
+    async def send(self, message: str) -> None:
+        decoded = json.loads(message)
+        self.sent.append(decoded)
+        self.events.append(f"send:{decoded['type']}")
+
+    async def recv(self) -> str:
+        return json.dumps(self.hello_ack)
+
+    def __aiter__(self) -> AsyncIterator[str]:
+        async def iterator():
+            for message in self.incoming:
+                yield json.dumps(message)
+
+        return iterator()
+
+
+class FakeConnection:
+    def __init__(self, websocket: FakeWebSocket) -> None:
+        self.websocket = websocket
+
+    async def __aenter__(self) -> FakeWebSocket:
+        return self.websocket
+
+    async def __aexit__(self, *_args) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_control_channel_sends_durable_ack_before_effect(
+    tmp_path: Path, descriptors, command_factory
+) -> None:
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    events: list[str] = []
+
+    def factory(descriptor):
+        return FakeAdapter(events, descriptor.instance_id)
+
+    service = NodeAgentService(NODE_ID, journal, descriptors, factory)
+    command = command_factory()
+    hello_ack = {
+        "schema_version": "1.0",
+        "api_version": "1.0",
+        "type": "hello_ack",
+        "message_id": "00000000-0000-4000-8000-000000000099",
+        "node_id": NODE_ID,
+        "timestamp": command["timestamp"],
+        "payload": {
+            "connection_id": "test",
+            "selected_api_version": "1.0",
+            "heartbeat_interval_seconds": 20,
+            "offline_after_seconds": 90,
+            "core_desired_revision": 1,
+            "sync_action": "in_sync",
+        },
+    }
+    websocket = FakeWebSocket(hello_ack, [command], events)
+
+    def connection_factory(*_args, **_kwargs):
+        return FakeConnection(websocket)
+
+    client = ControlClient(
+        "https://core.example",
+        service,
+        journal,
+        ssl_context=None,
+        heartbeat_interval_seconds=3600,
+        connection_factory=connection_factory,
+    )
+    await client.run_once(__import__("asyncio").Event())
+
+    types = [message["type"] for message in websocket.sent]
+    assert types[:3] == ["hello", "capability_report", "version_report"]
+    assert "command_ack" in types
+    assert "command_result" in types
+    assert events.index("send:command_ack") < events.index(
+        f"effect:{descriptors[0].instance_id}"
+    )
+    assert journal.get(command["payload"]["command_id"]).status == "succeeded"
+    assert journal.get_metadata("last_core_message_id", "") == command["message_id"]
+    assert journal.pending_outbound() == []
+    journal.close()
+
+
+def test_stream_url_is_outbound_wss_only() -> None:
+    assert (
+        _stream_url("https://core.example/api")
+        == "wss://core.example/control/v1/stream"
+    )
+    with pytest.raises(ValueError):
+        _stream_url("http://core.example")

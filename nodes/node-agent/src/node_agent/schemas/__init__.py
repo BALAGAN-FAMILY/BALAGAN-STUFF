@@ -1,0 +1,1 @@
+"""Bundled immutable contract schemas."""
