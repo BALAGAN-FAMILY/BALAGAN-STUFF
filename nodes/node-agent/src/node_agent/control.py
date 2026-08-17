@@ -73,8 +73,23 @@ class ControlClient:
                 self._heartbeat_loop(websocket, stop_event, summary)
             )
             try:
-                async for raw_message in websocket:
-                    if stop_event.is_set():
+                iterator = websocket.__aiter__()
+                while not stop_event.is_set():
+                    receive_task = asyncio.create_task(anext(iterator))
+                    stop_task = asyncio.create_task(stop_event.wait())
+                    done, _ = await asyncio.wait(
+                        {receive_task, stop_task},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    if stop_task in done:
+                        receive_task.cancel()
+                        await asyncio.gather(receive_task, return_exceptions=True)
+                        break
+                    stop_task.cancel()
+                    await asyncio.gather(stop_task, return_exceptions=True)
+                    try:
+                        raw_message = receive_task.result()
+                    except StopAsyncIteration:
                         break
                     message = _decode(raw_message)
                     self._remember_core_message(message)

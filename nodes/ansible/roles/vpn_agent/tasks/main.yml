@@ -31,18 +31,24 @@
       - "{{ balagan_node_group }}"
     append: true
 
-- name: Create configuration directories
+- name: Create shared configuration directories
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
     owner: root
-    group: "{{ vpn_agent_group }}"
+    group: "{{ balagan_node_group }}"
     mode: "0750"
   loop:
     - "{{ vpn_agent_base_dir }}"
     - "{{ vpn_agent_base_dir }}/secrets"
-    - "{{ vpn_agent_descriptor_dir }}"
-    - "{{ vpn_agent_artifact_dir }}"
+
+- name: Create artifact directory
+  ansible.builtin.file:
+    path: "{{ vpn_agent_artifact_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
 
 - name: Install local compatibility token
   ansible.builtin.copy:

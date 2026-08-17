@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import requests
 
@@ -160,7 +161,7 @@ class XUIClient:
     def add_client(
         self, inbound_id: int, uuid: str, email: str | None = None
     ) -> dict[str, Any]:
-        email = email or uuid.split("-")[0]
+        email = email or uuid
         payload = {
             "id": inbound_id,
             "settings": json.dumps(
@@ -168,13 +169,45 @@ class XUIClient:
             ),
         }
         logger.info("adding client %s to inbound %s", uuid, inbound_id)
-        return self._request("POST", "/panel/api/inbounds/addClient", json=payload)
+        try:
+            return self._request(
+                "POST", "/panel/api/inbounds/addClient", json=payload
+            )
+        except XUINotFoundError:
+            return self._request(
+                "POST",
+                "/panel/api/clients/add",
+                json={
+                    "client": {
+                        "id": uuid,
+                        "security": "auto",
+                        "flow": "",
+                        "email": email,
+                        "limitIp": 0,
+                        "totalGB": 0,
+                        "expiryTime": 0,
+                        "enable": True,
+                        "tgId": 0,
+                        "subId": uuid,
+                        "comment": "",
+                        "reset": 0,
+                    },
+                    "inboundIds": [inbound_id],
+                },
+            )
 
     def delete_client(self, inbound_id: int, uuid: str) -> dict[str, Any]:
         logger.info("deleting client %s from inbound %s", uuid, inbound_id)
-        return self._request(
-            "POST", f"/panel/api/inbounds/{inbound_id}/delClient/{uuid}"
-        )
+        try:
+            return self._request(
+                "POST", f"/panel/api/inbounds/{inbound_id}/delClient/{uuid}"
+            )
+        except XUINotFoundError:
+            client = self.find_client(inbound_id, uuid)
+            if client is None:
+                raise
+            email = quote(str(client["email"]), safe="")
+            return self._request("POST", f"/panel/api/clients/del/{email}")
 
     def set_client_enabled(
         self, inbound_id: int, uuid: str, enabled: bool
@@ -189,6 +222,14 @@ class XUIClient:
         payload = {"id": inbound_id, "settings": json.dumps({"clients": [client]})}
         action = "enabling" if enabled else "disabling"
         logger.info("%s client %s in inbound %s", action, uuid, inbound_id)
-        return self._request(
-            "POST", f"/panel/api/inbounds/updateClient/{uuid}", json=payload
-        )
+        try:
+            return self._request(
+                "POST", f"/panel/api/inbounds/updateClient/{uuid}", json=payload
+            )
+        except XUINotFoundError:
+            email = quote(str(client["email"]), safe="")
+            return self._request(
+                "POST",
+                f"/panel/api/clients/update/{email}?inboundIds={inbound_id}",
+                json=client,
+            )

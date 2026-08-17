@@ -33,8 +33,8 @@ class DescriptorWatcher:
                 descriptors = self.loader.discover(self.directory)
                 fingerprint = _fingerprint(descriptors)
                 if fingerprint != self._fingerprint:
-                    await self.on_change(descriptors)
                     self._fingerprint = fingerprint
+                await self.on_change(descriptors)
 
 
 def _fingerprint(descriptors: list[InboundDescriptor]) -> str:

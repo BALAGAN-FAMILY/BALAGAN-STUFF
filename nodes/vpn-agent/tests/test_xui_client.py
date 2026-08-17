@@ -98,6 +98,18 @@ def test_add_client_sends_expected_payload(client, requests_mock):
     assert sent["clients"][0]["enable"] is True
 
 
+def test_add_client_falls_back_to_global_clients_api(client, requests_mock):
+    requests_mock.post(_url("/panel/api/inbounds/addClient"), status_code=404)
+    requests_mock.post(_url("/panel/api/clients/add"), json={"success": True})
+
+    client.add_client(5, "uuid-1", email="user-1")
+
+    sent = requests_mock.last_request.json()
+    assert sent["client"]["id"] == "uuid-1"
+    assert sent["client"]["email"] == "user-1"
+    assert sent["inboundIds"] == [5]
+
+
 def test_set_client_enabled_updates_flag(client, requests_mock):
     settings = json.dumps(
         {"clients": [{"id": "uuid-1", "email": "u1", "enable": True}]}
@@ -128,9 +140,56 @@ def test_set_client_enabled_missing_client_raises(client, requests_mock):
         client.set_client_enabled(5, "ghost-uuid", True)
 
 
+def test_set_client_enabled_falls_back_to_global_clients_api(
+    client, requests_mock
+):
+    settings = {"clients": [{"id": "uuid-1", "email": "u1", "enable": True}]}
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={"success": True, "obj": {"id": 5, "settings": settings}},
+    )
+    requests_mock.post(
+        _url("/panel/api/inbounds/updateClient/uuid-1"), status_code=404
+    )
+    requests_mock.post(
+        _url("/panel/api/clients/update/u1?inboundIds=5"), json={"success": True}
+    )
+
+    client.set_client_enabled(5, "uuid-1", False)
+
+    assert requests_mock.last_request.json()["enable"] is False
+
+
 def test_delete_client(client, requests_mock):
     requests_mock.post(
         _url("/panel/api/inbounds/5/delClient/uuid-1"), json={"success": True}
     )
     client.delete_client(5, "uuid-1")
     assert requests_mock.called
+
+
+def test_delete_client_falls_back_to_global_clients_api(client, requests_mock):
+    requests_mock.post(
+        _url("/panel/api/inbounds/5/delClient/uuid-1"), status_code=404
+    )
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={
+            "success": True,
+            "obj": {
+                "id": 5,
+                "settings": {
+                    "clients": [
+                        {"id": "uuid-1", "email": "user one", "enable": True}
+                    ]
+                },
+            },
+        },
+    )
+    requests_mock.post(
+        _url("/panel/api/clients/del/user%20one"), json={"success": True}
+    )
+
+    client.delete_client(5, "uuid-1")
+
+    assert requests_mock.last_request.path_url.endswith("/clients/del/user%20one")

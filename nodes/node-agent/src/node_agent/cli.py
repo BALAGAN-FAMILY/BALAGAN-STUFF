@@ -74,8 +74,11 @@ async def _run(config: NodeAgentConfig) -> int:
         loop.add_signal_handler(signal_name, stop_event.set)
 
     async def descriptors_changed(updated_descriptors):
-        if await service.refresh_descriptors(updated_descriptors):
-            report = await service.capability_report()
+        descriptors_changed = await service.refresh_descriptors(updated_descriptors)
+        previous_hash = journal.get_metadata("capability_hash", "")
+        report = await service.capability_report()
+        capability_changed = report["payload"]["capability_hash"] != previous_hash
+        if descriptors_changed or capability_changed:
             journal.enqueue_outbound(report["message_id"], report)
 
     watcher = DescriptorWatcher(

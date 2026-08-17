@@ -40,3 +40,19 @@ async def test_descriptor_watcher_reports_changes(tmp_path: Path) -> None:
     path.write_text(yaml.safe_dump(document), encoding="utf-8")
     await asyncio.wait_for(watcher.run(stop), timeout=1)
     assert changes == [["test-two"]]
+
+
+async def test_descriptor_watcher_scans_unchanged_adapters_for_health(
+    tmp_path: Path,
+) -> None:
+    loader = DescriptorLoader()
+    scans: list[list[str]] = []
+    stop = asyncio.Event()
+
+    async def on_scan(descriptors):
+        scans.append([descriptor.instance_id for descriptor in descriptors])
+        stop.set()
+
+    watcher = DescriptorWatcher(loader, tmp_path, 0.01, on_scan, initial=[])
+    await asyncio.wait_for(watcher.run(stop), timeout=1)
+    assert scans == [[]]

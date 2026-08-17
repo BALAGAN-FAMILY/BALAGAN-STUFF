@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -66,6 +67,15 @@ class FakeConnection:
         return None
 
 
+class BlockingWebSocket(FakeWebSocket):
+    def __aiter__(self) -> AsyncIterator[str]:
+        async def iterator():
+            await asyncio.Event().wait()
+            yield ""
+
+        return iterator()
+
+
 @pytest.mark.asyncio
 async def test_control_channel_sends_durable_ack_before_effect(
     tmp_path: Path, descriptors, command_factory
@@ -129,3 +139,33 @@ def test_stream_url_is_outbound_wss_only() -> None:
     )
     with pytest.raises(ValueError):
         _stream_url("http://core.example")
+
+
+@pytest.mark.asyncio
+async def test_control_channel_stops_while_waiting_for_message(
+    tmp_path: Path, descriptors, command_factory
+) -> None:
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    command = command_factory()
+    hello_ack = {
+        "type": "hello_ack",
+        "message_id": "00000000-0000-4000-8000-000000000099",
+        "node_id": NODE_ID,
+        "timestamp": command["timestamp"],
+        "payload": {},
+    }
+    websocket = BlockingWebSocket(hello_ack, [], [])
+    client = ControlClient(
+        "https://core.example",
+        NodeAgentService(NODE_ID, journal, descriptors),
+        journal,
+        ssl_context=None,
+        heartbeat_interval_seconds=3600,
+        connection_factory=lambda *_args, **_kwargs: FakeConnection(websocket),
+    )
+    stop = asyncio.Event()
+    task = asyncio.create_task(client.run_once(stop))
+    await asyncio.sleep(0)
+    stop.set()
+    await asyncio.wait_for(task, timeout=1)
+    journal.close()

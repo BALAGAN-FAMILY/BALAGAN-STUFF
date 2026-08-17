@@ -66,3 +66,4 @@ def test_local_token_uses_shared_read_only_group() -> None:
     tasks = (ANSIBLE / "roles/vpn_agent/tasks/main.yml").read_text(encoding="utf-8")
     assert 'group: "{{ balagan_node_group }}"' in tasks
     assert 'mode: "0640"' in tasks
+    assert "Create shared configuration directories" in tasks
