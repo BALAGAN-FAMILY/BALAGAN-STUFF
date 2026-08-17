@@ -81,6 +81,7 @@
         virtualenv: "{{ component_release.venv }}"
         virtualenv_command: python3.12 -m venv
         state: forcereinstall
+        extra_args: --no-deps
 
     - name: Restart only the updated component services
       ansible.builtin.systemd:
@@ -99,8 +100,8 @@
           - "{{ item.name }}"
       changed_when: false
       register: component_service_active
-      retries: 12
-      delay: 5
+      retries: "{{ component_release.health_retries | default(python_component_health_retries) }}"
+      delay: "{{ component_release.health_delay_seconds | default(python_component_health_delay_seconds) }}"
       until: component_service_active.stdout == 'active'
       loop: "{{ component_release.services }}"
       loop_control:
@@ -113,8 +114,8 @@
         status_code: 200
         return_content: false
       register: component_health
-      retries: 12
-      delay: 5
+      retries: "{{ component_release.health_retries | default(python_component_health_retries) }}"
+      delay: "{{ component_release.health_delay_seconds | default(python_component_health_delay_seconds) }}"
       until: component_health.status == 200
       loop: "{{ component_release.services | selectattr('health_url', 'defined') | list }}"
       loop_control:
@@ -126,6 +127,7 @@
         virtualenv: "{{ component_release.venv }}"
         virtualenv_command: python3.12 -m venv
         state: forcereinstall
+        extra_args: --no-deps
 
     - name: Restore backed-up component configuration
       ansible.builtin.copy:
@@ -152,8 +154,8 @@
           - "{{ item.name }}"
       changed_when: false
       register: component_rollback_service_active
-      retries: 12
-      delay: 5
+      retries: "{{ component_release.health_retries | default(python_component_health_retries) }}"
+      delay: "{{ component_release.health_delay_seconds | default(python_component_health_delay_seconds) }}"
       until: component_rollback_service_active.stdout == 'active'
       loop: "{{ component_release.services }}"
       loop_control:
@@ -161,13 +163,13 @@
 
     - name: Verify rollback health
       ansible.builtin.uri:
-        url: "{{ item.health_url }}"
+        url: "{{ item.rollback_health_url | default(item.health_url) }}"
         method: GET
         status_code: 200
         return_content: false
       register: component_rollback_health
-      retries: 12
-      delay: 5
+      retries: "{{ component_release.health_retries | default(python_component_health_retries) }}"
+      delay: "{{ component_release.health_delay_seconds | default(python_component_health_delay_seconds) }}"
       until: component_rollback_health.status == 200
       loop: "{{ component_release.services | selectattr('health_url', 'defined') | list }}"
       loop_control:

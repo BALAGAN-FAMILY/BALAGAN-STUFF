@@ -59,7 +59,16 @@ def test_rollout_playbooks_are_serial_and_have_rollback_rescue() -> None:
     assert "rescue:" in update_tasks
     assert "Reinstall verified last-known-good wheel" in update_tasks
     assert "Verify rollback health" in update_tasks
+    assert "rollback_health_url | default(item.health_url)" in update_tasks
+    assert "component_release.health_retries" in update_tasks
+    assert update_tasks.count("extra_args: --no-deps") == 2
     assert "ansible.builtin.shell" not in update_tasks
+
+
+def test_all_role_task_files_are_valid_yaml() -> None:
+    for path in (ANSIBLE / "roles").glob("*/tasks/*.yml"):
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        assert isinstance(document, list), path
 
 
 def test_local_token_uses_shared_read_only_group() -> None:

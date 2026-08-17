@@ -25,6 +25,11 @@ production inventory и требует заранее выпущенный TLS-�
 сохраняет конфигурацию, обновляет один компонент, проверяет health и в `rescue`
 восстанавливает wheel/config. Rollout playbooks всегда используют `serial: 1`.
 
+Для преднамеренной canary rollback rehearsal сервис может указать неуспешный
+`health_url` кандидата и отдельный рабочий `rollback_health_url`. Параметры
+`health_retries` и `health_delay_seconds` ограничивают время такой проверки;
+обычный production release использует безопасные значения по умолчанию.
+
 Подготовка без deployment:
 
 ```bash

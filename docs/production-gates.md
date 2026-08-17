@@ -25,6 +25,9 @@
 - На Core включён ежедневный PostgreSQL custom-format backup с SHA-256,
   14-дневным retention и проверкой `pg_restore --list`. Первый архив успешно
   восстановлен во временную отдельную БД, схема и Alembic revision проверены.
+- На реальной canary node выполнена преднамеренная rollback rehearsal: после
+  неуспешного candidate health check Ansible восстановил pinned
+  last-known-good vpn-agent, проверил service и HTTP health и остановил rollout.
 
 ## Блокирующие проверки перед production
 
@@ -44,9 +47,9 @@
 - REALITY target для canary выбран только для технической проверки. Xray
   предупреждает о риске блокировки выбранной цели; production target требуется
   подобрать и проверить отдельно.
-- Нужны observation window, повторная canary-проверка rollback playbook и только
-  затем последовательное расширение fleet (`serial: 1`,
-  `max_fail_percentage: 0`).
+- Нужны observation window и только затем последовательное расширение fleet
+  (`serial: 1`, `max_fail_percentage: 0`). Реальный rollback playbook уже
+  проверен на canary.
 
 ## Следующая разрешённая последовательность
 
@@ -56,4 +59,4 @@
    vpn-agent processes.
 4. Проверить три URI импортом в Happ и снять `HAPP_IMPORT_NOT_VERIFIED`.
 5. Добавить offsite backup, мониторинг, secret rotation и observation window.
-6. Повторить canary rollback rehearsal, затем расширять fleet по одной ноде.
+6. После observation window расширять fleet по одной ноде.

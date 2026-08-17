@@ -29,6 +29,9 @@ Core ingress временно использует private CA и IP SAN. Node co
 - Systemd timer создаёт ежедневный PostgreSQL dump, проверяет архив и checksum.
   Первый dump успешно восстановлен в изолированную временную БД и удалён после
   проверки.
+- Реальный Ansible rollback path проверен на vpn-agent: candidate health failure
+  вызвал `rescue`, восстановление pinned LKG artifact, повторный restart и
+  успешный HTTP health check. Serial rollout после отката был остановлен.
 
 ## Артефакты canary
 

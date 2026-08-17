@@ -1,3 +1,5 @@
 ---
 component_release: {}
 python_component_release_root: /opt/balagan/releases
+python_component_health_retries: 12
+python_component_health_delay_seconds: 5
