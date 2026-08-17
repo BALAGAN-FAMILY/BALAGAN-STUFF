@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.balagan.example/control/v1/command-ledger.schema.json",
+  "title": "BALAGAN Core command ledger record v1",
+  "type": "object",
+  "required": [
+    "command_id",
+    "node_id",
+    "command_type",
+    "user_id",
+    "user_generation",
+    "desired_revision",
+    "status",
+    "attempt",
+    "deadline"
+  ],
+  "properties": {
+    "command_id": {"type": "string", "format": "uuid"},
+    "node_id": {"type": "string", "format": "uuid"},
+    "command_type": {
+      "enum": [
+        "user.upsert",
+        "user.disable",
+        "user.enable",
+        "user.delete",
+        "client_configs.get"
+      ]
+    },
+    "user_id": {"type": "string", "format": "uuid"},
+    "user_generation": {"type": "integer", "minimum": 1},
+    "base_revision": {"type": "integer", "minimum": 0},
+    "desired_revision": {"type": "integer", "minimum": 1},
+    "status": {
+      "enum": [
+        "queued",
+        "delivered",
+        "accepted",
+        "running",
+        "retrying",
+        "succeeded",
+        "failed",
+        "expired"
+      ]
+    },
+    "attempt": {"type": "integer", "minimum": 0},
+    "deadline": {"type": "string", "format": "date-time"},
+    "next_attempt_at": {
+      "oneOf": [
+        {"type": "string", "format": "date-time"},
+        {"type": "null"}
+      ]
+    },
+    "last_error": {
+      "oneOf": [
+        {"type": "object", "additionalProperties": true},
+        {"type": "null"}
+      ]
+    }
+  },
+  "additionalProperties": true
+}

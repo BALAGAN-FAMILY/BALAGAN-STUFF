@@ -1,5 +1,8 @@
 # VPN-ноды BALAGAN
 
+> **Статус документа:** описание прежнего direct-to-3x-ui контура. Для нового
+> MVP применяются `docs/mvp-baseline-and-codex-plan.md` и ADR 0006.
+
 ---
 
 ## Принцип работы нод

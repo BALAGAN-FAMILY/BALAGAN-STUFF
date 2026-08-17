@@ -1,0 +1,357 @@
+openapi: 3.1.0
+info:
+  title: BALAGAN Core-Node REST API
+  version: 1.0.0
+  description: |
+    Bootstrap, certificate rotation and snapshot API for the v1 control plane.
+    Realtime commands use the node-initiated WebSocket endpoint documented at
+    `/control/v1/stream`; message bodies conform to `control-message.schema.json`.
+servers:
+  - url: https://core.example
+    description: Documentation-only domain
+tags:
+  - name: enrollment
+  - name: control
+paths:
+  /control/v1/enroll:
+    post:
+      tags: [enrollment]
+      operationId: enrollNode
+      summary: Exchange a one-time enrollment token and CSR for node identity
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrollmentRequest'
+      responses:
+        '201':
+          description: Node enrolled or an idempotent enrollment replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '426':
+          $ref: '#/components/responses/IncompatibleApi'
+  /control/v1/certificates:rotate:
+    post:
+      tags: [control]
+      operationId: rotateNodeCertificate
+      summary: Rotate the authenticated node certificate using a new CSR
+      security:
+        - nodeMutualTls: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CertificateRotationRequest'
+      responses:
+        '200':
+          description: New certificate with an overlap window
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Certificate'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /control/v1/nodes/{node_id}/desired-state:
+    get:
+      tags: [control]
+      operationId: getDesiredState
+      summary: Download an immutable full desired-state snapshot
+      security:
+        - nodeMutualTls: []
+      parameters:
+        - $ref: '#/components/parameters/NodeId'
+        - name: revision
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      responses:
+        '200':
+          description: Immutable snapshot for the requested/current revision
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DesiredStateSnapshot'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Node or revision not found
+  /control/v1/stream:
+    get:
+      tags: [control]
+      operationId: openControlStream
+      summary: Upgrade to the node-initiated control WebSocket
+      description: |
+        Requires node mTLS. The first client message is `hello`. Commands are
+        delivered at least once and acknowledged only after durable local write.
+      security:
+        - nodeMutualTls: []
+      responses:
+        '101':
+          description: WebSocket protocol switched; JSON v1 envelopes follow
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '426':
+          $ref: '#/components/responses/IncompatibleApi'
+components:
+  securitySchemes:
+    nodeMutualTls:
+      type: mutualTLS
+  parameters:
+    NodeId:
+      name: node_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Conflict:
+      description: Enrollment token/nonce/CSR conflict
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Node identity is unauthorized or revoked
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ValidationError:
+      description: Request failed structural or semantic validation
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    IncompatibleApi:
+      description: No compatible v1 schema/API version
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Version:
+      type: string
+      pattern: '^1\.[0-9]+$'
+    Hash:
+      type: string
+      pattern: '^sha256:[a-f0-9]{64}$'
+    Timestamp:
+      type: string
+      format: date-time
+    EnrollmentRequest:
+      type: object
+      required:
+        - schema_version
+        - api_version
+        - message_id
+        - timestamp
+        - enrollment_token
+        - request_nonce
+        - csr_pem
+        - node
+      properties:
+        schema_version:
+          $ref: '#/components/schemas/Version'
+        api_version:
+          $ref: '#/components/schemas/Version'
+        message_id:
+          type: string
+          format: uuid
+        correlation_id:
+          type: string
+          minLength: 1
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'
+        enrollment_token:
+          type: string
+          minLength: 32
+          maxLength: 512
+          writeOnly: true
+        request_nonce:
+          type: string
+          minLength: 16
+          maxLength: 128
+        csr_pem:
+          type: string
+          minLength: 64
+          writeOnly: true
+        node:
+          $ref: '#/components/schemas/EnrollmentNode'
+      additionalProperties: true
+    EnrollmentNode:
+      type: object
+      required: [requested_name, node_agent_version, os]
+      properties:
+        requested_name:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9.-]{2,62}$'
+        pool:
+          type: string
+        node_agent_version:
+          type: string
+        os:
+          $ref: '#/components/schemas/Platform'
+      additionalProperties: true
+    Platform:
+      type: object
+      required: [name, version, arch]
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+        arch:
+          enum: [amd64, arm64]
+      additionalProperties: true
+    EnrollmentResponse:
+      type: object
+      required:
+        - schema_version
+        - api_version
+        - message_id
+        - timestamp
+        - status
+        - node_id
+        - certificate
+        - endpoints
+        - trust_bundle_sha256
+      properties:
+        schema_version:
+          $ref: '#/components/schemas/Version'
+        api_version:
+          $ref: '#/components/schemas/Version'
+        message_id:
+          type: string
+          format: uuid
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'
+        status:
+          const: enrolled
+        node_id:
+          type: string
+          format: uuid
+        certificate:
+          $ref: '#/components/schemas/Certificate'
+        endpoints:
+          type: object
+          required: [control_stream, desired_state]
+          properties:
+            control_stream:
+              type: string
+              format: uri
+              pattern: '^wss://'
+            desired_state:
+              type: string
+              format: uri
+              pattern: '^https://'
+          additionalProperties: true
+        trust_bundle_sha256:
+          $ref: '#/components/schemas/Hash'
+      additionalProperties: true
+    CertificateRotationRequest:
+      type: object
+      required: [schema_version, api_version, request_nonce, csr_pem]
+      properties:
+        schema_version:
+          $ref: '#/components/schemas/Version'
+        api_version:
+          $ref: '#/components/schemas/Version'
+        request_nonce:
+          type: string
+          minLength: 16
+        csr_pem:
+          type: string
+          minLength: 64
+          writeOnly: true
+      additionalProperties: true
+    Certificate:
+      type: object
+      required: [certificate_chain_pem, serial, not_after]
+      properties:
+        certificate_chain_pem:
+          type: string
+          minLength: 64
+        serial:
+          type: string
+          minLength: 1
+        not_after:
+          $ref: '#/components/schemas/Timestamp'
+      additionalProperties: true
+    DesiredStateSnapshot:
+      type: object
+      required:
+        - schema_version
+        - node_id
+        - desired_revision
+        - content_hash
+        - users
+      properties:
+        schema_version:
+          $ref: '#/components/schemas/Version'
+        node_id:
+          type: string
+          format: uuid
+        desired_revision:
+          type: integer
+          format: int64
+          minimum: 0
+        content_hash:
+          $ref: '#/components/schemas/Hash'
+        generated_at:
+          $ref: '#/components/schemas/Timestamp'
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/DesiredUser'
+      additionalProperties: true
+    DesiredUser:
+      type: object
+      required: [user_id, user_generation, enabled]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        user_generation:
+          type: integer
+          minimum: 1
+        enabled:
+          type: boolean
+        expires_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+      additionalProperties: true
+    Problem:
+      type: object
+      required: [code, message, retryable]
+      properties:
+        code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]+$'
+        message:
+          type: string
+        retryable:
+          type: boolean
+        details:
+          type: object
+          additionalProperties: true
+      additionalProperties: true

@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "api_version": "1.0",
+  "type": "command_ack",
+  "message_id": "00000000-0000-4000-8000-000000000103",
+  "correlation_id": "command-00000000-0000-4000-8000-000000000201",
+  "node_id": "00000000-0000-4000-8000-000000000010",
+  "timestamp": "2026-08-18T00:01:00.100Z",
+  "payload": {
+    "command_id": "00000000-0000-4000-8000-000000000201",
+    "status": "accepted",
+    "accepted_at": "2026-08-18T00:01:00.090Z",
+    "duplicate": false,
+    "error": null
+  }
+}

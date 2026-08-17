@@ -1,0 +1,27 @@
+{
+  "verification_status": "HAPP_IMPORT_NOT_VERIFIED",
+  "profile": "xhttp-direct",
+  "uuid": "00000000-0000-4000-8000-000000000001",
+  "uri": "vless://00000000-0000-4000-8000-000000000001@direct.example:443?type=xhttp&security=reality&encryption=none&path=%2Fapi%2Fv1%2Fconnect%20test&mode=auto&host=direct.example&sni=sni.example&fp=chrome&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=0123456789abcdef#BALAGAN%20XHTTP%20Direct",
+  "expected": {
+    "scheme": "vless",
+    "hostname": "direct.example",
+    "port": 443,
+    "fragment": "BALAGAN XHTTP Direct",
+    "query": {
+      "type": "xhttp",
+      "security": "reality",
+      "encryption": "none",
+      "path": "/api/v1/connect test",
+      "mode": "auto",
+      "host": "direct.example",
+      "sni": "sni.example",
+      "fp": "chrome",
+      "pbk": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "sid": "0123456789abcdef"
+    }
+  },
+  "required_query_parameters": [
+    "type", "security", "encryption", "path", "mode", "host", "sni", "fp", "pbk", "sid"
+  ]
+}

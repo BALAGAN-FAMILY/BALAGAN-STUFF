@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "api_version": "1.0",
+  "type": "hello",
+  "message_id": "00000000-0000-4000-8000-000000000101",
+  "correlation_id": "hello-00000000-0000-4000-8000-000000000101",
+  "node_id": "00000000-0000-4000-8000-000000000010",
+  "timestamp": "2026-08-18T00:00:00Z",
+  "payload": {
+    "node_agent_version": "1.0.0",
+    "supported_api_versions": ["1.0"],
+    "preferred_api_version": "1.0",
+    "features": ["commands.v1", "desired_state.full"],
+    "last_applied_revision": 0,
+    "last_capability_sequence": 0
+  }
+}

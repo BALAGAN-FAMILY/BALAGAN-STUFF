@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "api_version": "1.0",
+  "type": "command_result",
+  "message_id": "00000000-0000-4000-8000-000000000104",
+  "correlation_id": "command-00000000-0000-4000-8000-000000000201",
+  "node_id": "00000000-0000-4000-8000-000000000010",
+  "timestamp": "2026-08-18T00:01:01Z",
+  "payload": {
+    "command_id": "00000000-0000-4000-8000-000000000201",
+    "status": "succeeded",
+    "desired_revision": 1,
+    "applied_revision": 1,
+    "started_at": "2026-08-18T00:01:00.110Z",
+    "finished_at": "2026-08-18T00:01:01Z",
+    "effects": [
+      {
+        "inbound_instance_id": "de01-xhttp",
+        "status": "applied",
+        "actual_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "error": null
+      }
+    ],
+    "client_configs": [],
+    "error": null
+  }
+}

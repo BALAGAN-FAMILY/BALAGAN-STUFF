@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.1",
+  "api_version": "1.1",
+  "type": "command",
+  "message_id": "00000000-0000-4000-8000-000000000112",
+  "correlation_id": "command-00000000-0000-4000-8000-000000000201",
+  "node_id": "00000000-0000-4000-8000-000000000010",
+  "timestamp": "2026-08-18T00:01:00Z",
+  "future_envelope_field": {"must_be_ignored": true},
+  "payload": {
+    "command_id": "00000000-0000-4000-8000-000000000201",
+    "command_type": "user.upsert",
+    "issued_at": "2026-08-18T00:01:00Z",
+    "deadline": "2026-08-18T00:06:00Z",
+    "base_revision": 0,
+    "desired_revision": 1,
+    "user": {
+      "user_id": "00000000-0000-4000-8000-000000000001",
+      "user_generation": 1,
+      "enabled": true,
+      "expires_at": "2026-09-18T00:00:00Z",
+      "labels": {"fixture": "synthetic"},
+      "future_user_field": "preserve-or-ignore"
+    },
+    "future_payload_field": {"must_be_ignored": true}
+  }
+}

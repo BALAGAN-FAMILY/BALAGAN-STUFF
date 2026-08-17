@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.balagan.example/control/v1/envelope.schema.json",
+  "title": "BALAGAN extensible stream envelope v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "api_version",
+    "type",
+    "message_id",
+    "node_id",
+    "timestamp",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": {"type": "string", "pattern": "^1\\.[0-9]+$"},
+    "api_version": {"type": "string", "pattern": "^1\\.[0-9]+$"},
+    "type": {"type": "string", "minLength": 1},
+    "message_id": {"type": "string", "format": "uuid"},
+    "correlation_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "node_id": {"type": "string", "format": "uuid"},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "payload": {"type": "object"}
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,517 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.balagan.example/control/v1/control-message.schema.json",
+  "title": "BALAGAN Core-Node control message v1",
+  "oneOf": [
+    {"$ref": "#/$defs/hello"},
+    {"$ref": "#/$defs/helloAck"},
+    {"$ref": "#/$defs/heartbeat"},
+    {"$ref": "#/$defs/capabilityReport"},
+    {"$ref": "#/$defs/command"},
+    {"$ref": "#/$defs/commandAck"},
+    {"$ref": "#/$defs/commandResult"},
+    {"$ref": "#/$defs/resyncRequest"},
+    {"$ref": "#/$defs/resyncRequired"},
+    {"$ref": "#/$defs/errorMessage"}
+  ],
+  "$defs": {
+    "uuid": {"type": "string", "format": "uuid"},
+    "version": {"type": "string", "pattern": "^1\\.[0-9]+$"},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "hash": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+    "envelope": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "api_version",
+        "type",
+        "message_id",
+        "node_id",
+        "timestamp",
+        "payload"
+      ],
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "api_version": {"$ref": "#/$defs/version"},
+        "type": {"type": "string", "minLength": 1},
+        "message_id": {"$ref": "#/$defs/uuid"},
+        "correlation_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "node_id": {"$ref": "#/$defs/uuid"},
+        "timestamp": {"$ref": "#/$defs/timestamp"},
+        "payload": {"type": "object"}
+      },
+      "additionalProperties": true
+    },
+    "hello": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "hello"},
+            "payload": {
+              "type": "object",
+              "required": [
+                "node_agent_version",
+                "supported_api_versions",
+                "preferred_api_version",
+                "last_applied_revision"
+              ],
+              "properties": {
+                "node_agent_version": {"type": "string", "minLength": 1},
+                "supported_api_versions": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {"$ref": "#/$defs/version"}
+                },
+                "preferred_api_version": {"$ref": "#/$defs/version"},
+                "features": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {"type": "string", "minLength": 1}
+                },
+                "last_applied_revision": {"type": "integer", "minimum": 0},
+                "last_capability_sequence": {"type": "integer", "minimum": 0},
+                "last_core_message_id": {"$ref": "#/$defs/uuid"}
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      ]
+    },
+    "helloAck": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "hello_ack"},
+            "payload": {
+              "type": "object",
+              "required": [
+                "connection_id",
+                "selected_api_version",
+                "heartbeat_interval_seconds",
+                "offline_after_seconds",
+                "core_desired_revision",
+                "sync_action"
+              ],
+              "properties": {
+                "connection_id": {"type": "string", "minLength": 1},
+                "selected_api_version": {"$ref": "#/$defs/version"},
+                "enabled_features": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {"type": "string"}
+                },
+                "heartbeat_interval_seconds": {"type": "integer", "minimum": 5},
+                "offline_after_seconds": {"type": "integer", "minimum": 15},
+                "core_desired_revision": {"type": "integer", "minimum": 0},
+                "sync_action": {
+                  "enum": ["in_sync", "send_delta", "full_snapshot"]
+                }
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      ]
+    },
+    "heartbeat": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "heartbeat"},
+            "payload": {
+              "type": "object",
+              "required": [
+                "sequence",
+                "status",
+                "desired_revision",
+                "applied_revision",
+                "inbound_summary"
+              ],
+              "properties": {
+                "sequence": {"type": "integer", "minimum": 0},
+                "uptime_seconds": {"type": "integer", "minimum": 0},
+                "status": {"enum": ["online", "degraded", "incompatible"]},
+                "desired_revision": {"type": "integer", "minimum": 0},
+                "applied_revision": {"type": "integer", "minimum": 0},
+                "inbound_summary": {
+                  "type": "object",
+                  "required": ["ready", "degraded", "incompatible"],
+                  "properties": {
+                    "ready": {"type": "integer", "minimum": 0},
+                    "degraded": {"type": "integer", "minimum": 0},
+                    "incompatible": {"type": "integer", "minimum": 0}
+                  },
+                  "additionalProperties": true
+                },
+                "command_queue_depth": {"type": "integer", "minimum": 0}
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      ]
+    },
+    "capabilityReport": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "capability_report"},
+            "payload": {
+              "type": "object",
+              "required": ["sequence", "capability_hash", "inbound_instances"],
+              "properties": {
+                "sequence": {"type": "integer", "minimum": 0},
+                "capability_hash": {"$ref": "#/$defs/hash"},
+                "node_capabilities": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {"type": "string", "minLength": 1}
+                },
+                "inbound_instances": {
+                  "type": "array",
+                  "items": {"$ref": "#/$defs/inboundInstance"}
+                }
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      ]
+    },
+    "inboundInstance": {
+      "type": "object",
+      "required": [
+        "instance_id",
+        "inbound_type",
+        "profile",
+        "adapter",
+        "status",
+        "operations"
+      ],
+      "properties": {
+        "instance_id": {"type": "string", "minLength": 1},
+        "inbound_type": {"type": "string", "minLength": 1},
+        "profile": {"type": "string", "minLength": 1},
+        "adapter": {"type": "string", "minLength": 1},
+        "status": {"enum": ["ready", "degraded", "incompatible", "offline"]},
+        "agent_version": {"type": "string"},
+        "operations": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "config_schema": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": true
+    },
+    "command": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "required": ["correlation_id"],
+          "properties": {
+            "type": {"const": "command"},
+            "payload": {"$ref": "#/$defs/commandPayload"}
+          }
+        }
+      ]
+    },
+    "commandPayload": {
+      "oneOf": [
+        {"$ref": "#/$defs/upsertCommand"},
+        {"$ref": "#/$defs/lifecycleCommand"},
+        {"$ref": "#/$defs/getConfigsCommand"}
+      ]
+    },
+    "commandBase": {
+      "type": "object",
+      "required": [
+        "command_id",
+        "command_type",
+        "issued_at",
+        "deadline",
+        "desired_revision"
+      ],
+      "properties": {
+        "command_id": {"$ref": "#/$defs/uuid"},
+        "command_type": {"type": "string"},
+        "issued_at": {"$ref": "#/$defs/timestamp"},
+        "deadline": {"$ref": "#/$defs/timestamp"},
+        "base_revision": {"type": "integer", "minimum": 0},
+        "desired_revision": {"type": "integer", "minimum": 1},
+        "target_inbound_instance_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        }
+      },
+      "additionalProperties": true
+    },
+    "userIdentity": {
+      "type": "object",
+      "required": ["user_id", "user_generation"],
+      "properties": {
+        "user_id": {"$ref": "#/$defs/uuid"},
+        "user_generation": {"type": "integer", "minimum": 1}
+      },
+      "additionalProperties": true
+    },
+    "upsertCommand": {
+      "allOf": [
+        {"$ref": "#/$defs/commandBase"},
+        {
+          "type": "object",
+          "required": ["user"],
+          "properties": {
+            "command_type": {"const": "user.upsert"},
+            "user": {
+              "allOf": [
+                {"$ref": "#/$defs/userIdentity"},
+                {
+                  "type": "object",
+                  "required": ["enabled"],
+                  "properties": {
+                    "enabled": {"type": "boolean"},
+                    "expires_at": {
+                      "oneOf": [
+                        {"$ref": "#/$defs/timestamp"},
+                        {"type": "null"}
+                      ]
+                    },
+                    "labels": {"type": "object", "additionalProperties": {"type": "string"}}
+                  },
+                  "additionalProperties": true
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "lifecycleCommand": {
+      "allOf": [
+        {"$ref": "#/$defs/commandBase"},
+        {
+          "type": "object",
+          "required": ["user_id", "user_generation"],
+          "properties": {
+            "command_type": {
+              "enum": ["user.disable", "user.enable", "user.delete"]
+            },
+            "user_id": {"$ref": "#/$defs/uuid"},
+            "user_generation": {"type": "integer", "minimum": 1},
+            "reason": {"type": "string", "maxLength": 256}
+          }
+        }
+      ]
+    },
+    "getConfigsCommand": {
+      "allOf": [
+        {"$ref": "#/$defs/commandBase"},
+        {
+          "type": "object",
+          "required": ["user_id", "user_generation"],
+          "properties": {
+            "command_type": {"const": "client_configs.get"},
+            "user_id": {"$ref": "#/$defs/uuid"},
+            "user_generation": {"type": "integer", "minimum": 1}
+          }
+        }
+      ]
+    },
+    "commandAck": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "required": ["correlation_id"],
+          "properties": {
+            "type": {"const": "command_ack"},
+            "payload": {
+              "type": "object",
+              "required": ["command_id", "status", "accepted_at", "duplicate"],
+              "properties": {
+                "command_id": {"$ref": "#/$defs/uuid"},
+                "status": {"enum": ["accepted", "rejected"]},
+                "accepted_at": {"$ref": "#/$defs/timestamp"},
+                "duplicate": {"type": "boolean"},
+                "error": {"$ref": "#/$defs/nullableError"}
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      ]
+    },
+    "commandResult": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "required": ["correlation_id"],
+          "properties": {
+            "type": {"const": "command_result"},
+            "payload": {
+              "type": "object",
+              "required": [
+                "command_id",
+                "status",
+                "desired_revision",
+                "started_at",
+                "finished_at",
+                "effects"
+              ],
+              "properties": {
+                "command_id": {"$ref": "#/$defs/uuid"},
+                "status": {"enum": ["succeeded", "retrying", "failed", "expired"]},
+                "desired_revision": {"type": "integer", "minimum": 1},
+                "applied_revision": {
+                  "oneOf": [
+                    {"type": "integer", "minimum": 0},
+                    {"type": "null"}
+                  ]
+                },
+                "started_at": {"$ref": "#/$defs/timestamp"},
+                "finished_at": {"$ref": "#/$defs/timestamp"},
+                "effects": {
+                  "type": "array",
+                  "items": {"$ref": "#/$defs/effect"}
+                },
+                "client_configs": {
+                  "type": "array",
+                  "items": {"$ref": "#/$defs/clientConfig"}
+                },
+                "error": {"$ref": "#/$defs/nullableError"}
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      ]
+    },
+    "effect": {
+      "type": "object",
+      "required": ["inbound_instance_id", "status"],
+      "properties": {
+        "inbound_instance_id": {"type": "string", "minLength": 1},
+        "status": {"enum": ["applied", "disabled", "enabled", "deleted", "already_absent", "retrying", "failed"]},
+        "actual_hash": {"$ref": "#/$defs/hash"},
+        "error": {"$ref": "#/$defs/nullableError"}
+      },
+      "additionalProperties": true
+    },
+    "clientConfig": {
+      "type": "object",
+      "required": [
+        "inbound_instance_id",
+        "config_type",
+        "media_type",
+        "content",
+        "content_hash"
+      ],
+      "properties": {
+        "inbound_instance_id": {"type": "string", "minLength": 1},
+        "config_type": {"type": "string", "minLength": 1},
+        "media_type": {"type": "string", "minLength": 1},
+        "display_name": {"type": "string", "maxLength": 256},
+        "content": {"type": "string", "minLength": 1, "maxLength": 1048576},
+        "content_hash": {"$ref": "#/$defs/hash"}
+      },
+      "additionalProperties": true
+    },
+    "error": {
+      "type": "object",
+      "required": ["code", "message", "retryable"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]+$"},
+        "message": {"type": "string", "maxLength": 1024},
+        "retryable": {"type": "boolean"},
+        "retry_after_ms": {"type": "integer", "minimum": 0},
+        "details": {"type": "object", "additionalProperties": true},
+        "causes": {"type": "array", "items": {"type": "object"}}
+      },
+      "additionalProperties": true
+    },
+    "nullableError": {
+      "oneOf": [{"$ref": "#/$defs/error"}, {"type": "null"}]
+    },
+    "resyncRequest": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "resync_request"},
+            "payload": {
+              "type": "object",
+              "required": ["reason", "local_applied_revision", "last_seen_core_revision"],
+              "properties": {
+                "reason": {"enum": ["revision_conflict", "journal_uncertain", "drift_detected"]},
+                "local_applied_revision": {"type": "integer", "minimum": 0},
+                "last_seen_core_revision": {"type": "integer", "minimum": 0},
+                "local_state_hash": {"$ref": "#/$defs/hash"}
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      ]
+    },
+    "resyncRequired": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "resync_required"},
+            "payload": {
+              "type": "object",
+              "required": ["mode", "desired_revision", "snapshot_url", "snapshot_hash", "expires_at"],
+              "properties": {
+                "mode": {"const": "full"},
+                "desired_revision": {"type": "integer", "minimum": 0},
+                "snapshot_url": {"type": "string", "format": "uri", "pattern": "^https://"},
+                "snapshot_hash": {"$ref": "#/$defs/hash"},
+                "expires_at": {"$ref": "#/$defs/timestamp"}
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      ]
+    },
+    "errorMessage": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "error"},
+            "payload": {
+              "type": "object",
+              "required": ["error"],
+              "properties": {
+                "error": {"$ref": "#/$defs/error"},
+                "failed_message_id": {"$ref": "#/$defs/uuid"},
+                "command_id": {"$ref": "#/$defs/uuid"}
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      ]
+    }
+  }
+}

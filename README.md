@@ -5,6 +5,12 @@ BALAGAN — VPN-сервис на базе VLESS + Reality. Telegram-бот, а�
 
 Проект строится с нуля. Рабочий язык документации — русский.
 
+> **Текущий MVP baseline:** control plane переводится на один Node Agent на
+> каждой ноде, node-initiated WSS и PostgreSQL transactional outbox. Существующий
+> direct-to-3x-ui Provisioner является legacy-материалом для миграции. См.
+> [приоритетный план](docs/mvp-baseline-and-codex-plan.md) и
+> [ADR 0006](docs/adr/0006-mvp-control-plane.md).
+
 ---
 
 ## Архитектура
@@ -23,7 +29,8 @@ BALAGAN — VPN-сервис на базе VLESS + Reality. Telegram-бот, а�
 ```
 BALAGAN-STUFF/
 ├── backend/          ← FastAPI: API, бизнес-логика, Source of Truth
-├── provisioner/      ← фоновый worker, управляет VPN-нодами
+├── provisioner/      ← прежний worker; исходный материал для миграции
+├── contracts/        ← executable Core–Node/descriptor contracts этапа 0
 ├── telegram_bot/     ← пользовательский интерфейс (aiogram)
 ├── sub_hub/          ← выдача subscription-ссылок (VLESS URI)
 ├── infra/            ← Nginx, PostgreSQL init.sql
@@ -53,6 +60,8 @@ BALAGAN-STUFF/
 | [docs/payments.md](docs/payments.md) | Платёжная система: Robokassa |
 | [docs/deployment.md](docs/deployment.md) | Развёртывание: Docker Compose, окружение |
 | [docs/roadmap.md](docs/roadmap.md) | Roadmap и этапы реализации |
+| [MVP baseline](docs/mvp-baseline-and-codex-plan.md) | Приоритетные решения и последовательность этапов |
+| [Production readiness](docs/production-readiness.md) | Обязательные внешние проверки перед production |
 
 ### Architecture Decision Records
 
@@ -60,9 +69,10 @@ BALAGAN-STUFF/
 |---|---|
 | [ADR 0001](docs/adr/0001-core-server.md) | Архитектура Core Server |
 | [ADR 0002](docs/adr/0002-source-of-truth.md) | Backend + PostgreSQL как Source of Truth |
-| [ADR 0003](docs/adr/0003-provisioner.md) | Provisioner как отдельный сервис |
-| [ADR 0004](docs/adr/0004-node-architecture.md) | Независимость VPN-нод |
+| [ADR 0003](docs/adr/0003-provisioner.md) | Прежний Provisioner (заменён ADR 0006) |
+| [ADR 0004](docs/adr/0004-node-architecture.md) | Независимость VPN-нод (частично заменён) |
 | [ADR 0005](docs/adr/0005-project-structure.md) | Структура репозитория |
+| [ADR 0006](docs/adr/0006-mvp-control-plane.md) | Node Agent, WSS/HTTPS, outbox и legacy adapter |
 
 ---
 
