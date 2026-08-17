@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class CreateNodeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9.-]{2,62}$")
+    pool: str | None = None
+
+
+class NodeResponse(BaseModel):
+    id: str
+    name: str
+    status: str
+    desired_revision: int
+    applied_revision: int
+
+
+class CreateUserRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expires_at: datetime | None = None
+    labels: dict[str, str] = Field(default_factory=dict)
+
+
+class UserResponse(BaseModel):
+    user_id: str
+    status: str
+    generation: int
+    subscription_url: str
+    subscription_token: str | None = None
+
+
+class EnrollmentNode(BaseModel):
+    requested_name: str = Field(pattern=r"^[a-z0-9][a-z0-9.-]{2,62}$")
+    pool: str | None = None
+    node_agent_version: str
+    os: dict[str, str]
+
+
+class EnrollmentRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    schema_version: str
+    api_version: str
+    message_id: str
+    correlation_id: str | None = None
+    timestamp: datetime
+    enrollment_token: str = Field(min_length=32, max_length=512)
+    request_nonce: str = Field(min_length=16, max_length=128)
+    csr_pem: str = Field(min_length=64)
+    node: EnrollmentNode
+
+
+class EnrollmentTokenRequest(BaseModel):
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9.-]{2,62}$")
+    pool: str | None = None
+    ttl_seconds: int = Field(default=900, ge=60, le=86_400)
+
+
+class EnrollmentTokenResponse(BaseModel):
+    token: str
+    expires_at: datetime
+
+
+class DesiredStateResponse(BaseModel):
+    node_id: str
+    desired_revision: int
+    assignments: list[dict[str, Any]]

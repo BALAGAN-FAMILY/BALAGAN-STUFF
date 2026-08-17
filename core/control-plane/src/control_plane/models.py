@@ -1,0 +1,244 @@
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def uuid4() -> str:
+    return str(uuid.uuid4())
+
+
+class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class User(TimestampMixin, Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    generation: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deletion_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    subscription: Mapped[Subscription] = relationship(
+        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
+
+
+class Subscription(TimestampMixin, Base):
+    __tablename__ = "subscriptions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship(back_populates="subscription")
+
+
+class Node(TimestampMixin, Base):
+    __tablename__ = "nodes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(63), unique=True, nullable=False)
+    pool: Mapped[str | None] = mapped_column(String(63))
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    desired_revision: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    applied_revision: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    connected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    capability_hash: Mapped[str | None] = mapped_column(String(71))
+    capabilities: Mapped[dict[str, Any]] = mapped_column(
+        JSON, default=dict, nullable=False
+    )
+    versions: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class NodeCredential(TimestampMixin, Base):
+    __tablename__ = "node_credentials"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    node_id: Mapped[str] = mapped_column(
+        ForeignKey("nodes.id", ondelete="CASCADE"), nullable=False
+    )
+    fingerprint: Mapped[str] = mapped_column(String(71), unique=True, nullable=False)
+    serial: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    not_before: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    not_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EnrollmentToken(TimestampMixin, Base):
+    __tablename__ = "enrollment_tokens"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    requested_name: Mapped[str] = mapped_column(String(63), nullable=False)
+    pool: Mapped[str | None] = mapped_column(String(63))
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    request_nonce: Mapped[str | None] = mapped_column(String(128))
+    csr_hash: Mapped[str | None] = mapped_column(String(64))
+    response: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+
+class InboundInstance(TimestampMixin, Base):
+    __tablename__ = "inbound_instances"
+    __table_args__ = (UniqueConstraint("node_id", "instance_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    node_id: Mapped[str] = mapped_column(
+        ForeignKey("nodes.id", ondelete="CASCADE"), nullable=False
+    )
+    instance_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    inbound_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    profile: Mapped[str] = mapped_column(String(128), nullable=False)
+    adapter: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    operations: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class UserAssignment(TimestampMixin, Base):
+    __tablename__ = "user_assignments"
+    __table_args__ = (
+        UniqueConstraint("user_id", "user_generation", "inbound_instance_id"),
+        Index("ix_assignments_reconcile", "desired_status", "actual_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    user_generation: Mapped[int] = mapped_column(Integer, nullable=False)
+    inbound_instance_id: Mapped[str] = mapped_column(
+        ForeignKey("inbound_instances.id", ondelete="CASCADE"), nullable=False
+    )
+    desired_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    actual_status: Mapped[str] = mapped_column(
+        String(16), default="pending", nullable=False
+    )
+    desired_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    last_error: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ClientConfig(TimestampMixin, Base):
+    __tablename__ = "client_configs"
+    __table_args__ = (UniqueConstraint("assignment_id", "content_hash"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    assignment_id: Mapped[str] = mapped_column(
+        ForeignKey("user_assignments.id", ondelete="CASCADE"), nullable=False
+    )
+    config_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    media_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(71), nullable=False)
+    produced_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    published: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class Command(TimestampMixin, Base):
+    __tablename__ = "commands"
+    __table_args__ = (Index("ix_commands_retry", "status", "available_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    node_id: Mapped[str] = mapped_column(
+        ForeignKey("nodes.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    user_generation: Mapped[int | None] = mapped_column(Integer)
+    command_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    desired_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="queued", nullable=False)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+
+class CommandOutbox(TimestampMixin, Base):
+    __tablename__ = "command_outbox"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    command_id: Mapped[str] = mapped_column(
+        ForeignKey("commands.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NodeReport(TimestampMixin, Base):
+    __tablename__ = "node_reports"
+    __table_args__ = (UniqueConstraint("node_id", "report_type"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    node_id: Mapped[str] = mapped_column(
+        ForeignKey("nodes.id", ondelete="CASCADE"), nullable=False
+    )
+    report_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    sequence: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    report_hash: Mapped[str | None] = mapped_column(String(71))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    actor: Mapped[str] = mapped_column(String(128), nullable=False)
+    operation: Mapped[str] = mapped_column(String(128), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    after: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )

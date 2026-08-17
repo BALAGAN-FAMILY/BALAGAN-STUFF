@@ -1,0 +1,707 @@
+from __future__ import annotations
+
+import hashlib
+import random
+import secrets
+import uuid
+from collections import defaultdict
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import Session
+
+from .crypto import ConfigCipher
+from .messages import envelope, timestamp
+from .models import (
+    AuditLog,
+    ClientConfig,
+    Command,
+    CommandOutbox,
+    InboundInstance,
+    Node,
+    NodeReport,
+    Subscription,
+    User,
+    UserAssignment,
+    utcnow,
+)
+
+TERMINAL_COMMAND_STATES = frozenset({"succeeded", "failed", "expired"})
+SUCCESS_EFFECTS = frozenset(
+    {"applied", "disabled", "enabled", "deleted", "already_absent"}
+)
+
+
+class DomainError(RuntimeError):
+    pass
+
+
+class NotFound(DomainError):
+    pass
+
+
+class InvalidTransition(DomainError):
+    pass
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class CoreService:
+    def __init__(
+        self,
+        session: Session,
+        *,
+        public_url: str,
+        config_cipher: ConfigCipher,
+        command_deadline_seconds: int = 3_600,
+    ) -> None:
+        self.session = session
+        self.public_url = public_url.rstrip("/")
+        self.config_cipher = config_cipher
+        self.command_deadline_seconds = command_deadline_seconds
+
+    def register_node(self, name: str, pool: str | None = None) -> Node:
+        node = Node(name=name, pool=pool)
+        self.session.add(node)
+        self.session.flush()
+        self._audit("operator", "node.register", "node", node.id, None, {"name": name})
+        self.session.commit()
+        return node
+
+    def create_user(
+        self,
+        *,
+        expires_at: datetime | None = None,
+        labels: dict[str, str] | None = None,
+    ) -> tuple[User, str]:
+        user = User(status="active", generation=1)
+        raw_token = secrets.token_urlsafe(32)
+        user.subscription = Subscription(
+            token_hash=token_hash(raw_token), status="active"
+        )
+        self.session.add(user)
+        self.session.flush()
+        self._fanout(
+            user,
+            command_type="user.upsert",
+            desired_status="active",
+            user_payload={
+                "user_id": user.id,
+                "user_generation": user.generation,
+                "enabled": True,
+                "expires_at": timestamp(expires_at) if expires_at else None,
+                "labels": labels or {},
+            },
+        )
+        self._audit(
+            "api", "user.create", "user", user.id, None, {"status": user.status}
+        )
+        self.session.commit()
+        return user, raw_token
+
+    def suspend_user(self, user_id: str, now: datetime | None = None) -> User:
+        user = self._user(user_id)
+        if user.status == "suspended":
+            return user
+        if user.status != "active":
+            raise InvalidTransition(f"cannot suspend user in {user.status}")
+        moment = now or utcnow()
+        before = {"status": user.status}
+        user.status = "suspended"
+        user.suspended_at = moment
+        user.deletion_due_at = moment + timedelta(days=30)
+        user.subscription.status = "suspended"
+        self._fanout(user, command_type="user.disable", desired_status="suspended")
+        self._audit(
+            "api", "user.suspend", "user", user.id, before, {"status": user.status}
+        )
+        self.session.commit()
+        return user
+
+    def enable_user(self, user_id: str) -> User:
+        user = self._user(user_id)
+        if user.status == "active":
+            return user
+        if user.status != "suspended":
+            raise InvalidTransition(f"cannot enable user in {user.status}")
+        before = {"status": user.status}
+        user.status = "active"
+        user.suspended_at = None
+        user.deletion_due_at = None
+        user.subscription.status = "active"
+        self._fanout(user, command_type="user.enable", desired_status="active")
+        self._audit(
+            "api", "user.enable", "user", user.id, before, {"status": user.status}
+        )
+        self.session.commit()
+        return user
+
+    def mark_due_users_deleting(self, now: datetime | None = None) -> int:
+        moment = now or utcnow()
+        users = self.session.scalars(
+            select(User).where(
+                User.status == "suspended",
+                User.deletion_due_at.is_not(None),
+                User.deletion_due_at <= moment,
+            )
+        ).all()
+        for user in users:
+            user.status = "deleting"
+            self._fanout(user, command_type="user.delete", desired_status="deleted")
+            self._audit(
+                "retention",
+                "user.delete.request",
+                "user",
+                user.id,
+                {"status": "suspended"},
+                {"status": "deleting"},
+            )
+            self._finalize_deleted_if_complete(user)
+        self.session.commit()
+        return len(users)
+
+    def force_delete_user(self, user_id: str) -> User:
+        user = self._user(user_id)
+        if user.status == "deleted":
+            return user
+        if user.status not in {"suspended", "deleting"}:
+            raise InvalidTransition("user must be suspended before final deletion")
+        user.status = "deleting"
+        self._fanout(user, command_type="user.delete", desired_status="deleted")
+        self._finalize_deleted_if_complete(user)
+        self.session.commit()
+        return user
+
+    def update_capabilities(self, node_id: str, payload: dict[str, Any]) -> None:
+        node = self._node(node_id)
+        sequence = int(payload.get("sequence", 0))
+        report = self.session.scalar(
+            select(NodeReport).where(
+                NodeReport.node_id == node_id,
+                NodeReport.report_type == "capability_report",
+            )
+        )
+        if report is not None and sequence < report.sequence:
+            return
+        if report is None:
+            report = NodeReport(
+                node_id=node_id,
+                report_type="capability_report",
+                sequence=sequence,
+                payload=payload,
+            )
+            self.session.add(report)
+        else:
+            report.sequence = sequence
+            report.payload = payload
+            report.observed_at = utcnow()
+        report.report_hash = payload.get("capability_hash")
+        node.capability_hash = payload.get("capability_hash")
+        node.capabilities = payload
+        node.last_seen = utcnow()
+
+        existing = {
+            item.instance_id: item
+            for item in self.session.scalars(
+                select(InboundInstance).where(InboundInstance.node_id == node_id)
+            )
+        }
+        newly_ready: list[InboundInstance] = []
+        seen: set[str] = set()
+        for raw in payload.get("inbound_instances", []):
+            instance_id = str(raw["instance_id"])
+            seen.add(instance_id)
+            inbound = existing.get(instance_id)
+            was_ready = inbound is not None and inbound.status == "ready"
+            if inbound is None:
+                inbound = InboundInstance(
+                    node_id=node_id,
+                    instance_id=instance_id,
+                    inbound_type=str(raw["inbound_type"]),
+                    profile=str(raw["profile"]),
+                    adapter=str(raw["adapter"]),
+                    status=str(raw["status"]),
+                )
+                self.session.add(inbound)
+            inbound.inbound_type = str(raw["inbound_type"])
+            inbound.profile = str(raw["profile"])
+            inbound.adapter = str(raw["adapter"])
+            inbound.status = str(raw["status"])
+            inbound.operations = list(raw.get("operations", []))
+            inbound.manifest = dict(raw)
+            if inbound.status == "ready" and not was_ready:
+                newly_ready.append(inbound)
+        for instance_id, inbound in existing.items():
+            if instance_id not in seen:
+                inbound.status = "offline"
+        self.session.flush()
+        for inbound in newly_ready:
+            self._fanout_new_inbound(node, inbound)
+        self.session.commit()
+
+    def update_node_report(
+        self, node_id: str, report_type: str, payload: dict[str, Any]
+    ) -> None:
+        node = self._node(node_id)
+        sequence = int(payload.get("sequence", 0))
+        report = self.session.scalar(
+            select(NodeReport).where(
+                NodeReport.node_id == node_id, NodeReport.report_type == report_type
+            )
+        )
+        if report is not None and sequence and sequence < report.sequence:
+            return
+        if report is None:
+            report = NodeReport(
+                node_id=node_id,
+                report_type=report_type,
+                sequence=sequence,
+                payload=payload,
+            )
+            self.session.add(report)
+        else:
+            report.sequence = sequence
+            report.payload = payload
+            report.observed_at = utcnow()
+        node.last_seen = utcnow()
+        if report_type == "heartbeat":
+            node.applied_revision = max(
+                node.applied_revision, int(payload.get("applied_revision", 0))
+            )
+        elif report_type == "version_report":
+            node.versions = payload
+        self.session.commit()
+
+    def mark_stale_nodes_offline(
+        self, *, now: datetime | None = None, offline_after_seconds: int = 90
+    ) -> int:
+        cutoff = (now or utcnow()) - timedelta(seconds=offline_after_seconds)
+        nodes = self.session.scalars(
+            select(Node).where(
+                Node.connected.is_(True),
+                or_(Node.last_seen.is_(None), Node.last_seen < cutoff),
+            )
+        ).all()
+        for node in nodes:
+            node.connected = False
+        self.session.commit()
+        return len(nodes)
+
+    def accept_command_ack(self, node_id: str, payload: dict[str, Any]) -> None:
+        command = self.session.get(Command, str(payload.get("command_id")))
+        if command is None or command.node_id != node_id:
+            raise NotFound("command not found for node")
+        if (
+            payload.get("status") == "accepted"
+            and command.status not in TERMINAL_COMMAND_STATES
+        ):
+            command.status = "accepted"
+        elif payload.get("status") == "rejected":
+            command.status = "failed"
+            command.result = payload
+        self.session.commit()
+
+    def apply_command_result(self, node_id: str, payload: dict[str, Any]) -> Command:
+        command = self.session.get(Command, str(payload.get("command_id")))
+        if command is None or command.node_id != node_id:
+            raise NotFound("command not found for node")
+        if command.status in TERMINAL_COMMAND_STATES and command.result is not None:
+            return command
+        command.result = payload
+        command.status = str(payload["status"])
+        applied_revision = payload.get("applied_revision")
+        node = self._node(node_id)
+        if isinstance(applied_revision, int):
+            node.applied_revision = max(node.applied_revision, applied_revision)
+        outbox = self.session.scalar(
+            select(CommandOutbox).where(CommandOutbox.command_id == command.id)
+        )
+        if outbox is not None:
+            outbox.status = "completed"
+
+        assignments: dict[str, UserAssignment] = {}
+        if command.user_id is not None:
+            for assignment, inbound in self.session.execute(
+                select(UserAssignment, InboundInstance)
+                .join(
+                    InboundInstance,
+                    UserAssignment.inbound_instance_id == InboundInstance.id,
+                )
+                .where(
+                    UserAssignment.user_id == command.user_id,
+                    UserAssignment.user_generation == command.user_generation,
+                    InboundInstance.node_id == node_id,
+                )
+            ):
+                assignments[inbound.instance_id] = assignment
+
+        for effect in payload.get("effects", []):
+            assignment = assignments.get(str(effect.get("inbound_instance_id")))
+            if assignment is None:
+                continue
+            status = str(effect.get("status"))
+            assignment.last_attempt_at = utcnow()
+            assignment.last_error = effect.get("error")
+            assignment.actual_status = (
+                self._actual_status(command.command_type, status)
+                if status in SUCCESS_EFFECTS
+                else status
+            )
+        for item in payload.get("client_configs", []):
+            assignment = assignments.get(str(item.get("inbound_instance_id")))
+            if assignment is None or assignment.actual_status != "active":
+                continue
+            current = self.session.scalar(
+                select(ClientConfig).where(
+                    ClientConfig.assignment_id == assignment.id,
+                    ClientConfig.content_hash == item["content_hash"],
+                )
+            )
+            if current is None:
+                for previous in self.session.scalars(
+                    select(ClientConfig).where(
+                        ClientConfig.assignment_id == assignment.id,
+                        ClientConfig.published.is_(True),
+                    )
+                ):
+                    previous.published = False
+                current = ClientConfig(
+                    assignment_id=assignment.id,
+                    config_type=str(item["config_type"]),
+                    media_type=str(item["media_type"]),
+                    content=self.config_cipher.encrypt(str(item["content"])),
+                    content_hash=str(item["content_hash"]),
+                    produced_revision=command.desired_revision,
+                    published=True,
+                )
+                self.session.add(current)
+
+        if command.status == "retrying":
+            delay = self._retry_delay(command.attempt_count)
+            command.available_at = utcnow() + timedelta(seconds=delay)
+            if outbox is not None:
+                outbox.status = "pending"
+                outbox.available_at = command.available_at
+        if command.command_type == "user.delete" and command.user_id:
+            self._finalize_deleted_if_complete(self._user(command.user_id))
+        self.session.commit()
+        return command
+
+    def subscription_contents(self, raw_token: str) -> tuple[User, list[str]]:
+        subscription = self.session.scalar(
+            select(Subscription).where(Subscription.token_hash == token_hash(raw_token))
+        )
+        if subscription is None:
+            raise NotFound("subscription not found")
+        user = self._user(subscription.user_id)
+        if subscription.revoked_at is not None or user.status == "deleted":
+            raise InvalidTransition("subscription gone")
+        contents = self.session.scalars(
+            select(ClientConfig.content)
+            .join(UserAssignment, ClientConfig.assignment_id == UserAssignment.id)
+            .where(
+                UserAssignment.user_id == user.id,
+                UserAssignment.user_generation == user.generation,
+                ClientConfig.published.is_(True),
+            )
+            .order_by(ClientConfig.id)
+        ).all()
+        return user, [self.config_cipher.decrypt(content) for content in contents]
+
+    def desired_state(self, node_id: str) -> dict[str, Any]:
+        node = self._node(node_id)
+        rows = self.session.execute(
+            select(UserAssignment, InboundInstance)
+            .join(
+                InboundInstance,
+                UserAssignment.inbound_instance_id == InboundInstance.id,
+            )
+            .where(InboundInstance.node_id == node_id)
+        ).all()
+        return {
+            "node_id": node.id,
+            "desired_revision": node.desired_revision,
+            "assignments": [
+                {
+                    "assignment_id": assignment.id,
+                    "user_id": assignment.user_id,
+                    "user_generation": assignment.user_generation,
+                    "inbound_instance_id": inbound.instance_id,
+                    "desired_status": assignment.desired_status,
+                    "desired_revision": assignment.desired_revision,
+                }
+                for assignment, inbound in rows
+            ],
+        }
+
+    def reconcile(self, now: datetime | None = None) -> int:
+        moment = now or utcnow()
+        assignments = self.session.execute(
+            select(UserAssignment, InboundInstance, User)
+            .join(
+                InboundInstance,
+                UserAssignment.inbound_instance_id == InboundInstance.id,
+            )
+            .join(User, UserAssignment.user_id == User.id)
+            .where(
+                InboundInstance.status == "ready",
+                or_(
+                    UserAssignment.actual_status.in_(["pending", "retrying", "failed"]),
+                    and_(
+                        UserAssignment.actual_status != UserAssignment.desired_status,
+                        UserAssignment.updated_at <= moment - timedelta(hours=6),
+                    ),
+                ),
+            )
+        ).all()
+        grouped: dict[
+            tuple[str, str, int, str], list[tuple[UserAssignment, InboundInstance]]
+        ] = defaultdict(list)
+        for assignment, inbound, user in assignments:
+            command_type = {
+                "active": "user.enable"
+                if assignment.actual_status == "suspended"
+                else "user.upsert",
+                "suspended": "user.disable",
+                "deleted": "user.delete",
+            }.get(assignment.desired_status)
+            if command_type:
+                grouped[
+                    (inbound.node_id, user.id, user.generation, command_type)
+                ].append((assignment, inbound))
+        for (node_id, user_id, generation, command_type), items in grouped.items():
+            node = self._node(node_id)
+            node.desired_revision += 1
+            targets = [inbound.instance_id for _, inbound in items]
+            for assignment, _ in items:
+                assignment.desired_revision = node.desired_revision
+            user_payload = None
+            if command_type == "user.upsert":
+                user_payload = {
+                    "user_id": user_id,
+                    "user_generation": generation,
+                    "enabled": True,
+                    "expires_at": None,
+                    "labels": {},
+                }
+            self._queue_command(
+                node, self._user(user_id), command_type, targets, user_payload
+            )
+        self.session.commit()
+        return len(grouped)
+
+    def _fanout(
+        self,
+        user: User,
+        *,
+        command_type: str,
+        desired_status: str,
+        user_payload: dict[str, Any] | None = None,
+    ) -> None:
+        nodes = self.session.scalars(select(Node).where(Node.status == "active")).all()
+        for node in nodes:
+            required_operation = {
+                "user.upsert": "user.create",
+                "user.disable": "user.disable",
+                "user.enable": "user.enable",
+                "user.delete": "user.delete",
+            }[command_type]
+            inbounds = self.session.scalars(
+                select(InboundInstance).where(
+                    InboundInstance.node_id == node.id,
+                    InboundInstance.status == "ready",
+                )
+            ).all()
+            inbounds = [
+                inbound
+                for inbound in inbounds
+                if required_operation in inbound.operations
+            ]
+            if not inbounds:
+                continue
+            node.desired_revision += 1
+            for inbound in inbounds:
+                assignment = self.session.scalar(
+                    select(UserAssignment).where(
+                        UserAssignment.user_id == user.id,
+                        UserAssignment.user_generation == user.generation,
+                        UserAssignment.inbound_instance_id == inbound.id,
+                    )
+                )
+                if assignment is None:
+                    assignment = UserAssignment(
+                        user_id=user.id,
+                        user_generation=user.generation,
+                        inbound_instance_id=inbound.id,
+                        desired_status=desired_status,
+                        actual_status="pending",
+                        desired_revision=node.desired_revision,
+                    )
+                    self.session.add(assignment)
+                else:
+                    assignment.desired_status = desired_status
+                    assignment.desired_revision = node.desired_revision
+            self._queue_command(
+                node,
+                user,
+                command_type,
+                [inbound.instance_id for inbound in inbounds],
+                user_payload,
+            )
+
+    def _fanout_new_inbound(self, node: Node, inbound: InboundInstance) -> None:
+        users = self.session.scalars(select(User).where(User.status == "active")).all()
+        for user in users:
+            if "user.create" not in inbound.operations:
+                continue
+            existing = self.session.scalar(
+                select(UserAssignment).where(
+                    UserAssignment.user_id == user.id,
+                    UserAssignment.user_generation == user.generation,
+                    UserAssignment.inbound_instance_id == inbound.id,
+                )
+            )
+            if existing is not None:
+                continue
+            node.desired_revision += 1
+            assignment = UserAssignment(
+                user_id=user.id,
+                user_generation=user.generation,
+                inbound_instance_id=inbound.id,
+                desired_status="active",
+                actual_status="pending",
+                desired_revision=node.desired_revision,
+            )
+            self.session.add(assignment)
+            self._queue_command(
+                node,
+                user,
+                "user.upsert",
+                [inbound.instance_id],
+                {
+                    "user_id": user.id,
+                    "user_generation": user.generation,
+                    "enabled": True,
+                    "expires_at": None,
+                    "labels": {},
+                },
+            )
+
+    def _queue_command(
+        self,
+        node: Node,
+        user: User,
+        command_type: str,
+        targets: list[str],
+        user_payload: dict[str, Any] | None,
+    ) -> Command:
+        command_id = str(uuid.uuid4())
+        issued_at = utcnow()
+        deadline = issued_at + timedelta(seconds=self.command_deadline_seconds)
+        payload: dict[str, Any] = {
+            "command_id": command_id,
+            "command_type": command_type,
+            "issued_at": timestamp(issued_at),
+            "deadline": timestamp(deadline),
+            "desired_revision": node.desired_revision,
+            "target_inbound_instance_ids": sorted(targets),
+        }
+        if command_type == "user.upsert":
+            payload["user"] = user_payload
+        else:
+            payload.update(
+                {
+                    "user_id": user.id,
+                    "user_generation": user.generation,
+                }
+            )
+        message = envelope(
+            node_id=node.id,
+            message_type="command",
+            correlation_id=command_id,
+            payload=payload,
+        )
+        command = Command(
+            id=command_id,
+            node_id=node.id,
+            user_id=user.id,
+            user_generation=user.generation,
+            command_type=command_type,
+            desired_revision=node.desired_revision,
+            payload=message,
+            deadline=deadline,
+        )
+        self.session.add(command)
+        self.session.add(CommandOutbox(command_id=command_id))
+        return command
+
+    def _finalize_deleted_if_complete(self, user: User) -> None:
+        assignments = self.session.scalars(
+            select(UserAssignment).where(
+                UserAssignment.user_id == user.id,
+                UserAssignment.user_generation == user.generation,
+            )
+        ).all()
+        if assignments and any(item.actual_status != "deleted" for item in assignments):
+            return
+        user.status = "deleted"
+        user.deleted_at = utcnow()
+        user.subscription.status = "revoked"
+        user.subscription.revoked_at = utcnow()
+        for config in self.session.scalars(
+            select(ClientConfig)
+            .join(UserAssignment, ClientConfig.assignment_id == UserAssignment.id)
+            .where(UserAssignment.user_id == user.id)
+        ):
+            config.published = False
+
+    def _user(self, user_id: str) -> User:
+        user = self.session.get(User, user_id)
+        if user is None:
+            raise NotFound("user not found")
+        return user
+
+    def _node(self, node_id: str) -> Node:
+        node = self.session.get(Node, node_id)
+        if node is None or node.status != "active":
+            raise NotFound("active node not found")
+        return node
+
+    def _audit(
+        self,
+        actor: str,
+        operation: str,
+        target_type: str,
+        target_id: str,
+        before: dict[str, Any] | None,
+        after: dict[str, Any] | None,
+    ) -> None:
+        self.session.add(
+            AuditLog(
+                actor=actor,
+                operation=operation,
+                target_type=target_type,
+                target_id=target_id,
+                before=before,
+                after=after,
+            )
+        )
+
+    @staticmethod
+    def _actual_status(command_type: str, effect: str) -> str:
+        if command_type in {"user.upsert", "user.enable"}:
+            return "active"
+        if command_type == "user.disable":
+            return "suspended"
+        if command_type == "user.delete":
+            return "deleted"
+        return effect
+
+    @staticmethod
+    def _retry_delay(attempt: int) -> float:
+        schedule = (5, 15, 60, 300, 1_800, 3_600)
+        cap = schedule[min(attempt, len(schedule) - 1)]
+        return random.uniform(0, cap)
