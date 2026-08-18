@@ -216,7 +216,7 @@ def _build_stream(
         stream["realitySettings"] = {
             "show": False,
             "xver": 0,
-            "dest": f"{sni}:443",
+            "target": f"{sni}:443",
             "serverNames": [sni],
             "privateKey": material["private_key"],
             "shortIds": [material["short_id"]],
@@ -284,7 +284,7 @@ def _managed_signature(inbound: dict[str, Any]) -> dict[str, Any]:
     if security == "reality":
         settings = stream.get("realitySettings") or {}
         signature["reality"] = {
-            "dest": settings.get("dest"),
+            "target": settings.get("target"),
             "serverNames": settings.get("serverNames") or [],
             "privateKey": settings.get("privateKey"),
             "shortIds": settings.get("shortIds") or [],

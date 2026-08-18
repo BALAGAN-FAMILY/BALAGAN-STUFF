@@ -98,6 +98,8 @@ def test_create_is_idempotent_and_private_key_is_not_returned() -> None:
     assert "private_key" not in resolved[0]["inbound"]["reality"]
     assert state["instances"]["node-xhttp-direct"]["private_key"] == "private-key"
     stream = MODULE._as_object(api.inbounds[0]["streamSettings"])
+    assert stream["realitySettings"]["target"] == "target.example:443"
+    assert "dest" not in stream["realitySettings"]
     metadata = stream["realitySettings"]["settings"]
     assert metadata == {
         "publicKey": "public-key",
@@ -110,6 +112,30 @@ def test_create_is_idempotent_and_private_key_is_not_returned() -> None:
     assert changed is False
     assert api.adds == 1
     assert second[0]["inbound"]["id"] == 101
+
+
+def test_legacy_reality_dest_is_migrated_without_rotating_material() -> None:
+    api = FakeApi()
+    desired = {"instances": [_xhttp_instance(8443)]}
+    _, _, state = _run(api, desired)
+    stream = MODULE._as_object(api.inbounds[0]["streamSettings"])
+    stream["realitySettings"]["dest"] = stream["realitySettings"].pop("target")
+    api.inbounds[0]["streamSettings"] = stream
+
+    changed, _, migrated_state = _run(api, desired, state)
+
+    assert changed is True
+    assert api.updates == 1
+    migrated = MODULE._as_object(api.inbounds[0]["streamSettings"])
+    assert migrated["realitySettings"]["target"] == "target.example:443"
+    assert "dest" not in migrated["realitySettings"]
+    assert migrated["realitySettings"]["privateKey"] == "private-key"
+    assert migrated["realitySettings"]["shortIds"] == ["0123456789abcdef"]
+    assert migrated_state == state
+
+    changed, _, _ = _run(api, desired, migrated_state)
+    assert changed is False
+    assert api.updates == 1
 
 
 def test_reality_fingerprint_change_updates_managed_inbound() -> None:
