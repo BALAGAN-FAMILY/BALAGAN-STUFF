@@ -18,6 +18,7 @@ from .models import (
     ClientConfig,
     Command,
     CommandOutbox,
+    IdempotencyRecord,
     InboundInstance,
     Node,
     NodeReport,
@@ -76,7 +77,18 @@ class CoreService:
         *,
         expires_at: datetime | None = None,
         labels: dict[str, str] | None = None,
+        idempotency_key: str | None = None,
     ) -> tuple[User, str]:
+        if idempotency_key is not None:
+            if not 8 <= len(idempotency_key) <= 128:
+                raise InvalidTransition("idempotency key length must be 8..128")
+            previous = self.session.get(IdempotencyRecord, idempotency_key)
+            if previous is not None:
+                if previous.operation != "user.create":
+                    raise InvalidTransition("idempotency key operation mismatch")
+                return self._user(previous.user_id), self.config_cipher.decrypt(
+                    previous.encrypted_token
+                )
         normalized_expiry = self._future_expiry(expires_at) if expires_at else None
         user = User(status="active", generation=1, expires_at=normalized_expiry)
         raw_token = secrets.token_urlsafe(32)
@@ -102,6 +114,15 @@ class CoreService:
         self._audit(
             "api", "user.create", "user", user.id, None, {"status": user.status}
         )
+        if idempotency_key is not None:
+            self.session.add(
+                IdempotencyRecord(
+                    key=idempotency_key,
+                    operation="user.create",
+                    user_id=user.id,
+                    encrypted_token=self.config_cipher.encrypt(raw_token),
+                )
+            )
         self.session.commit()
         return user, raw_token
 

@@ -68,6 +68,17 @@ class Subscription(TimestampMixin, Base):
     user: Mapped[User] = relationship(back_populates="subscription")
 
 
+class IdempotencyRecord(TimestampMixin, Base):
+    __tablename__ = "idempotency_records"
+
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    operation: Mapped[str] = mapped_column(String(64), nullable=False)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    encrypted_token: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class Node(TimestampMixin, Base):
     __tablename__ = "nodes"
 

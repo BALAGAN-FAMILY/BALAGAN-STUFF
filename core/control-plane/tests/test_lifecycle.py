@@ -254,3 +254,28 @@ def test_entitlement_api_updates_expiry_idempotently(settings, engine) -> None:
         first.json()["expires_at"].replace("Z", "+00:00")
     )
     assert returned_renewed == renewed_expiry
+
+
+def test_create_user_idempotency_returns_same_identity_and_token(
+    settings, engine
+) -> None:
+    app = create_app(settings, engine=engine)
+    headers = {
+        "X-Admin-Key": "synthetic-admin-key",
+        "Idempotency-Key": "order-00000001",
+    }
+    expiry = utcnow() + timedelta(days=30)
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/v1/users",
+            headers=headers,
+            json={"expires_at": expiry.isoformat(), "labels": {}},
+        )
+        repeated = client.post(
+            "/api/v1/users",
+            headers=headers,
+            json={"expires_at": expiry.isoformat(), "labels": {}},
+        )
+    assert first.status_code == repeated.status_code == 201
+    assert first.json()["user_id"] == repeated.json()["user_id"]
+    assert first.json()["subscription_token"] == repeated.json()["subscription_token"]

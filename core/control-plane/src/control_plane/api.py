@@ -120,10 +120,14 @@ def build_router(
 
     @admin.post("/users", response_model=UserResponse, status_code=201)
     def create_user(
-        request: CreateUserRequest, session: Session = Depends(get_session)
+        request: CreateUserRequest,
+        session: Session = Depends(get_session),
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     ) -> UserResponse:
         user, raw_token = service(session).create_user(
-            expires_at=request.expires_at, labels=request.labels
+            expires_at=request.expires_at,
+            labels=request.labels,
+            idempotency_key=idempotency_key,
         )
         return _user_response(settings, user, raw_token)
 
