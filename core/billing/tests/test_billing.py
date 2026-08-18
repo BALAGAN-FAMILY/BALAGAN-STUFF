@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.pool import StaticPool
 
+from billing.app import create_app
+from billing.config import Settings
 from billing.core_client import CoreUser
 from billing.database import Base, create_session_factory
 from billing.models import Customer, Notification, Order, Plan, ProvisionJob, now_utc
@@ -39,6 +42,9 @@ class FakeCore:
             expires_at=kwargs["expires_at"],
             subscription_url="<stable-token-redacted>",
         )
+
+    def close(self) -> None:
+        pass
 
 
 def setup_billing():
@@ -147,4 +153,28 @@ def test_bad_test_payment_signature_does_not_mark_paid() -> None:
         except Exception as exc:
             assert "signature" in str(exc)
         assert session.get(Order, order.id).status == "pending"  # type: ignore[union-attr]
+    engine.dispose()
+
+
+def test_checkout_confirmation_preserves_public_url_prefix() -> None:
+    engine, _, provider = setup_billing()
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://core.example/billing",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        core_admin_key="core-key",
+    )
+    order_id = "order-with-public-prefix"
+    app = create_app(settings, engine=engine, core_client=FakeCore())
+    response = TestClient(app).get(
+        f"/test-pay/{order_id}", params={"token": provider.token(order_id)}
+    )
+    assert response.status_code == 200
+    assert (
+        f'action="https://core.example/billing/test-pay/{order_id}/confirm?token='
+        in response.text
+    )
     engine.dispose()

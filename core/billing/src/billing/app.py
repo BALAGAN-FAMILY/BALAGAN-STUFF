@@ -5,6 +5,7 @@ import json
 import secrets
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from html import escape
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
@@ -161,9 +162,13 @@ def create_app(
     def test_checkout(order_id: str, token: str) -> str:
         if not provider.verify(order_id, token):
             raise HTTPException(status_code=403, detail="invalid payment signature")
+        confirm_url = (
+            f"{config.public_url.rstrip('/')}/test-pay/{order_id}/confirm"
+            f"?token={token}"
+        )
         return (
             "<html><body><h1>BALAGAN test payment</h1>"
-            f'<form method="post" action="/test-pay/{order_id}/confirm?token={token}">'
+            f'<form method="post" action="{escape(confirm_url, quote=True)}">'
             '<button type="submit">Имитировать успешную оплату</button>'
             "</form></body></html>"
         )

@@ -9,12 +9,27 @@ canary-развёртывания и проверки клиентом Happ. Д�
 
 | Контур | DNS | Компоненты | Состояние |
 | --- | --- | --- | --- |
-| Core | `core.balaganet.site` | Core, PostgreSQL, Nginx, timers | Работает |
+| Core | `core.balaganet.site` | Core, Billing test, Telegram Bot, PostgreSQL, Nginx, timers | Работает |
 | Node | `neth1.balaganet.site` | Xray, агенты, Nginx | Работает |
 
 Секреты, IP-адреса, приватные inventory, клиентские URI и пути панели в Git не
-записываются. Core application слушает `127.0.0.1:8080`, PostgreSQL — только
-loopback. На Core нет запущенного Telegram-бота.
+записываются. Core application слушает `127.0.0.1:8080`, тестовый Billing —
+`127.0.0.1:8090`, PostgreSQL — только loopback. Telegram Bot работает через
+long polling и не открывает входящий порт.
+
+## Тестовый Telegram/Billing контур
+
+На Core независимо запущены `balagan-billing.service` и
+`balagan-telegram-bot.service`. Billing использует отдельную базу
+`balagan_billing`, service key для Bot API и встроенный payment adapter
+`test`. Публично Nginx пропускает только подписанные страницы
+`/billing/test-pay/...`; Billing API остаётся доступен лишь по loopback.
+
+Тестовый пользователь проходит тот же автоматический lifecycle, что и будущая
+реальная оплата: Bot создаёт order, подписанная тестовая страница подтверждает
+payment event, worker вызывает идемпотентный Core API, а durable notification
+доставляет subscription URL пользователю. ЮKassa, Robokassa и реальные списания
+не подключены. Production payment adapter по-прежнему fail-closed.
 
 ## Публичные порты canary-ноды
 
@@ -102,8 +117,10 @@ openssl s_client -connect neth1.balaganet.site:9443 \
 
 ```bash
 systemctl is-active balagan-core nginx postgresql
+systemctl is-active balagan-billing balagan-telegram-bot
 systemctl status balagan-core-healthcheck.timer balagan-core-backup.timer
 curl --fail http://127.0.0.1:8080/health
+curl --fail http://127.0.0.1:8090/health
 ```
 
 На canary node:
@@ -142,11 +159,10 @@ pinned wheel-артефакты и последовательно выполня
 
 - XHTTP CDN: нужны параметры CDN/reverse proxy, origin protection и отдельная
   проверка URI в Happ.
-- Telegram/Billing: новые независимые компоненты реализованы в
-  `core/telegram-bot` и `core/billing`, но на сервере ещё не установлены и не
-  запущены. Root-каталог `telegram_bot` остаётся историческим.
-- Платежи: автономный test pipeline готов локально; production adapter ЮKassa
-  или Robokassa ещё не выбран и fail-closed. Реальные merchant credentials и
+- Root-каталог `telegram_bot` остаётся историческим и не используется новым
+  runtime.
+- Платежи: автономный test pipeline развёрнут; production adapter ЮKassa или
+  Robokassa ещё не выбран и fail-closed. Реальные merchant credentials и
   публичный webhook отсутствуют.
 - Разделение внутренних частей FastAPI Core на отдельные процессы не начато.
   Текущий Core — один application service; PostgreSQL, Nginx, backup и
@@ -155,7 +171,6 @@ pinned wheel-артефакты и последовательно выполня
   observation window и расширение fleet.
 - Выбор устойчивого production REALITY target вместо текущей технической цели.
 
-Следующее продолжение должно начинаться с выбора ЮKassa или Robokassa,
-реализации подписанного production webhook и отдельного тестового deployment
-новых Billing/Bot сервисов. Текущий VPN canary можно оставить работать в
-зафиксированном состоянии.
+Следующее продолжение после проверки Telegram lifecycle должно начинаться с
+выбора ЮKassa или Robokassa и реализации production webhook. Текущий VPN canary
+и тестовый Billing/Bot можно оставить работать независимо.
