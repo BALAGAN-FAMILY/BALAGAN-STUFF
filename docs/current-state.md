@@ -1,0 +1,159 @@
+# Текущее состояние BALAGAN
+
+Срез состояния: 18 августа 2026 года. Это точка остановки после успешного
+canary-развёртывания и проверки клиентом Happ. Документ описывает фактически
+работающий новый runtime path; исторические `backend`, `sub_hub`,
+`telegram_bot` и `provisioner` в него не входят.
+
+## Что сейчас развёрнуто
+
+| Контур | DNS | Компоненты | Состояние |
+| --- | --- | --- | --- |
+| Core | `core.balaganet.site` | Core, PostgreSQL, Nginx, timers | Работает |
+| Node | `neth1.balaganet.site` | Xray, агенты, Nginx | Работает |
+
+Секреты, IP-адреса, приватные inventory, клиентские URI и пути панели в Git не
+записываются. Core application слушает `127.0.0.1:8080`, PostgreSQL — только
+loopback. На Core нет запущенного Telegram-бота.
+
+## Публичные порты canary-ноды
+
+| Порт | Назначение | Статус |
+| ---: | --- | --- |
+| `80/tcp` | HTTP redirect и ACME challenge | Включён |
+| `443/tcp` | HTTPS-сайт-заглушка | Включён; VPN этот порт не использует |
+| `2053/tcp` | Публичная TLS-панель 3x-ui | Включена для оператора |
+| `8443/tcp` | VLESS XHTTP direct + REALITY | Работает, проверен в Happ |
+| `9443/tcp` | VLESS gRPC + TLS, ALPN `h2` | Работает, проверен в Happ |
+| `10443/tcp` | VLESS TCP + REALITY Vision | Работает, проверен в Happ |
+
+Внутренний HTTP 3x-ui слушает только `127.0.0.1:2054`. Локальные management API
+vpn-agent используют `127.0.0.1:9101`, `:9103` и `:9104`. CDN adapter `:9102` и
+origin `127.0.0.1:8003` не развёрнуты, потому что XHTTP CDN отложен.
+
+## Как взаимодействуют компоненты
+
+```mermaid
+flowchart LR
+  Operator["Оператор"] -->|"HTTPS API"| Core["FastAPI Core"]
+  Client["Happ"] -->|"subscription URL"| Core
+  Core --> DB[("PostgreSQL")]
+  Node["Node Agent"] -->|"исходящий WSS + mTLS"| Core
+  Node --> Journal[("SQLite journal")]
+  Node -->|"127.0.0.1:9101"| XHTTP["vpn-agent xhttp-direct"]
+  Node -->|"127.0.0.1:9103"| GRPC["vpn-agent grpc"]
+  Node -->|"127.0.0.1:9104"| TCP["vpn-agent vless-tcp"]
+  XHTTP --> XUI["3x-ui / Xray"]
+  GRPC --> XUI
+  TCP --> XUI
+```
+
+1. Core хранит пользователей, desired state, assignments, очередь команд и
+   готовые клиентские конфигурации.
+2. Node Agent сам открывает единственное постоянное WSS-соединение к Core.
+   Публичный management-порт на ноде для этого не нужен.
+3. Команда сначала сохраняется в PostgreSQL outbox, затем доставляется Node
+   Agent с семантикой at-least-once.
+4. Node Agent дедуплицирует команду в локальном SQLite journal и вызывает все
+   нужные inbound adapters по loopback HTTP.
+5. Каждый vpn-agent управляет своим inbound через локальный API 3x-ui и
+   возвращает Node Agent эффект и готовый URI. Node Agent отправляет результат
+   Core, после чего URI появляется в стабильной subscription URL.
+6. VPN-трафик Happ идёт напрямую на ноду и никогда не проходит через Core.
+   Если Core недоступен, уже применённые подключения продолжают работать.
+
+Главный Node Agent и локальные vpn-agent — независимые systemd-процессы. Их
+объединяют descriptors в `/etc/balagan/node-agent/inbounds.d`, общий локальный
+bearer token с ограниченными правами и loopback API. Core ничего не знает о
+XHTTP/gRPC внутренностях: он использует generic adapter contract и capability
+report.
+
+## Что подтверждено
+
+- Нода зарегистрирована через одноразовый enrollment token и подключена к Core
+  по WSS с mTLS.
+- Три активных inbound имеют состояние `ready`; desired/applied revisions были
+  синхронизированы.
+- Выполнен lifecycle `create -> suspend -> enable -> delete`, включая сохранение
+  прежнего UUID при восстановлении и `410 Gone` после удаления.
+- Оператор создал отдельного реального клиента и подтвердил импорт и работу в
+  Happ всех трёх активных URI: XHTTP direct, gRPC TLS и VLESS TCP + REALITY.
+- Проверены автоматическое продление публичных сертификатов, локальный
+  backup/restore PostgreSQL, health timers и rollback vpn-agent.
+- Публичный `443` оставлен сайту, публичная панель сохранена на `2053`, а
+  встроенный subscription listener 3x-ui не используется.
+
+Обезличенные fixtures из `contracts/fixtures` по-прежнему имеют отметку
+`HAPP_IMPORT_NOT_VERIFIED`: проверка реального клиента относится только к URI,
+которые выпустила canary-нода.
+
+## Как проверить без изменения состояния
+
+С рабочей станции:
+
+```bash
+curl --fail --silent --show-error https://core.balaganet.site/health
+curl --fail --silent --show-error https://neth1.balaganet.site/
+openssl s_client -connect neth1.balaganet.site:9443 \
+  -servername neth1.balaganet.site -alpn h2 </dev/null
+```
+
+На Core:
+
+```bash
+systemctl is-active balagan-core nginx postgresql
+systemctl status balagan-core-healthcheck.timer balagan-core-backup.timer
+curl --fail http://127.0.0.1:8080/health
+```
+
+На canary node:
+
+```bash
+systemctl is-active balagan-node-agent x-ui \
+  vpn-agent@xhttp-direct vpn-agent@grpc vpn-agent@vless-tcp
+systemctl status balagan-node-healthcheck.timer
+curl --fail http://127.0.0.1:9101/health
+curl --fail http://127.0.0.1:9103/health
+curl --fail http://127.0.0.1:9104/health
+```
+
+Эти команды только читают состояние. Создание тестового пользователя меняет
+production state и должно выполняться отдельным lifecycle-сценарием.
+
+## Воспроизводимое развёртывание новой ноды
+
+Нодовая часть сведена в `nodes/ansible`. Wrapper `bin/deploy-node` собирает
+pinned wheel-артефакты и последовательно выполняет playbooks `01`–`07`:
+
+1. подготовка Ubuntu;
+2. сертификат и renewal;
+3. Nginx и сайт на `443`;
+4. pinned 3x-ui;
+5. inbound и отдельные vpn-agent;
+6. enrollment и Node Agent;
+7. smoke test всей цепочки.
+
+Для чистой машины используется `deploy-node clean`, для существующей legacy-ноды
+— `deploy-node upgrade`. Production inventory, vars и Vault password хранятся
+вне репозитория. Массовый rollout пока не выполнялся; обновления должны идти с
+`serial: 1` и остановкой при первой ошибке.
+
+## Что намеренно отложено
+
+- XHTTP CDN: нужны параметры CDN/reverse proxy, origin protection и отдельная
+  проверка URI в Happ.
+- Telegram-бот: root-каталог `telegram_bot` относится к прежнему Backend API и
+  несовместим с новым Core без адаптера. На сервере бот не установлен и не
+  запущен; его token не запрашивался и не сохранялся.
+- Billing, тарифы и платежи: новый Core MVP пока предоставляет только VPN
+  lifecycle и subscriptions.
+- Разделение внутренних частей FastAPI Core на отдельные процессы не начато.
+  Текущий Core — один application service; PostgreSQL, Nginx, backup и
+  healthcheck уже независимы на уровне systemd.
+- Offsite backup, внешний канал алертов, production secret store/rotation,
+  observation window и расширение fleet.
+- Выбор устойчивого production REALITY target вместо текущей технической цели.
+
+Следующее продолжение должно начинаться с выбора контракта Bot/Billing ↔ Core,
+а не с запуска старого бота. До этого текущий canary можно оставить работать в
+зафиксированном состоянии.

@@ -26,7 +26,7 @@ BALAGAN — VPN-сервис на базе VLESS + Reality. Telegram-бот, а�
 
 ## Структура репозитория
 
-```
+```text
 BALAGAN-STUFF/
 ├── core/             ← FastAPI Core MVP и PostgreSQL migrations
 ├── nodes/            ← Node Agent, legacy vpn-agent и безопасный Ansible
@@ -51,7 +51,7 @@ BALAGAN-STUFF/
 ## Документация
 
 | Документ | Содержание |
-|---|---|
+| --- | --- |
 | [docs/architecture.md](docs/architecture.md) | Общая архитектура системы |
 | [docs/backend.md](docs/backend.md) | Backend: структура, API, слои |
 | [docs/database.md](docs/database.md) | PostgreSQL: схема, таблицы, индексы |
@@ -62,13 +62,14 @@ BALAGAN-STUFF/
 | [docs/deployment.md](docs/deployment.md) | Развёртывание: Docker Compose, окружение |
 | [docs/roadmap.md](docs/roadmap.md) | Roadmap и этапы реализации |
 | [MVP baseline](docs/mvp-baseline-and-codex-plan.md) | Приоритетные решения и последовательность этапов |
+| [Текущее состояние](docs/current-state.md) | Что реально развёрнуто, как взаимодействует и проверяется |
 | [Production readiness](docs/production-readiness.md) | Обязательные внешние проверки перед production |
-| [Production gates этапа 4](docs/production-gates.md) | Не выполненные реальные deployment/Happ/x-ui проверки |
+| [Production gates этапа 4](docs/production-gates.md) | Выполненные canary-проверки и оставшиеся production gates |
 
 ### Architecture Decision Records
 
 | ADR | Решение |
-|---|---|
+| --- | --- |
 | [ADR 0001](docs/adr/0001-core-server.md) | Архитектура Core Server |
 | [ADR 0002](docs/adr/0002-source-of-truth.md) | Backend + PostgreSQL как Source of Truth |
 | [ADR 0003](docs/adr/0003-provisioner.md) | Прежний Provisioner (заменён ADR 0006) |
