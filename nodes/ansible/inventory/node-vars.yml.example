@@ -7,6 +7,8 @@ node_agent_name: vpn-node-example
 
 vpn_agent_instances:
   - instance_id: xhttp-direct
+    service_id: xhttp-direct
+    xui_remark: balagan-xhttp-direct
     enabled: true
     profile: xhttp-direct
     api_port: 9101
@@ -27,6 +29,8 @@ vpn_agent_instances:
         fingerprint: chrome
 
   - instance_id: grpc
+    service_id: grpc
+    xui_remark: balagan-grpc
     enabled: true
     profile: grpc
     api_port: 9103
@@ -44,6 +48,8 @@ vpn_agent_instances:
       client: {alpn: h2, fingerprint: chrome}
 
   - instance_id: vless-tcp
+    service_id: vless-tcp
+    xui_remark: balagan-vless-tcp
     enabled: true
     profile: vless-tcp
     api_port: 9104
@@ -61,6 +67,8 @@ vpn_agent_instances:
       client: {flow: xtls-rprx-vision, fingerprint: chrome}
 
   - instance_id: xhttp-cdn
+    service_id: xhttp-cdn
+    xui_remark: balagan-xhttp-cdn
     enabled: false
     profile: xhttp-cdn
     api_port: 9102
@@ -80,4 +88,3 @@ node_agent_enrollment_token: replace-with-one-time-enrollment-token
 xui_panel_username: replace-with-random-operator-name
 xui_panel_password: replace-with-at-least-20-random-characters
 xui_panel_base_path: /replace-with-random-secret-path/
-

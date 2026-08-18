@@ -300,7 +300,7 @@ def _payload(
         "up": int((existing or {}).get("up") or 0),
         "down": int((existing or {}).get("down") or 0),
         "total": int((existing or {}).get("total") or 0),
-        "remark": instance["instance_id"],
+        "remark": instance.get("xui_remark") or instance["instance_id"],
         "enable": True,
         "expiryTime": 0,
         "trafficReset": "never",
@@ -333,9 +333,15 @@ def ensure(
     disabled_instances = [
         item for item in declared_instances if not item.get("enabled", True)
     ]
-    remarks = [str(item["instance_id"]) for item in declared_instances]
-    if len(remarks) != len(set(remarks)):
+    instance_ids = [str(item["instance_id"]) for item in declared_instances]
+    remarks = [
+        str(item.get("xui_remark") or item["instance_id"])
+        for item in declared_instances
+    ]
+    if len(instance_ids) != len(set(instance_ids)):
         raise EnsureError("duplicate instance_id in desired state")
+    if len(remarks) != len(set(remarks)):
+        raise EnsureError("duplicate xui_remark in desired state")
     existing_list = api.list_inbounds()
     by_remark: dict[str, list[dict[str, Any]]] = {}
     for item in existing_list:
@@ -346,9 +352,10 @@ def ensure(
 
     for instance in disabled_instances:
         instance_id = str(instance["instance_id"])
-        matches = by_remark.get(instance_id, [])
+        xui_remark = str(instance.get("xui_remark") or instance_id)
+        matches = by_remark.get(xui_remark, [])
         if len(matches) > 1:
-            raise EnsureError(f"multiple x-ui inbounds have remark={instance_id}")
+            raise EnsureError(f"multiple x-ui inbounds have remark={xui_remark}")
         if matches and bool(matches[0].get("enable", True)):
             payload = {key: value for key, value in matches[0].items() if key != "id"}
             payload["enable"] = False
@@ -357,9 +364,10 @@ def ensure(
 
     for instance in instances:
         instance_id = str(instance["instance_id"])
-        matches = by_remark.get(instance_id, [])
+        xui_remark = str(instance.get("xui_remark") or instance_id)
+        matches = by_remark.get(xui_remark, [])
         if len(matches) > 1:
-            raise EnsureError(f"multiple x-ui inbounds have remark={instance_id}")
+            raise EnsureError(f"multiple x-ui inbounds have remark={xui_remark}")
         existing = matches[0] if matches else None
         existing_stream = _as_object(existing.get("streamSettings")) if existing else {}
         saved = (saved_state.get("instances") or {}).get(instance_id) or {}
@@ -385,7 +393,9 @@ def ensure(
             api.update(int(existing["id"]), payload)
             changed = True
 
-        refreshed = [item for item in api.list_inbounds() if item.get("remark") == instance_id]
+        refreshed = [
+            item for item in api.list_inbounds() if item.get("remark") == xui_remark
+        ]
         if len(refreshed) != 1:
             raise EnsureError(f"inbound {instance_id} could not be uniquely resolved")
         resolved = copy.deepcopy(instance)

@@ -125,3 +125,22 @@ def test_disabled_declaration_disables_existing_inbound_without_deleting_it() ->
     assert api.inbounds[0]["enable"] is False
     assert resolved == []
     assert state == {"instances": {}}
+
+
+def test_legacy_xui_remark_is_reused_while_core_instance_id_stays_stable() -> None:
+    legacy = _xhttp_instance(443)
+    legacy["instance_id"] = "balagan-xhttp-direct"
+    api = FakeApi()
+    _run(api, {"instances": [legacy]})
+
+    desired = _xhttp_instance(8443)
+    desired["instance_id"] = "canary-ru-01-xhttp-direct"
+    desired["xui_remark"] = "balagan-xhttp-direct"
+    changed, resolved, _ = _run(api, {"instances": [desired]})
+
+    assert changed is True
+    assert api.adds == 1
+    assert api.updates == 1
+    assert api.inbounds[0]["remark"] == "balagan-xhttp-direct"
+    assert resolved[0]["instance_id"] == "canary-ru-01-xhttp-direct"
+    assert resolved[0]["inbound"]["id"] == 101

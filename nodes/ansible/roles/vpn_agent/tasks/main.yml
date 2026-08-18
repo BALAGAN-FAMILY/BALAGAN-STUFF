@@ -12,6 +12,7 @@
     that:
       - vpn_agent_active_instances | length > 0
       - vpn_agent_active_instances | map(attribute='instance_id') | list | unique | length == vpn_agent_active_instances | length
+      - vpn_agent_active_instances | map(attribute='service_id', default='') | reject('equalto', '') | list | unique | length == vpn_agent_active_instances | map(attribute='service_id', default='') | reject('equalto', '') | list | length
       - vpn_agent_active_instances | map(attribute='api_port') | list | unique | length == vpn_agent_active_instances | length
       - vpn_agent_active_instances | map(attribute='api_port') | min >= 1024
       - vpn_agent_active_instances | map(attribute='api_port') | max <= 65535
@@ -77,7 +78,7 @@
 
 - name: Create per-instance configuration directory
   ansible.builtin.file:
-    path: "{{ vpn_agent_base_dir }}/{{ item.instance_id }}"
+    path: "{{ vpn_agent_base_dir }}/{{ item.service_id | default(item.instance_id) }}"
     state: directory
     owner: root
     group: "{{ vpn_agent_group }}"
@@ -87,7 +88,7 @@
 - name: Render agent configuration
   ansible.builtin.template:
     src: config.yml.j2
-    dest: "{{ vpn_agent_base_dir }}/{{ item.instance_id }}/config.yml"
+    dest: "{{ vpn_agent_base_dir }}/{{ item.service_id | default(item.instance_id) }}/config.yml"
     owner: root
     group: "{{ vpn_agent_group }}"
     mode: "0640"
@@ -99,7 +100,7 @@
 - name: Render inbound configuration
   ansible.builtin.template:
     src: "{{ item.inbound_template }}"
-    dest: "{{ vpn_agent_base_dir }}/{{ item.instance_id }}/inbound.yml"
+    dest: "{{ vpn_agent_base_dir }}/{{ item.service_id | default(item.instance_id) }}/inbound.yml"
     owner: root
     group: "{{ vpn_agent_group }}"
     mode: "0640"
@@ -111,7 +112,7 @@
 - name: Render Node Agent descriptors
   ansible.builtin.template:
     src: inbound-descriptor.yml.j2
-    dest: "{{ vpn_agent_descriptor_dir }}/{{ item.instance_id }}.yml"
+    dest: "{{ vpn_agent_descriptor_dir }}/{{ item.service_id | default(item.instance_id) }}.yml"
     owner: root
     group: "{{ balagan_node_group }}"
     mode: "0640"
@@ -161,7 +162,7 @@
 
 - name: Enable vpn-agent instances
   ansible.builtin.systemd:
-    name: "vpn-agent@{{ item.instance_id }}"
+    name: "vpn-agent@{{ item.service_id | default(item.instance_id) }}"
     enabled: true
     state: started
     daemon_reload: true
@@ -169,7 +170,7 @@
 
 - name: Disable vpn-agent instances excluded from desired state
   ansible.builtin.systemd:
-    name: "vpn-agent@{{ item.instance_id }}"
+    name: "vpn-agent@{{ item.service_id | default(item.instance_id) }}"
     enabled: false
     state: stopped
     daemon_reload: true
@@ -177,12 +178,12 @@
 
 - name: Remove descriptors for disabled vpn-agent instances
   ansible.builtin.file:
-    path: "{{ vpn_agent_descriptor_dir }}/{{ item.instance_id }}.yml"
+    path: "{{ vpn_agent_descriptor_dir }}/{{ item.service_id | default(item.instance_id) }}.yml"
     state: absent
   loop: "{{ vpn_agent_inactive_instances }}"
 
 - name: Remove configuration for disabled vpn-agent instances
   ansible.builtin.file:
-    path: "{{ vpn_agent_base_dir }}/{{ item.instance_id }}"
+    path: "{{ vpn_agent_base_dir }}/{{ item.service_id | default(item.instance_id) }}"
     state: absent
   loop: "{{ vpn_agent_inactive_instances }}"
