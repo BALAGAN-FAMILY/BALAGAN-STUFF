@@ -22,6 +22,8 @@ contract/unit tests.
 - [x] Проверить публичный DNS/TLS и отдельный gRPC inbound на `9443` с ALPN `h2`.
 - [x] Заменить отказавший REALITY target `www.microsoft.com`, проверить
   `vkvideo.ru` через TLS 1.3/H2, isolated probe и live XHTTP/TCP traffic.
+- [x] Проверить на live test adapter первую оплату, несколько повторных покупок,
+  накопительное продление, provisioning retry и доставку уведомлений ботом.
 - [ ] Настроить offsite backup, внешний alert channel и ротацию production
   secrets.
 - [ ] Выбрать ЮKassa или Robokassa, реализовать проверку production webhook,
