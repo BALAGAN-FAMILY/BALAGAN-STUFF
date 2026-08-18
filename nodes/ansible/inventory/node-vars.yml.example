@@ -115,6 +115,7 @@ vpn_agent_instances:
           xPaddingPlacement: queryInHeader
 
 xhttp_proxy_enabled: false
+xhttp_proxy_origin_alias_enabled: false
 xhttp_proxy_domain: cdn-vpn-node.example
 xhttp_proxy_tls_certificate: /etc/letsencrypt/live/vpn-node.example/fullchain.pem
 xhttp_proxy_tls_private_key: /etc/letsencrypt/live/vpn-node.example/privkey.pem

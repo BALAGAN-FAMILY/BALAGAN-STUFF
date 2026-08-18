@@ -6,11 +6,12 @@ contract/unit tests.
 ## Обязательные блокеры
 
 - [ ] `HAPP_IMPORT_NOT_VERIFIED`: повторно импортировать реальные XHTTP direct,
-  gRPC TLS и VLESS TCP + REALITY URI canary-ноды после переключения на
-  `fp=firefox` и подтвердить подключение актуальной версией Happ.
-- [ ] Для XHTTP CDN опубликовать DNS edge-имени, подтвердить origin TLS/SAN,
-  включить cache/WAF bypass для `/api-test`, закрыть origin от обхода CDN и
-  отдельно импортировать golden URI в Happ.
+  XHTTP CDN, gRPC TLS и VLESS TCP + REALITY URI canary-ноды с `fp=firefox` и
+  подтвердить подключение актуальной версией Happ.
+- [x] Для XHTTP CDN опубликован edge DNS, подтверждены edge/origin TLS,
+  `/api-test`, преобразование `OPTIONS -> POST` и полный Xray E2E через CDN.
+- [ ] Закрыть XHTTP origin path от прямого обхода CDN и зафиксировать provider
+  cache/WAF policy как production-конфигурацию.
 - [x] Сверить фактическую сборку x-ui `v3.6.0` и схему Bearer-аутентификации с
   frozen legacy API contract.
 - [x] Проверить типы и полный набор XHTTP padding/session fields на Xray

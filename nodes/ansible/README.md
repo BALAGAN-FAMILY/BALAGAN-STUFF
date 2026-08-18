@@ -46,6 +46,7 @@ padding-параметрами. В Xray числовой `scMaxBufferedPosts` п
 node_tls_additional_domains:
   - cdn-vpn-node.example
 xhttp_proxy_enabled: true
+xhttp_proxy_origin_alias_enabled: false
 xhttp_proxy_domain: cdn-vpn-node.example
 xhttp_proxy_tls_certificate: /etc/letsencrypt/live/vpn-node.example/fullchain.pem
 xhttp_proxy_tls_private_key: /etc/letsencrypt/live/vpn-node.example/privkey.pem
@@ -54,6 +55,12 @@ xhttp_proxy_tls_private_key: /etc/letsencrypt/live/vpn-node.example/privkey.pem
 До запуска DNS обоих имён должен вести к нужному edge/origin path, а сертификат
 по указанному пути должен включать CDN-имя в SAN. Edge-сертификат в кабинете CDN
 не заменяет origin-сертификат при TLS-проверке между CDN и нодой.
+
+Если CDN-провайдер заменяет HTTP `Host` на имя origin (например, на основной
+домен ноды), отдельный CDN virtual host не увидит запрос. В таком случае в
+приватных vars включается `xhttp_proxy_origin_alias_enabled: true`: только
+объявленные XHTTP paths добавляются в основной HTTPS vhost, а сайт продолжает
+обслуживать все остальные пути как прежде.
 
 `node_agent` устанавливает pinned wheel, создаёт непривилегированную identity,
 передаёт one-time enrollment token с mode `0600` и запускает enrollment только

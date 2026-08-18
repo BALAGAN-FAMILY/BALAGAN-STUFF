@@ -88,6 +88,20 @@ def test_node_nginx_optionally_adds_the_cdn_virtual_host() -> None:
     assert "xhttp_proxy_enabled" in roles[1]["when"]
 
 
+def test_node_website_can_route_cdn_origin_when_provider_rewrites_host() -> None:
+    source = (ANSIBLE / "roles/node_web/templates/balagan-node.conf.j2").read_text(
+        encoding="utf-8"
+    )
+    assert "xhttp_proxy_origin_alias_enabled" in source
+    assert "location ^~ {{ instance.path }}" in source
+    assert (
+        "proxy_pass http://{{ instance.upstream_host }}:{{ instance.upstream_port }};"
+        in source
+    )
+    assert "if ($request_method = OPTIONS)" in source
+    assert "proxy_method $balagan_origin_method;" in source
+
+
 def test_xui_is_pinned_and_published_only_through_nginx() -> None:
     defaults = yaml.safe_load(
         (ANSIBLE / "roles/xui/defaults/main.yml").read_text(encoding="utf-8")

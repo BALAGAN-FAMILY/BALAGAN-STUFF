@@ -38,17 +38,17 @@ Robokassa и реальные списания не подключены. Produc
 | Порт | Назначение | Статус |
 | ---: | --- | --- |
 | `80/tcp` | HTTP redirect и ACME challenge | Включён |
-| `443/tcp` | HTTPS-сайт-заглушка | Включён; VPN этот порт не использует |
+| `443/tcp` | HTTPS-сайт и XHTTP CDN origin `/api-test` | Включён; direct VPN-профили этот порт не используют |
 | `2053/tcp` | Публичная TLS-панель 3x-ui | Включена для оператора |
 | `8443/tcp` | VLESS XHTTP direct + REALITY | Серверный E2E работает; текущая повторная проверка Happ не проходит |
 | `9443/tcp` | VLESS gRPC + TLS, ALPN `h2` | Работает, проверен в Happ |
 | `10443/tcp` | VLESS TCP + REALITY Vision | Серверный E2E работает; текущая повторная проверка Happ не проходит |
 
 Внутренний HTTP 3x-ui слушает только `127.0.0.1:2054`. Локальные management API
-vpn-agent используют `127.0.0.1:9101`, `:9103` и `:9104`. CDN adapter `:9102` и
-origin `127.0.0.1:8003` пока не развёрнуты. Локальная автоматизация CDN уже
-подготовлена для `/api-test` и архивно-совместимого client `extra`, но публичный
-DNS и origin-сертификат CDN-имени ещё не подтверждены.
+vpn-agent используют `127.0.0.1:9101`–`:9104`; XHTTP CDN origin слушает только
+`127.0.0.1:8003`. Публичный `cdn-neth1.balaganet.site:443` обслуживается CDN,
+который приходит на основной origin hostname. Поэтому только `/api-test`
+добавлен в основной HTTPS vhost; корень и остальные пути остаются сайтом.
 
 ## Как взаимодействуют компоненты
 
@@ -60,9 +60,14 @@ flowchart LR
   Node["Node Agent"] -->|"исходящий WSS + mTLS"| Core
   Node --> Journal[("SQLite journal")]
   Node -->|"127.0.0.1:9101"| XHTTP["vpn-agent xhttp-direct"]
+  Node -->|"127.0.0.1:9102"| CDNAgent["vpn-agent xhttp-cdn"]
   Node -->|"127.0.0.1:9103"| GRPC["vpn-agent grpc"]
   Node -->|"127.0.0.1:9104"| TCP["vpn-agent vless-tcp"]
+  Client -->|"cdn-neth1:443"| CDN["CDN edge"]
+  CDN -->|"/api-test"| Nginx["Node Nginx"]
+  Nginx -->|"127.0.0.1:8003"| XUI
   XHTTP --> XUI["3x-ui / Xray"]
+  CDNAgent --> XUI
   GRPC --> XUI
   TCP --> XUI
 ```
@@ -91,8 +96,13 @@ report.
 
 - Нода зарегистрирована через одноразовый enrollment token и подключена к Core
   по WSS с mTLS.
-- Три активных inbound имеют состояние `ready`; desired/applied revisions были
+- Четыре активных inbound имеют состояние `ready`; desired/applied revisions были
   синхронизированы.
+- XHTTP CDN развёрнут как независимый inbound `127.0.0.1:8003` и adapter
+  `127.0.0.1:9102`. Проверены точная URI, внешний CDN path, автоматическое
+  создание/удаление синтетического клиента и полный data-plane до HTTP `204`.
+  Core автоматически создал assignments и опубликовал CDN-конфигурации всем
+  активным пользователям.
 - Выполнен lifecycle `create -> suspend -> enable -> delete`, включая сохранение
   прежнего UUID при восстановлении и `410 Gone` после удаления.
 - Ранее оператор подтвердил импорт всех трёх URI в Happ. Последняя повторная
@@ -103,19 +113,19 @@ report.
   REALITY inbound переведены на `vkvideo.ru:443`. Цель подтверждена через
   `xray tls ping`, TLS 1.3, ALPN `h2`, изолированный REALITY probe и полный
   live-трафик XHTTP/TCP с HTTP `204`; опубликованные URI обновлены без смены UUID.
-- Для совместимости с Happ во всех трёх опубликованных URI выбран uTLS
+- Для совместимости с Happ во всех четырёх опубликованных URI выбран uTLS
   fingerprint `firefox`. TCP-профиль сохраняет `xtls-rprx-vision` на
   `10443/tcp`; XHTTP и gRPC не получают несовместимый для них `flow`, а
-  `443/tcp` остаётся за сайтом-заглушкой. Повторная клиентская проверка Happ
-  после этого изменения остаётся обязательной.
+  `443/tcp` обслуживает сайт и отдельный CDN path. Повторная клиентская проверка
+  Happ после этого изменения остаётся обязательной.
 - 3x-ui хранит private key REALITY как рабочий server secret, а производный
   public key дополнительно публикуется в `realitySettings.settings.publicKey`
   вместе с share-метаданными. Это позволяет видеть public key в панели без
   изменения клиентского `pbk` или дублирования private key.
 - Проверены автоматическое продление публичных сертификатов, локальный
   backup/restore PostgreSQL, health timers и rollback vpn-agent.
-- Публичный `443` оставлен сайту, публичная панель сохранена на `2053`, а
-  встроенный subscription listener 3x-ui не используется.
+- Публичный `443` оставлен сайту и CDN origin path `/api-test`, публичная панель
+  сохранена на `2053`, а встроенный subscription listener 3x-ui не используется.
 
 Обезличенные fixtures из `contracts/fixtures` по-прежнему имеют отметку
 `HAPP_IMPORT_NOT_VERIFIED`: проверка реального клиента относится только к URI,
@@ -128,6 +138,7 @@ report.
 ```bash
 curl --fail --silent --show-error https://core.balaganet.site/health
 curl --fail --silent --show-error https://neth1.balaganet.site/
+curl --silent --show-error https://cdn-neth1.balaganet.site/api-test
 openssl s_client -connect neth1.balaganet.site:9443 \
   -servername neth1.balaganet.site -alpn h2 </dev/null
 ```
@@ -146,9 +157,10 @@ curl --fail http://127.0.0.1:8090/health
 
 ```bash
 systemctl is-active balagan-node-agent x-ui \
-  vpn-agent@xhttp-direct vpn-agent@grpc vpn-agent@vless-tcp
+  vpn-agent@xhttp-direct vpn-agent@xhttp-cdn vpn-agent@grpc vpn-agent@vless-tcp
 systemctl status balagan-node-healthcheck.timer
 curl --fail http://127.0.0.1:9101/health
+curl --fail http://127.0.0.1:9102/health
 curl --fail http://127.0.0.1:9103/health
 curl --fail http://127.0.0.1:9104/health
 ```
@@ -176,9 +188,8 @@ pinned wheel-артефакты и последовательно выполня
 
 ## Что намеренно отложено
 
-- XHTTP CDN: серверный профиль, reverse proxy и golden URI готовы локально.
-  Остались DNS/CDN provider policy, origin TLS, origin protection, deployment и
-  отдельная проверка URI в Happ.
+- XHTTP CDN развёрнут и проверен серверным E2E. Остались защита origin от
+  прямого обхода CDN, фиксация provider policy и отдельный импорт URI в Happ.
 - Root-каталог `telegram_bot` остаётся историческим и не используется новым
   runtime.
 - Платежи: автономный test pipeline развёрнут; production adapter ЮKassa или
@@ -193,6 +204,7 @@ pinned wheel-артефакты и последовательно выполня
   автоматический preflight блокирует rollout при потере TLS 1.3/H2, а известный
   отказавший `www.microsoft.com` внесён в denylist.
 
-Следующее продолжение после проверки Telegram lifecycle должно начинаться с
-выбора ЮKassa или Robokassa и реализации production webhook. Текущий VPN canary
-и тестовый Billing/Bot можно оставить работать независимо.
+Следующий обязательный VPN gate — импорт новой CDN URI в Happ и защита origin
+от обхода CDN. После него product-разработка может продолжаться выбором ЮKassa
+или Robokassa и реализацией production webhook. Текущий VPN canary и тестовый
+Billing/Bot работают независимо.

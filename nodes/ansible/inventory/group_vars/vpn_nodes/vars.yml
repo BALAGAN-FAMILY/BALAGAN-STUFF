@@ -131,6 +131,7 @@ vpn_agent_instances:
         fingerprint: firefox
 
 xhttp_proxy_enabled: false
+xhttp_proxy_origin_alias_enabled: false
 xhttp_proxy_domain: cdn.example
 xhttp_proxy_instances:
   - instance_id: test-xhttp-cdn
