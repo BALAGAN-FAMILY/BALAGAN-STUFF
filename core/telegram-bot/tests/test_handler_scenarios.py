@@ -1,0 +1,248 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+from aiogram.types import Chat, Message, User
+
+from balagan_bot.billing_client import Plan
+from balagan_bot.config import Settings
+from balagan_bot.handlers import (
+    admin_grant_command,
+    admin_grant_plan,
+    admin_grant_target,
+    admin_menu_message,
+    admin_search_finish,
+    admin_stats,
+    admin_suspend_do,
+    admin_suspend_target,
+    callback_faq,
+    callback_instructions,
+    callback_main,
+    callback_my_vpn,
+    callback_plans,
+    callback_support,
+    fallback,
+    faq,
+    instructions,
+    menu,
+    my_vpn,
+    plans,
+    start,
+    support,
+    terms_command,
+)
+
+
+class FakeState:
+    def __init__(self) -> None:
+        self.value = None
+
+    async def clear(self) -> None:
+        self.value = None
+
+    async def set_state(self, value) -> None:
+        self.value = value
+
+
+class FakeDashboard:
+    def __init__(self) -> None:
+        self.deleted = 0
+        self.resets: list[dict] = []
+        self.messages: list[tuple[str, str]] = []
+
+    async def delete_user_message(self, message) -> None:
+        _ = message
+        self.deleted += 1
+
+    async def reset(self, message, user_id, **kwargs) -> None:
+        _ = message, user_id
+        self.resets.append(kwargs)
+
+    async def show_from_message(self, message, user_id, text, reply_markup=None):
+        _ = message, user_id, reply_markup
+        self.messages.append(("message", text))
+
+    async def show_from_callback(self, message, user_id, text, reply_markup=None):
+        _ = message, user_id, reply_markup
+        self.messages.append(("callback", text))
+
+
+class FakeBilling:
+    def __init__(self) -> None:
+        self.customer_data = {
+            "telegram_id": 123_456_789,
+            "username": "synthetic_user",
+            "full_name": "Synthetic User",
+            "core_user_id": "00000000-0000-4000-8000-000000000001",
+            "subscription_url": "https://core.example/subscriptions/synthetic",
+            "entitlement_status": "active",
+            "entitlement_expires_at": (
+                datetime.now(UTC) + timedelta(days=30)
+            ).isoformat(),
+        }
+        self.plan_data = [Plan("m1", "1 месяц", 30, 20_000)]
+        self.grants = 0
+        self.suspensions = 0
+
+    async def register(self, *args) -> None:
+        _ = args
+
+    async def customer(self, telegram_id: int) -> dict:
+        _ = telegram_id
+        return self.customer_data
+
+    async def plans(self) -> list[Plan]:
+        return self.plan_data
+
+    async def admin_customer(self, query: str) -> dict:
+        _ = query
+        return self.customer_data
+
+    async def admin_stats(self) -> dict:
+        return {
+            "customers": 1,
+            "active_entitlements": 1,
+            "provisioning": 0,
+            "retry_wait": 0,
+        }
+
+    async def admin_grant(self, *args) -> dict:
+        _ = args
+        self.grants += 1
+        return {"order_id": "00000000-0000-4000-8000-000000000010"}
+
+    async def admin_suspend(self, *args) -> dict:
+        _ = args
+        self.suspensions += 1
+        return {**self.customer_data, "entitlement_status": "suspended"}
+
+
+class FakeCall:
+    def __init__(self, message: Message, data: str = "") -> None:
+        self.message = message
+        self.data = data
+        self.from_user = message.from_user
+        self.answers: list[tuple[str | None, bool]] = []
+
+    async def answer(self, text: str | None = None, show_alert: bool = False) -> None:
+        self.answers.append((text, show_alert))
+
+
+def _settings(*, admin: bool = True) -> Settings:
+    return Settings(
+        token="synthetic-token",  # noqa: S106
+        billing_service_key="synthetic-key",
+        admin_ids=[123_456_789] if admin else [],
+        support_url="https://t.me/synthetic_support",
+        terms_url="https://example.com/terms",
+    )
+
+
+def _message(text: str = "menu"):
+    return SimpleNamespace(
+        chat=SimpleNamespace(id=123_456_789, type="private"),
+        from_user=SimpleNamespace(
+            id=123_456_789,
+            username="synthetic_user",
+            full_name="Synthetic User",
+        ),
+        text=text,
+    )
+
+
+def _callback_message() -> Message:
+    return Message(
+        message_id=2,
+        date=datetime.now(UTC),
+        chat=Chat(id=123_456_789, type="private"),
+        from_user=User(
+            id=123_456_789,
+            is_bot=False,
+            first_name="Synthetic",
+            username="synthetic_user",
+        ),
+        text="current",
+    )
+
+
+async def test_all_public_message_scenarios_use_one_dashboard() -> None:
+    billing = FakeBilling()
+    dashboard = FakeDashboard()
+    state = FakeState()
+    settings = _settings()
+
+    await start(_message("/start"), billing, settings, dashboard, state)
+    await menu(_message("/menu"), billing, dashboard, state)
+    await plans(_message("💳 Оплата"), billing, dashboard, state)
+    await my_vpn(_message("🌐 Мой VPN"), billing, dashboard, state)
+    await instructions(_message("📱 Инструкция"), dashboard, state)
+    await faq(_message("❔ FAQ"), dashboard, state)
+    await support(_message("💬 Поддержка"), settings, dashboard, state)
+    await terms_command(_message("/terms"), settings, dashboard, state)
+    await fallback(_message("unknown"), billing, dashboard, state)
+
+    assert len(dashboard.resets) == 1
+    assert dashboard.resets[0]["welcome_text"].startswith("👋")
+    assert len(dashboard.messages) == 8
+    assert dashboard.deleted == 9
+
+
+async def test_all_public_callback_scenarios_edit_current_card() -> None:
+    billing = FakeBilling()
+    dashboard = FakeDashboard()
+    state = FakeState()
+    settings = _settings()
+    call = FakeCall(_callback_message())
+
+    await callback_main(call, billing, dashboard, state)
+    await callback_plans(call, billing, dashboard)
+    await callback_my_vpn(call, billing, dashboard)
+    await callback_instructions(call, dashboard)
+    await callback_faq(call, dashboard)
+    await callback_support(call, settings, dashboard)
+
+    assert len(dashboard.messages) == 6
+    assert {kind for kind, _ in dashboard.messages} == {"callback"}
+    assert len(call.answers) == 6
+
+
+async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:
+    billing = FakeBilling()
+    dashboard = FakeDashboard()
+    state = FakeState()
+    settings = _settings()
+
+    await admin_menu_message(_message("🛠 Админ"), settings, dashboard, state)
+    await admin_search_finish(
+        _message("@synthetic_user"), billing, settings, dashboard, state
+    )
+    await admin_grant_target(
+        _message("123456789"), billing, settings, dashboard, state
+    )
+    await admin_suspend_target(
+        _message("123456789"), billing, settings, dashboard, state
+    )
+    await admin_grant_command(
+        _message("/grant 123456789 m1"), billing, settings, dashboard
+    )
+
+    callback_message = _callback_message()
+    stats_call = FakeCall(callback_message, "admin:stats")
+    await admin_stats(stats_call, billing, settings, dashboard)
+    grant_call = FakeCall(
+        callback_message, "admin:grant_plan:123456789:m1"
+    )
+    await admin_grant_plan(grant_call, billing, settings, dashboard)
+    suspend_call = FakeCall(callback_message, "admin:suspend_do:123456789")
+    await admin_suspend_do(suspend_call, billing, settings, dashboard)
+
+    assert billing.grants == 2
+    assert billing.suspensions == 1
+    assert len(dashboard.messages) == 8
+
+    denied = FakeDashboard()
+    await admin_menu_message(
+        _message("/admin"), _settings(admin=False), denied, FakeState()
+    )
+    assert denied.messages == [("message", "⛔ Доступ запрещён.")]

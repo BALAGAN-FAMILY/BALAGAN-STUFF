@@ -5,14 +5,22 @@ from datetime import datetime
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from . import keyboards, texts
 from .billing_client import BillingClient, BillingError
 from .config import Settings
-from .dashboard import delete_menu_message, remember, send_or_edit, show
+from .dashboard import Dashboard
 
 router = Router()
+
+
+class AdminStates(StatesGroup):
+    waiting_search = State()
+    waiting_grant_target = State()
+    waiting_suspend_target = State()
 
 
 def _private(message: Message) -> bool:
@@ -30,65 +38,106 @@ async def _customer(billing: BillingClient, telegram_id: int) -> dict | None:
         return None
 
 
+async def _admin_customer(billing: BillingClient, query: str) -> dict | None:
+    try:
+        return await billing.admin_customer(query)
+    except BillingError:
+        return None
+
+
 @router.message(CommandStart())
-async def start(message: Message, billing: BillingClient) -> None:
+async def start(
+    message: Message,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
     if not _private(message):
         return
     user = message.from_user
     assert user is not None
+    await state.clear()
+    await dashboard.delete_user_message(message)
     try:
         await billing.register(user.id, user.username, user.full_name)
+        customer = await billing.customer(user.id)
+        current = texts.main_menu(customer)
     except BillingError:
-        await message.answer(texts.error_unavailable())
-        return
-    sent = await message.answer(texts.WELCOME, reply_markup=keyboards.main_menu())
-    remember(sent, user.id)
+        current = texts.error_unavailable()
+    await dashboard.reset(
+        message,
+        user.id,
+        welcome_text=texts.WELCOME,
+        welcome_markup=keyboards.main_menu(is_admin=_admin(user.id, settings)),
+        current_text=current,
+    )
 
 
 @router.message(Command("menu"))
-async def menu(message: Message, billing: BillingClient) -> None:
+async def menu(
+    message: Message,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
     if not _private(message):
         return
     user = message.from_user
     assert user is not None
+    await state.clear()
+    await dashboard.delete_user_message(message)
     customer = await _customer(billing, user.id)
-    await send_or_edit(message, user.id, texts.main_menu(customer))
+    await dashboard.show_from_message(message, user.id, texts.main_menu(customer))
 
 
 @router.message(Command("plans"))
 @router.message(F.text.in_({"💳 Оплата", "💳 Тарифы", "Купить VPN"}))
-async def plans(message: Message, billing: BillingClient) -> None:
+async def plans(
+    message: Message,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
     if not _private(message):
         return
     user = message.from_user
     assert user is not None
-    if message.text and not message.text.startswith("/"):
-        await delete_menu_message(message)
+    await state.clear()
+    await dashboard.delete_user_message(message)
     try:
         items = await billing.plans()
     except BillingError:
-        await send_or_edit(message, user.id, texts.error_unavailable())
+        await dashboard.show_from_message(message, user.id, texts.error_unavailable())
         return
-    await send_or_edit(
+    await dashboard.show_from_message(
         message, user.id, texts.choose_plan(), keyboards.plan_buttons(items)
     )
 
 
 @router.callback_query(F.data == "goto:main")
-async def callback_main(call: CallbackQuery, billing: BillingClient) -> None:
+async def callback_main(
+    call: CallbackQuery,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
     if not isinstance(call.message, Message):
         return
+    await state.clear()
     customer = await _customer(billing, call.from_user.id)
-    await show(
-        call.message,
-        call.from_user.id,
-        texts.main_menu(customer),
+    await dashboard.show_from_callback(
+        call.message, call.from_user.id, texts.main_menu(customer)
     )
     await call.answer()
 
 
 @router.callback_query(F.data == "goto:buy")
-async def callback_plans(call: CallbackQuery, billing: BillingClient) -> None:
+async def callback_plans(
+    call: CallbackQuery,
+    billing: BillingClient,
+    dashboard: Dashboard,
+) -> None:
     if not isinstance(call.message, Message):
         return
     try:
@@ -96,7 +145,7 @@ async def callback_plans(call: CallbackQuery, billing: BillingClient) -> None:
     except BillingError:
         await call.answer(texts.error_unavailable(), show_alert=True)
         return
-    await show(
+    await dashboard.show_from_callback(
         call.message,
         call.from_user.id,
         texts.choose_plan(),
@@ -110,14 +159,13 @@ async def buy(
     call: CallbackQuery,
     billing: BillingClient,
     settings: Settings,
+    dashboard: Dashboard,
 ) -> None:
     if not isinstance(call.message, Message):
         return
     if not _admin(call.from_user.id, settings):
-        await show(
-            call.message,
-            call.from_user.id,
-            texts.public_payment_notice(),
+        await dashboard.show_from_callback(
+            call.message, call.from_user.id, texts.public_payment_notice()
         )
         await call.answer("Оплата пока доступна только администратору")
         return
@@ -139,7 +187,7 @@ async def buy(
     except BillingError:
         await call.answer("Не удалось создать тестовый заказ", show_alert=True)
         return
-    await show(
+    await dashboard.show_from_callback(
         call.message,
         call.from_user.id,
         texts.test_payment(plan),
@@ -153,6 +201,7 @@ async def confirm_test_payment(
     call: CallbackQuery,
     billing: BillingClient,
     settings: Settings,
+    dashboard: Dashboard,
 ) -> None:
     if not isinstance(call.message, Message):
         return
@@ -165,103 +214,121 @@ async def confirm_test_payment(
     except BillingError:
         await call.answer("Не удалось подтвердить тестовую оплату", show_alert=True)
         return
-    await show(
-        call.message,
-        call.from_user.id,
-        texts.payment_accepted(),
+    await dashboard.show_from_callback(
+        call.message, call.from_user.id, texts.payment_accepted()
     )
     await call.answer("Тестовая оплата подтверждена")
 
 
 @router.message(Command("myvpn"))
 @router.message(F.text == "🌐 Мой VPN")
-async def my_vpn(message: Message, billing: BillingClient) -> None:
+async def my_vpn(
+    message: Message,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
     if not _private(message):
         return
     user = message.from_user
     assert user is not None
-    if message.text and not message.text.startswith("/"):
-        await delete_menu_message(message)
+    await state.clear()
+    await dashboard.delete_user_message(message)
     customer = await _customer(billing, user.id)
-    await send_or_edit(
+    await dashboard.show_from_message(
         message,
         user.id,
         texts.my_vpn(customer),
-        keyboards.my_vpn(customer.get("subscription_url") if customer else None),
+        keyboards.my_vpn(texts.active_subscription_url(customer)),
     )
 
 
 @router.callback_query(F.data == "goto:my")
-async def callback_my_vpn(call: CallbackQuery, billing: BillingClient) -> None:
+async def callback_my_vpn(
+    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
+) -> None:
     if not isinstance(call.message, Message):
         return
     customer = await _customer(billing, call.from_user.id)
-    await show(
+    await dashboard.show_from_callback(
         call.message,
         call.from_user.id,
         texts.my_vpn(customer),
-        keyboards.my_vpn(customer.get("subscription_url") if customer else None),
+        keyboards.my_vpn(texts.active_subscription_url(customer)),
     )
     await call.answer()
 
 
 @router.message(F.text == "📱 Инструкция")
-async def instructions(message: Message) -> None:
+async def instructions(
+    message: Message, dashboard: Dashboard, state: FSMContext
+) -> None:
     if not _private(message):
         return
     user = message.from_user
     assert user is not None
-    await delete_menu_message(message)
-    await send_or_edit(message, user.id, texts.INSTRUCTIONS, keyboards.apps())
+    await state.clear()
+    await dashboard.delete_user_message(message)
+    await dashboard.show_from_message(
+        message, user.id, texts.INSTRUCTIONS, keyboards.apps()
+    )
 
 
 @router.callback_query(F.data == "goto:help")
-async def callback_instructions(call: CallbackQuery) -> None:
+async def callback_instructions(call: CallbackQuery, dashboard: Dashboard) -> None:
     if isinstance(call.message, Message):
-        await show(
+        await dashboard.show_from_callback(
             call.message, call.from_user.id, texts.INSTRUCTIONS, keyboards.apps()
         )
     await call.answer()
 
 
 @router.message(F.text == "❔ FAQ")
-async def faq(message: Message) -> None:
+async def faq(message: Message, dashboard: Dashboard, state: FSMContext) -> None:
     if not _private(message):
         return
     user = message.from_user
     assert user is not None
-    await delete_menu_message(message)
-    await send_or_edit(message, user.id, texts.FAQ)
+    await state.clear()
+    await dashboard.delete_user_message(message)
+    await dashboard.show_from_message(message, user.id, texts.FAQ)
 
 
 @router.callback_query(F.data == "goto:faq")
-async def callback_faq(call: CallbackQuery) -> None:
+async def callback_faq(call: CallbackQuery, dashboard: Dashboard) -> None:
     if isinstance(call.message, Message):
-        await show(call.message, call.from_user.id, texts.FAQ)
+        await dashboard.show_from_callback(
+            call.message, call.from_user.id, texts.FAQ
+        )
     await call.answer()
 
 
 @router.message(Command("support"))
 @router.message(Command("paysupport"))
 @router.message(F.text == "💬 Поддержка")
-async def support(message: Message, settings: Settings) -> None:
+async def support(
+    message: Message,
+    settings: Settings,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
     if not _private(message):
         return
     user = message.from_user
     assert user is not None
-    if message.text and not message.text.startswith("/"):
-        await delete_menu_message(message)
-    await send_or_edit(
-        message,
-        user.id,
-        texts.support(settings.support_url),
+    await state.clear()
+    await dashboard.delete_user_message(message)
+    await dashboard.show_from_message(
+        message, user.id, texts.support(settings.support_url)
     )
 
 
 @router.callback_query(F.data == "goto:support")
-async def callback_support(call: CallbackQuery, settings: Settings) -> None:
+async def callback_support(
+    call: CallbackQuery, settings: Settings, dashboard: Dashboard
+) -> None:
     if isinstance(call.message, Message):
-        await show(
+        await dashboard.show_from_callback(
             call.message,
             call.from_user.id,
             texts.support(settings.support_url),
@@ -270,44 +337,447 @@ async def callback_support(call: CallbackQuery, settings: Settings) -> None:
 
 
 @router.message(Command("terms"))
-async def terms_command(message: Message, settings: Settings) -> None:
+async def terms_command(
+    message: Message,
+    settings: Settings,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
     if not _private(message):
         return
-    await message.answer(texts.terms(settings.terms_url))
+    user = message.from_user
+    assert user is not None
+    await state.clear()
+    await dashboard.delete_user_message(message)
+    await dashboard.show_from_message(
+        message, user.id, texts.terms(settings.terms_url)
+    )
+
+
+@router.message(Command("admin"))
+@router.message(F.text == "🛠 Админ")
+async def admin_menu_message(
+    message: Message,
+    settings: Settings,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    if not _private(message):
+        return
+    user = message.from_user
+    assert user is not None
+    await dashboard.delete_user_message(message)
+    await state.clear()
+    if not _admin(user.id, settings):
+        await dashboard.show_from_message(message, user.id, "⛔ Доступ запрещён.")
+        return
+    await dashboard.show_from_message(
+        message, user.id, texts.admin_menu(), keyboards.admin_panel()
+    )
+
+
+@router.callback_query(F.data == "admin:menu")
+async def admin_menu_callback(
+    call: CallbackQuery,
+    settings: Settings,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    await state.clear()
+    if not _admin(call.from_user.id, settings):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message, call.from_user.id, texts.admin_menu(), keyboards.admin_panel()
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data == "admin:stats")
+async def admin_stats(
+    call: CallbackQuery,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not _admin(call.from_user.id, settings):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    try:
+        data = await billing.admin_stats()
+    except BillingError:
+        await call.answer(texts.error_unavailable(), show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.admin_stats(data),
+        keyboards.admin_panel(),
+    )
+    await call.answer()
+
+
+async def _start_admin_input(
+    call: CallbackQuery,
+    settings: Settings,
+    dashboard: Dashboard,
+    state: FSMContext,
+    action: str,
+    target_state: State,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not _admin(call.from_user.id, settings):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    await state.set_state(target_state)
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.admin_prompt(action),
+        keyboards.admin_panel(),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data == "admin:search")
+async def admin_search_start(
+    call: CallbackQuery,
+    settings: Settings,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    await _start_admin_input(
+        call, settings, dashboard, state, "search", AdminStates.waiting_search
+    )
+
+
+@router.message(AdminStates.waiting_search)
+async def admin_search_finish(
+    message: Message,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    user = message.from_user
+    if user is None:
+        return
+    query = message.text or ""
+    await dashboard.delete_user_message(message)
+    await state.clear()
+    if not _admin(user.id, settings):
+        await dashboard.show_from_message(message, user.id, "⛔ Доступ запрещён.")
+        return
+    customer = await _admin_customer(billing, query)
+    if customer is None:
+        await dashboard.show_from_message(
+            message, user.id, "⚠️ Пользователь не найден.", keyboards.admin_panel()
+        )
+        return
+    await dashboard.show_from_message(
+        message,
+        user.id,
+        texts.admin_customer(customer),
+        keyboards.admin_customer(customer["telegram_id"]),
+    )
+
+
+@router.callback_query(F.data == "admin:grant")
+async def admin_grant_start(
+    call: CallbackQuery,
+    settings: Settings,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    await _start_admin_input(
+        call, settings, dashboard, state, "grant", AdminStates.waiting_grant_target
+    )
+
+
+@router.message(AdminStates.waiting_grant_target)
+async def admin_grant_target(
+    message: Message,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    user = message.from_user
+    if user is None:
+        return
+    query = message.text or ""
+    await dashboard.delete_user_message(message)
+    await state.clear()
+    if not _admin(user.id, settings):
+        await dashboard.show_from_message(message, user.id, "⛔ Доступ запрещён.")
+        return
+    customer = await _admin_customer(billing, query)
+    if customer is None:
+        await dashboard.show_from_message(
+            message, user.id, "⚠️ Пользователь не найден.", keyboards.admin_panel()
+        )
+        return
+    await _show_admin_plans(
+        message, user.id, customer["telegram_id"], billing, dashboard
+    )
+
+
+@router.callback_query(F.data.startswith("admin:grant_to:"))
+async def admin_grant_to(
+    call: CallbackQuery,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not _admin(call.from_user.id, settings):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    telegram_id = int((call.data or "").rsplit(":", 1)[1])
+    try:
+        items = await billing.plans()
+    except BillingError:
+        await call.answer(texts.error_unavailable(), show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        "🎫 <b>Выберите тариф для служебной выдачи</b>",
+        keyboards.admin_plans(telegram_id, items),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("admin:grant_plan:"))
+async def admin_grant_plan(
+    call: CallbackQuery,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not _admin(call.from_user.id, settings):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    _, _, telegram_id_raw, plan_code = (call.data or "").split(":", 3)
+    telegram_id = int(telegram_id_raw)
+    try:
+        order = await billing.admin_grant(
+            call.from_user.id,
+            telegram_id,
+            plan_code,
+            f"admin:{call.from_user.id}:{telegram_id}:{uuid.uuid4()}",
+        )
+    except BillingError:
+        await call.answer("Не удалось запустить выдачу", show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        "✅ <b>Служебная выдача принята</b>\n\n"
+        "Billing сам доведёт её до Core и отправит "
+        "пользователю готовую подписку.\n"
+        f"Order: <code>{order['order_id']}</code>",
+        keyboards.admin_panel(),
+    )
+    await call.answer("Выдача принята")
+
+
+@router.callback_query(F.data == "admin:suspend")
+async def admin_suspend_start(
+    call: CallbackQuery,
+    settings: Settings,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    await _start_admin_input(
+        call,
+        settings,
+        dashboard,
+        state,
+        "suspend",
+        AdminStates.waiting_suspend_target,
+    )
+
+
+@router.message(AdminStates.waiting_suspend_target)
+async def admin_suspend_target(
+    message: Message,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    user = message.from_user
+    if user is None:
+        return
+    query = message.text or ""
+    await dashboard.delete_user_message(message)
+    await state.clear()
+    if not _admin(user.id, settings):
+        await dashboard.show_from_message(message, user.id, "⛔ Доступ запрещён.")
+        return
+    customer = await _admin_customer(billing, query)
+    if customer is None:
+        await dashboard.show_from_message(
+            message, user.id, "⚠️ Пользователь не найден.", keyboards.admin_panel()
+        )
+        return
+    await dashboard.show_from_message(
+        message,
+        user.id,
+        texts.admin_customer(customer)
+        + "\n\n⚠️ Подтвердите остановку доступа.",
+        keyboards.admin_suspend_confirmation(customer["telegram_id"]),
+    )
+
+
+@router.callback_query(F.data.startswith("admin:suspend_confirm:"))
+async def admin_suspend_confirm(
+    call: CallbackQuery,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not _admin(call.from_user.id, settings):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    telegram_id = int((call.data or "").rsplit(":", 1)[1])
+    customer = await _admin_customer(billing, str(telegram_id))
+    if customer is None:
+        await call.answer("Пользователь не найден", show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.admin_customer(customer)
+        + "\n\n⚠️ Подтвердите остановку доступа.",
+        keyboards.admin_suspend_confirmation(telegram_id),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("admin:suspend_do:"))
+async def admin_suspend_do(
+    call: CallbackQuery,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not _admin(call.from_user.id, settings):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    telegram_id = int((call.data or "").rsplit(":", 1)[1])
+    try:
+        customer = await billing.admin_suspend(call.from_user.id, telegram_id)
+    except BillingError:
+        await call.answer("Не удалось остановить доступ", show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        "✅ <b>Доступ остановлен</b>\n\n"
+        + texts.admin_customer(customer),
+        keyboards.admin_panel(),
+    )
+    await call.answer("Доступ остановлен")
 
 
 @router.message(Command("grant"))
-async def admin_grant(
-    message: Message, billing: BillingClient, settings: Settings
+async def admin_grant_command(
+    message: Message,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
 ) -> None:
-    if message.from_user is None or not _admin(message.from_user.id, settings):
+    user = message.from_user
+    if user is None or not _admin(user.id, settings):
         return
+    await dashboard.delete_user_message(message)
     parts = (message.text or "").split()
     if len(parts) != 3:
-        await message.answer("Использование: /grant telegram_id m1|m3|m12")
+        await dashboard.show_from_message(
+            message, user.id, "Использование: /grant telegram_id m1|m3|m12"
+        )
         return
     try:
         telegram_id = int(parts[1])
     except ValueError:
-        await message.answer("telegram_id должен быть числом")
+        await dashboard.show_from_message(
+            message, user.id, "telegram_id должен быть числом"
+        )
         return
     plan_code = parts[2]
     if plan_code not in {"m1", "m3", "m12"}:
-        await message.answer("Неизвестный тариф")
+        await dashboard.show_from_message(message, user.id, "Неизвестный тариф")
         return
     try:
         order = await billing.admin_grant(
+            user.id,
             telegram_id,
             plan_code,
-            f"admin:{message.from_user.id}:{telegram_id}:{uuid.uuid4()}",
+            f"admin:{user.id}:{telegram_id}:{uuid.uuid4()}",
         )
     except BillingError:
-        await message.answer("Не удалось поставить служебную выдачу в обработку")
+        await dashboard.show_from_message(
+            message, user.id, "Не удалось поставить служебную выдачу в обработку"
+        )
         return
-    await message.answer(
+    await dashboard.show_from_message(
+        message,
+        user.id,
         "✅ Служебная выдача принята автоматическим pipeline.\n"
-        f"Order: <code>{order['order_id']}</code>"
+        f"Order: <code>{order['order_id']}</code>",
+        keyboards.admin_panel(),
     )
+
+
+async def _show_admin_plans(
+    message: Message,
+    actor_id: int,
+    telegram_id: int,
+    billing: BillingClient,
+    dashboard: Dashboard,
+) -> None:
+    try:
+        items = await billing.plans()
+    except BillingError:
+        await dashboard.show_from_message(message, actor_id, texts.error_unavailable())
+        return
+    await dashboard.show_from_message(
+        message,
+        actor_id,
+        "🎫 <b>Выберите тариф для служебной выдачи</b>",
+        keyboards.admin_plans(telegram_id, items),
+    )
+
+
+@router.message()
+async def fallback(
+    message: Message,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    if not _private(message):
+        return
+    user = message.from_user
+    assert user is not None
+    await state.clear()
+    await dashboard.delete_user_message(message)
+    customer = await _customer(billing, user.id)
+    await dashboard.show_from_message(message, user.id, texts.main_menu(customer))
 
 
 def _date(raw: str | None) -> str:

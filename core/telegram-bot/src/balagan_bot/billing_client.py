@@ -75,16 +75,41 @@ class BillingClient:
         )
 
     async def admin_grant(
-        self, telegram_id: int, plan_code: str, idempotency_key: str
+        self,
+        actor_telegram_id: int,
+        telegram_id: int,
+        plan_code: str,
+        idempotency_key: str,
     ) -> dict:
         return await self._request(
             "POST",
             "/internal/v1/admin/grants",
             json={
+                "actor_telegram_id": actor_telegram_id,
                 "telegram_id": telegram_id,
                 "plan_code": plan_code,
                 "idempotency_key": idempotency_key,
             },
+        )
+
+    async def admin_stats(self) -> dict:
+        return await self._request("GET", "/internal/v1/admin/stats")
+
+    async def admin_customer(self, query: str) -> dict | None:
+        return await self._request(
+            "GET",
+            "/internal/v1/admin/customers",
+            params={"query": query},
+            allow_not_found=True,
+        )
+
+    async def admin_suspend(
+        self, actor_telegram_id: int, telegram_id: int
+    ) -> dict:
+        return await self._request(
+            "POST",
+            f"/internal/v1/admin/customers/{telegram_id}/suspend",
+            json={"actor_telegram_id": actor_telegram_id},
         )
 
     async def confirm_test_payment(self, telegram_id: int, order_id: str) -> dict:

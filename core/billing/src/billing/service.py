@@ -3,12 +3,13 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .core_client import CoreClient
 from .models import (
+    AdminAction,
     Customer,
     Notification,
     Order,
@@ -146,6 +147,82 @@ class BillingService:
         item.status = "sent"
         self.session.commit()
 
+    def admin_stats(self) -> dict[str, int]:
+        moment = now_utc()
+        return {
+            "customers": self.session.scalar(select(func.count(Customer.id))) or 0,
+            "active_entitlements": self.session.scalar(
+                select(func.count(Customer.id)).where(
+                    Customer.entitlement_status == "active",
+                    Customer.entitlement_expires_at > moment,
+                )
+            )
+            or 0,
+            "provisioning": self.session.scalar(
+                select(func.count(ProvisionJob.order_id)).where(
+                    ProvisionJob.status.in_(["pending", "provisioning"])
+                )
+            )
+            or 0,
+            "retry_wait": self.session.scalar(
+                select(func.count(ProvisionJob.order_id)).where(
+                    ProvisionJob.status == "retry_wait"
+                )
+            )
+            or 0,
+        }
+
+    def find_customer(self, query: str) -> Customer | None:
+        normalized = query.strip().removeprefix("@").lower()
+        if not normalized:
+            return None
+        conditions = [func.lower(Customer.username) == normalized]
+        try:
+            telegram_id = int(normalized)
+        except ValueError:
+            pass
+        else:
+            conditions.append(Customer.telegram_id == telegram_id)
+        return self.session.scalar(select(Customer).where(or_(*conditions)))
+
+    def record_admin_action(
+        self,
+        *,
+        actor_telegram_id: int,
+        target_telegram_id: int,
+        action: str,
+        reference_id: str | None = None,
+        details: str | None = None,
+    ) -> None:
+        self.session.add(
+            AdminAction(
+                actor_telegram_id=actor_telegram_id,
+                target_telegram_id=target_telegram_id,
+                action=action,
+                reference_id=reference_id,
+                details=details,
+            )
+        )
+        self.session.commit()
+
+    def suspend_customer(
+        self, customer: Customer, core: CoreClient, *, actor_telegram_id: int
+    ) -> Customer:
+        if customer.core_user_id is None:
+            raise BillingError("customer has no Core user")
+        core.suspend_user(user_id=customer.core_user_id)
+        customer.entitlement_status = "suspended"
+        self.session.add(
+            AdminAction(
+                actor_telegram_id=actor_telegram_id,
+                target_telegram_id=customer.telegram_id,
+                action="entitlement.suspend",
+                reference_id=customer.core_user_id,
+            )
+        )
+        self.session.commit()
+        return customer
+
 
 def process_one_job(
     session_factory: sessionmaker[Session], core: CoreClient
@@ -195,12 +272,14 @@ def process_one_job(
                 customer.core_user_id = core_user.user_id
                 customer.subscription_url = core_user.subscription_url
             else:
-                core.set_entitlement(
+                core_user = core.set_entitlement(
                     user_id=customer.core_user_id,
                     order_id=order.id,
                     expires_at=target,
                 )
+                customer.subscription_url = core_user.subscription_url
             customer.entitlement_expires_at = target
+            customer.entitlement_status = "active"
             order.status = "active"
             order.last_error = None
             job.status = "done"

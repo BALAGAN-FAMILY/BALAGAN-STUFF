@@ -10,6 +10,7 @@ Group=balagan-telegram-bot
 EnvironmentFile=/etc/balagan/telegram-bot/bot.env
 Environment=PYTHONDONTWRITEBYTECODE=1
 WorkingDirectory=/opt/balagan/telegram-bot/current
+StateDirectory=balagan-telegram-bot
 ExecStart=/opt/balagan/telegram-bot/venv/bin/balagan-telegram-bot
 Restart=on-failure
 RestartSec=3s

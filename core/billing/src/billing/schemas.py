@@ -29,9 +29,15 @@ class TestPaymentRequest(BaseModel):
 
 class AdminGrantRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    actor_telegram_id: int = Field(gt=0)
     telegram_id: int = Field(gt=0)
     plan_code: str
     idempotency_key: str = Field(min_length=8, max_length=128)
+
+
+class AdminSuspendRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    actor_telegram_id: int = Field(gt=0)
 
 
 class PlanResponse(BaseModel):

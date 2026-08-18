@@ -59,6 +59,9 @@ class Customer(Timestamps, Base):
     entitlement_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
+    entitlement_status: Mapped[str] = mapped_column(
+        String(16), default="none", nullable=False
+    )
 
 
 class Order(Timestamps, Base):
@@ -116,3 +119,14 @@ class Notification(Timestamps, Base):
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     payload: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+
+
+class AdminAction(Timestamps, Base):
+    __tablename__ = "admin_actions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    actor_telegram_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    target_telegram_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    reference_id: Mapped[str | None] = mapped_column(String(36))
+    details: Mapped[str | None] = mapped_column(Text)

@@ -47,6 +47,11 @@ class CoreClient:
         response.raise_for_status()
         return _user(response.json())
 
+    def suspend_user(self, *, user_id: str) -> CoreUser:
+        response = self.http.post(f"/api/v1/users/{user_id}/suspend")
+        response.raise_for_status()
+        return _user(response.json())
+
     def close(self) -> None:
         self.http.close()
 

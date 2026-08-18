@@ -10,14 +10,20 @@ from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError
 
 from .billing_client import BillingClient, BillingError
-from .config import get_settings
+from .config import Settings, get_settings
+from .dashboard import Dashboard
 from .handlers import router
-from .keyboards import subscription_button
-from .texts import subscription_ready
+from .keyboards import main_menu, subscription_button
+from .texts import PRE_START_DESCRIPTION, WELCOME, subscription_ready
 
 
 async def notification_worker(
-    bot: Bot, billing: BillingClient, stop: asyncio.Event, interval: float
+    bot: Bot,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    settings: Settings,
+    stop: asyncio.Event,
+    interval: float,
 ) -> None:
     while not stop.is_set():
         try:
@@ -25,10 +31,17 @@ async def notification_worker(
                 payload = item["payload"]
                 if item["kind"] == "entitlement.active":
                     url = payload["subscription_url"]
-                    await bot.send_message(
-                        item["telegram_id"],
+                    telegram_id = item["telegram_id"]
+                    await dashboard.show(
+                        bot,
+                        telegram_id,
+                        telegram_id,
                         subscription_ready(payload.get("expires_at")),
-                        reply_markup=subscription_button(url),
+                        subscription_button(url),
+                        welcome_text=WELCOME,
+                        welcome_markup=main_menu(
+                            is_admin=telegram_id in settings.admin_ids
+                        ),
                     )
                 await billing.acknowledge(item["notification_id"])
         except (
@@ -45,6 +58,10 @@ async def notification_worker(
             pass
 
 
+async def sync_profile(bot: Bot) -> None:
+    await bot.set_my_description(PRE_START_DESCRIPTION)
+
+
 async def main() -> None:
     settings = get_settings()
     logging.basicConfig(level=logging.INFO)
@@ -55,17 +72,25 @@ async def main() -> None:
         settings.token.get_secret_value(),
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
+    dashboard = Dashboard(settings.ui_state_path)
     dispatcher = Dispatcher()
     dispatcher["billing"] = billing
     dispatcher["settings"] = settings
+    dispatcher["dashboard"] = dashboard
     dispatcher.include_router(router)
     stop = asyncio.Event()
     notifications = asyncio.create_task(
         notification_worker(
-            bot, billing, stop, settings.notification_poll_seconds
+            bot,
+            billing,
+            dashboard,
+            settings,
+            stop,
+            settings.notification_poll_seconds,
         )
     )
     try:
+        await sync_profile(bot)
         await dispatcher.start_polling(bot)
     finally:
         stop.set()

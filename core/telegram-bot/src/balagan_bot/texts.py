@@ -14,6 +14,15 @@ WELCOME = (
     "💬 Связаться с поддержкой"
 )
 
+PRE_START_DESCRIPTION = (
+    "👋 Добро пожаловать в BALAGAN VPN\n\n"
+    "Здесь вы можете:\n\n"
+    "🌐 Подключить VPN\n"
+    "📱 Получить инструкцию для своего устройства\n"
+    "📅 Управлять подпиской\n"
+    "💬 Связаться с поддержкой @balagan_support"
+)
+
 INSTRUCTIONS = (
     "<b>Как подключиться</b>\n\n"
     "1. Установите Happ или Hiddify.\n"
@@ -103,7 +112,7 @@ def payment_accepted() -> str:
     return (
         "✅ <b>Тестовая оплата подтверждена</b>\n\n"
         "Billing уже создаёт или продлевает доступ через Core. Готовая подписка "
-        "придёт отдельным сообщением автоматически."
+        "появится в этой карточке автоматически."
     )
 
 
@@ -132,8 +141,66 @@ def error_unavailable() -> str:
     return "⚠️ Сервис временно недоступен. Попробуйте ещё раз через минуту."
 
 
+def admin_menu() -> str:
+    return "🛠 <b>Админ-панель</b>\n\nВыберите действие."
+
+
+def admin_stats(data: dict) -> str:
+    return (
+        "📊 <b>Сводка BALAGAN</b>\n\n"
+        f"Пользователей: <b>{data['customers']}</b>\n"
+        f"Активных подписок: <b>{data['active_entitlements']}</b>\n"
+        f"В обработке: <b>{data['provisioning']}</b>\n"
+        f"Ожидают повтора: <b>{data['retry_wait']}</b>"
+    )
+
+
+def admin_customer(data: dict) -> str:
+    username = f"@{html.escape(data['username'])}" if data.get("username") else "—"
+    name = html.escape(data.get("full_name") or "—")
+    status = {
+        "active": "✅ активна",
+        "suspended": "⛔ остановлена",
+        "none": "— подписки нет",
+    }.get(data.get("entitlement_status"), "—")
+    return (
+        "📋 <b>Карточка пользователя</b>\n\n"
+        f"Telegram ID: <code>{data['telegram_id']}</code>\n"
+        f"Username: {username}\n"
+        f"Имя: {name}\n"
+        f"Подписка: {status}\n"
+        f"Действует до: <b>{_format_date(data.get('entitlement_expires_at'))}</b>\n"
+        f"Core user: {'да' if data.get('core_user_id') else 'нет'}"
+    )
+
+
+def admin_prompt(action: str) -> str:
+    labels = {
+        "search": "🔎 Отправьте @username или Telegram ID пользователя.",
+        "grant": "🎫 Отправьте @username или Telegram ID получателя.",
+        "suspend": "⛔ Отправьте @username или Telegram ID пользователя.",
+    }
+    return labels[action]
+
+
+def active_subscription_url(customer: dict | None) -> str | None:
+    if not _active(customer):
+        return None
+    return customer.get("subscription_url") if customer else None
+
+
 def _active(customer: dict | None) -> bool:
-    return bool(customer and customer.get("subscription_url"))
+    if not customer or not customer.get("subscription_url"):
+        return False
+    status = customer.get("entitlement_status")
+    if status not in {None, "active"}:
+        return False
+    raw_expiry = customer.get("entitlement_expires_at")
+    if not raw_expiry:
+        return False
+    expiry = datetime.fromisoformat(raw_expiry.replace("Z", "+00:00"))
+    now = datetime.now(expiry.tzinfo)
+    return expiry > now
 
 
 def _expiry(customer: dict | None) -> str:

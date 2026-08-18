@@ -10,7 +10,15 @@ from billing.app import create_app
 from billing.config import Settings
 from billing.core_client import CoreUser
 from billing.database import Base, create_session_factory
-from billing.models import Customer, Notification, Order, Plan, ProvisionJob, now_utc
+from billing.models import (
+    AdminAction,
+    Customer,
+    Notification,
+    Order,
+    Plan,
+    ProvisionJob,
+    now_utc,
+)
 from billing.plans import seed_plans
 from billing.provider import TestProvider
 from billing.service import BillingService, process_one_job
@@ -21,6 +29,7 @@ class FakeCore:
         self.failures = failures
         self.creates: list[dict] = []
         self.renewals: list[dict] = []
+        self.suspensions: list[dict] = []
 
     def create_user(self, **kwargs) -> CoreUser:
         if self.failures:
@@ -41,6 +50,15 @@ class FakeCore:
             status="active",
             expires_at=kwargs["expires_at"],
             subscription_url="<stable-token-redacted>",
+        )
+
+    def suspend_user(self, **kwargs) -> CoreUser:
+        self.suspensions.append(kwargs)
+        return CoreUser(
+            user_id=kwargs["user_id"],
+            status="suspended",
+            expires_at=None,
+            subscription_url="https://core.example/subscriptions/stable",
         )
 
     def close(self) -> None:
@@ -267,13 +285,13 @@ def test_test_checkout_is_available_only_to_allowlisted_telegram_id() -> None:
         service_api_key="service-key",
         provider="test",
         test_signing_key="synthetic-signing-key",
-        test_payer_ids=[610480430],
+        test_payer_ids=[123456789],
         core_admin_key="core-key",
     )
     client = TestClient(create_app(settings, engine=engine, core_client=FakeCore()))
     headers = {"X-Service-Key": "service-key"}
 
-    for telegram_id in (610480430, 111222333):
+    for telegram_id in (123456789, 111222333):
         response = client.post(
             "/api/v1/customers",
             headers=headers,
@@ -296,7 +314,7 @@ def test_test_checkout_is_available_only_to_allowlisted_telegram_id() -> None:
         "/api/v1/orders",
         headers=headers,
         json={
-            "telegram_id": 610480430,
+            "telegram_id": 123456789,
             "plan_code": "m1",
             "idempotency_key": "admin-test-order",
         },
@@ -313,8 +331,106 @@ def test_test_checkout_is_available_only_to_allowlisted_telegram_id() -> None:
     confirmed = client.post(
         f"/internal/v1/test-payments/{order_id}/confirm",
         headers=headers,
-        json={"telegram_id": 610480430},
+        json={"telegram_id": 123456789},
     )
     assert confirmed.status_code == 200
     assert confirmed.json()["status"] == "paid"
+    engine.dispose()
+
+
+def test_admin_panel_uses_billing_and_core_pipeline() -> None:
+    engine, sessions, _ = setup_billing()
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://core.example/billing",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        test_payer_ids=[],
+        core_admin_key="core-key",
+    )
+    core = FakeCore()
+    client = TestClient(create_app(settings, engine=engine, core_client=core))
+    headers = {"X-Service-Key": "service-key"}
+    registered = client.post(
+        "/api/v1/customers",
+        headers=headers,
+        json={
+            "telegram_id": 7_500_000_001,
+            "username": "Public_Tester",
+            "full_name": "Public Tester",
+        },
+    )
+    assert registered.status_code == 200
+
+    grant = client.post(
+        "/internal/v1/admin/grants",
+        headers=headers,
+        json={
+            "actor_telegram_id": 123_456_789,
+            "telegram_id": 7_500_000_001,
+            "plan_code": "m1",
+            "idempotency_key": "admin-panel-grant-1",
+        },
+    )
+    assert grant.status_code == 200
+    assert process_one_job(sessions, core) is True
+
+    stats = client.get("/internal/v1/admin/stats", headers=headers)
+    assert stats.status_code == 200
+    assert stats.json() == {
+        "customers": 1,
+        "active_entitlements": 1,
+        "provisioning": 0,
+        "retry_wait": 0,
+    }
+    found = client.get(
+        "/internal/v1/admin/customers",
+        headers=headers,
+        params={"query": "@public_tester"},
+    )
+    assert found.status_code == 200
+    assert found.json()["telegram_id"] == 7_500_000_001
+    assert "subscription_url" not in found.json()
+
+    suspended = client.post(
+        "/internal/v1/admin/customers/7500000001/suspend",
+        headers=headers,
+        json={"actor_telegram_id": 123_456_789},
+    )
+    assert suspended.status_code == 200
+    assert suspended.json()["entitlement_status"] == "suspended"
+    assert len(core.suspensions) == 1
+
+    renewed = client.post(
+        "/internal/v1/admin/grants",
+        headers=headers,
+        json={
+            "actor_telegram_id": 123_456_789,
+            "telegram_id": 7_500_000_001,
+            "plan_code": "m3",
+            "idempotency_key": "admin-panel-grant-2",
+        },
+    )
+    assert renewed.status_code == 200
+    assert process_one_job(sessions, core) is True
+    assert len(core.renewals) == 1
+    restored = client.get(
+        "/internal/v1/admin/customers",
+        headers=headers,
+        params={"query": "7500000001"},
+    )
+    assert restored.status_code == 200
+    assert restored.json()["entitlement_status"] == "active"
+    with sessions() as session:
+        actions = list(
+            session.scalars(select(AdminAction).order_by(AdminAction.created_at))
+        )
+        assert [item.action for item in actions] == [
+            "entitlement.grant",
+            "entitlement.suspend",
+            "entitlement.grant",
+        ]
+        assert all(item.actor_telegram_id == 123_456_789 for item in actions)
     engine.dispose()

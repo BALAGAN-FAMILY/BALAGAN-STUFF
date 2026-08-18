@@ -36,6 +36,12 @@ provisioning retry и notification outbox. Он обращается к Core т�
 Служебный `/grant` Telegram-администратора создаёт admin order и использует тот
 же provisioning pipeline; прямого обхода Billing и Core lifecycle нет.
 
+Закрытые `/internal/v1/admin/*` endpoints дают Telegram admin panel сводку,
+поиск customer, служебную выдачу и suspend. Выдача создаёт обычный order и
+provisioning job, suspend вызывает Core API; обе операции пишутся в
+`admin_actions` с actor Telegram ID. Полная subscription URL не возвращается
+поисковому admin endpoint.
+
 Тарифы: 30 дней — 200 ₽, 90 дней — 450 ₽, 365 дней — 1500 ₽.
 Telegram identifiers хранятся как PostgreSQL `BIGINT`: современные user/chat ID
 могут превышать диапазон 32-битного `INTEGER`.

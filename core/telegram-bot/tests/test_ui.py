@@ -1,9 +1,10 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from balagan_bot.billing_client import Plan
 from balagan_bot.config import Settings
 from balagan_bot.handlers import _admin, _date
 from balagan_bot.keyboards import (
+    admin_panel,
     apps,
     main_menu,
     my_vpn,
@@ -11,7 +12,11 @@ from balagan_bot.keyboards import (
     subscription_button,
 )
 from balagan_bot.keyboards import test_payment as payment_test_keyboard
-from balagan_bot.texts import public_payment_notice
+from balagan_bot.texts import (
+    PRE_START_DESCRIPTION,
+    active_subscription_url,
+    public_payment_notice,
+)
 
 
 def test_tariff_buttons_use_billing_prices() -> None:
@@ -45,6 +50,37 @@ def test_main_menu_and_expiry_format() -> None:
     assert _date(expiry) == "01.12.2026"
 
 
+def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
+    public_labels = [button.text for row in main_menu().keyboard for button in row]
+    admin_labels = [
+        button.text for row in main_menu(is_admin=True).keyboard for button in row
+    ]
+    assert "🛠 Админ" not in public_labels
+    assert "🛠 Админ" in admin_labels
+    actions = {
+        button.callback_data
+        for row in admin_panel().inline_keyboard
+        for button in row
+    }
+    assert actions == {
+        "admin:stats",
+        "admin:search",
+        "admin:grant",
+        "admin:suspend",
+    }
+
+
+def test_pre_start_description_matches_legacy_bot() -> None:
+    assert PRE_START_DESCRIPTION == (
+        "👋 Добро пожаловать в BALAGAN VPN\n\n"
+        "Здесь вы можете:\n\n"
+        "🌐 Подключить VPN\n"
+        "📱 Получить инструкцию для своего устройства\n"
+        "📅 Управлять подпиской\n"
+        "💬 Связаться с поддержкой @balagan_support"
+    )
+
+
 def test_test_payment_uses_private_callback_instead_of_public_url() -> None:
     keyboard = payment_test_keyboard("00000000-0000-4000-8000-000000000001")
     button = keyboard.inline_keyboard[0][0]
@@ -65,11 +101,25 @@ def test_inline_keyboards_contain_only_unique_actions() -> None:
     assert vpn_labels == ["📋 Скопировать подписку"]
 
 
+def test_suspended_or_expired_customer_has_no_copy_button() -> None:
+    future = (datetime.now(UTC) + timedelta(days=30)).isoformat()
+    active = {
+        "subscription_url": "https://core.example/subscriptions/secret",
+        "entitlement_status": "active",
+        "entitlement_expires_at": future,
+    }
+    suspended = {**active, "entitlement_status": "suspended"}
+    expired = {**active, "entitlement_expires_at": "2020-01-01T00:00:00+00:00"}
+    assert active_subscription_url(active) == active["subscription_url"]
+    assert active_subscription_url(suspended) is None
+    assert active_subscription_url(expired) is None
+
+
 def test_only_configured_admin_can_open_test_checkout() -> None:
     settings = Settings(
         token="synthetic-token",  # noqa: S106
         billing_service_key="service-key",
-        admin_ids=[610480430],
+        admin_ids=[123456789],
     )
-    assert _admin(610480430, settings) is True
+    assert _admin(123456789, settings) is True
     assert _admin(111222333, settings) is False

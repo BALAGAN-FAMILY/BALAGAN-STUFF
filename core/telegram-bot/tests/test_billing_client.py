@@ -61,7 +61,7 @@ async def test_create_order_contains_unique_request_key() -> None:
 async def test_confirm_test_payment_is_bound_to_telegram_user() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/internal/v1/test-payments/order-1/confirm"
-        assert json.loads(request.content) == {"telegram_id": 610480430}
+        assert json.loads(request.content) == {"telegram_id": 123456789}
         return httpx.Response(200, json={"order_id": "order-1", "status": "paid"})
 
     client = BillingClient("https://billing.example", "synthetic-key")
@@ -71,6 +71,41 @@ async def test_confirm_test_payment_is_bound_to_telegram_user() -> None:
         headers={"X-Service-Key": "synthetic-key"},
         transport=httpx.MockTransport(handler),
     )
-    order = await client.confirm_test_payment(610480430, "order-1")
+    order = await client.confirm_test_payment(123456789, "order-1")
     assert order["status"] == "paid"
+    await client.close()
+
+
+async def test_admin_calls_carry_actor_and_do_not_expose_subscription() -> None:
+    seen: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        if request.url.path.endswith("/grants"):
+            assert json.loads(request.content)["actor_telegram_id"] == 123_456_789
+            return httpx.Response(200, json={"order_id": "order-1"})
+        if request.url.path.endswith("/suspend"):
+            assert json.loads(request.content) == {"actor_telegram_id": 123_456_789}
+            return httpx.Response(200, json={"entitlement_status": "suspended"})
+        assert request.url.params["query"] == "@tester"
+        return httpx.Response(200, json={"telegram_id": 7_500_000_001})
+
+    client = BillingClient("https://billing.example", "synthetic-key")
+    await client.http.aclose()
+    client.http = httpx.AsyncClient(
+        base_url="https://billing.example",
+        headers={"X-Service-Key": "synthetic-key"},
+        transport=httpx.MockTransport(handler),
+    )
+    await client.admin_grant(
+        123_456_789, 7_500_000_001, "m1", "admin:request-1"
+    )
+    found = await client.admin_customer("@tester")
+    assert found == {"telegram_id": 7_500_000_001}
+    await client.admin_suspend(123_456_789, 7_500_000_001)
+    assert seen == [
+        "/internal/v1/admin/grants",
+        "/internal/v1/admin/customers",
+        "/internal/v1/admin/customers/7500000001/suspend",
+    ]
     await client.close()

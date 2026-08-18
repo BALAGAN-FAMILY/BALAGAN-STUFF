@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     support_url: str = "https://t.me/balagan_support"
     terms_url: str = "https://example.com/terms"
     notification_poll_seconds: float = Field(default=2, ge=0.5, le=60)
+    ui_state_path: str = "/var/lib/balagan-telegram-bot/ui-state.sqlite3"
 
 
 @lru_cache

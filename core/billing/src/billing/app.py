@@ -22,6 +22,7 @@ from .provider import TestProvider
 from .schemas import (
     AckRequest,
     AdminGrantRequest,
+    AdminSuspendRequest,
     CustomerRequest,
     OrderRequest,
     TestPaymentRequest,
@@ -128,13 +129,7 @@ def create_app(
         item = db.scalar(select(Customer).where(Customer.telegram_id == telegram_id))
         if item is None:
             raise HTTPException(status_code=404, detail="customer not found")
-        return {
-            "customer_id": item.id,
-            "telegram_id": item.telegram_id,
-            "core_user_id": item.core_user_id,
-            "subscription_url": item.subscription_url,
-            "entitlement_expires_at": item.entitlement_expires_at,
-        }
+        return _customer(item)
 
     @app.get("/api/v1/orders/{order_id}", dependencies=[Depends(auth)])
     def get_order(order_id: str, db: Session = Depends(session)) -> dict:
@@ -168,7 +163,50 @@ def create_app(
             request.telegram_id, request.plan_code, request.idempotency_key
         )
         service.confirm_test_payment(order.id, provider.token(order.id))
+        service.record_admin_action(
+            actor_telegram_id=request.actor_telegram_id,
+            target_telegram_id=request.telegram_id,
+            action="entitlement.grant",
+            reference_id=order.id,
+            details=request.plan_code,
+        )
         return _order(order)
+
+    @app.get("/internal/v1/admin/stats", dependencies=[Depends(auth)])
+    def admin_stats(db: Session = Depends(session)) -> dict:
+        return BillingService(db, provider).admin_stats()
+
+    @app.get("/internal/v1/admin/customers", dependencies=[Depends(auth)])
+    def admin_customer_search(
+        query: str, db: Session = Depends(session)
+    ) -> dict:
+        item = BillingService(db, provider).find_customer(query)
+        if item is None:
+            raise HTTPException(status_code=404, detail="customer not found")
+        return _customer(item, include_private=False)
+
+    @app.post(
+        "/internal/v1/admin/customers/{telegram_id}/suspend",
+        dependencies=[Depends(auth)],
+    )
+    def admin_suspend(
+        telegram_id: int,
+        request: AdminSuspendRequest,
+        db: Session = Depends(session),
+    ) -> dict:
+        service = BillingService(db, provider)
+        item = service.find_customer(str(telegram_id))
+        if item is None:
+            raise HTTPException(status_code=404, detail="customer not found")
+        try:
+            service.suspend_customer(
+                item, core, actor_telegram_id=request.actor_telegram_id
+            )
+        except BillingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="Core unavailable") from exc
+        return _customer(item, include_private=False)
 
     @app.post(
         "/internal/v1/test-payments/{order_id}/confirm",
@@ -244,3 +282,19 @@ def _order(order: Order, checkout_url: str | None = None) -> dict:
         "checkout_url": checkout_url,
         "target_expires_at": order.target_expires_at,
     }
+
+
+def _customer(customer: Customer, *, include_private: bool = True) -> dict:
+    data = {
+        "customer_id": customer.id,
+        "telegram_id": customer.telegram_id,
+        "username": customer.username,
+        "full_name": customer.full_name,
+        "core_user_id": customer.core_user_id,
+        "entitlement_status": customer.entitlement_status,
+        "entitlement_expires_at": customer.entitlement_expires_at,
+        "has_subscription": bool(customer.subscription_url),
+    }
+    if include_private:
+        data["subscription_url"] = customer.subscription_url
+    return data

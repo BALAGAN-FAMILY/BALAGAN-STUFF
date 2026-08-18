@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+
+from balagan_bot.dashboard import Dashboard
+from balagan_bot.keyboards import main_menu
+from balagan_bot.main import sync_profile
+from balagan_bot.texts import PRE_START_DESCRIPTION, WELCOME
+
+
+@dataclass
+class FakeSentMessage:
+    bot: FakeBot
+    chat_id: int
+    message_id: int
+
+    @property
+    def chat(self):
+        return SimpleNamespace(id=self.chat_id)
+
+    async def answer(self, text, reply_markup=None):
+        return await self.bot.send_message(self.chat_id, text, reply_markup)
+
+    async def edit_text(self, text, reply_markup=None):
+        await self.bot.edit_message_text(
+            chat_id=self.chat_id,
+            message_id=self.message_id,
+            text=text,
+            reply_markup=reply_markup,
+        )
+
+
+class FakeBot:
+    def __init__(self) -> None:
+        self.next_message_id = 1
+        self.sent: list[tuple[int, int, str]] = []
+        self.edited: list[tuple[int, int, str]] = []
+        self.deleted: list[tuple[int, int]] = []
+        self.description: str | None = None
+
+    async def send_message(self, chat_id, text, reply_markup=None):
+        _ = reply_markup
+        message = FakeSentMessage(self, chat_id, self.next_message_id)
+        self.next_message_id += 1
+        self.sent.append((chat_id, message.message_id, text))
+        return message
+
+    async def edit_message_text(
+        self, *, chat_id, message_id, text, reply_markup=None
+    ) -> None:
+        _ = reply_markup
+        self.edited.append((chat_id, message_id, text))
+
+    async def delete_message(self, chat_id, message_id) -> None:
+        self.deleted.append((chat_id, message_id))
+
+    async def set_my_description(self, description: str) -> None:
+        self.description = description
+
+
+async def test_dashboard_keeps_two_messages_across_restart(tmp_path: Path) -> None:
+    path = tmp_path / "ui-state.sqlite3"
+    bot = FakeBot()
+    incoming = FakeSentMessage(bot, 123, 100)
+    dashboard = Dashboard(str(path))
+    await dashboard.reset(
+        incoming,
+        123,
+        welcome_text=WELCOME,
+        welcome_markup=main_menu(),
+        current_text="Главное меню",
+    )
+    first = dashboard.get(123)
+    assert first is not None
+    assert len(bot.sent) == 2
+    assert first.welcome_message_id != first.current_message_id
+
+    restarted = Dashboard(str(path))
+    await restarted.show_from_message(incoming, 123, "Мой VPN")
+    assert len(bot.sent) == 2
+    assert bot.edited[-1] == (123, first.current_message_id, "Мой VPN")
+
+    await restarted.reset(
+        incoming,
+        123,
+        welcome_text=WELCOME,
+        welcome_markup=main_menu(),
+        current_text="Главное меню снова",
+    )
+    assert bot.deleted == []
+    assert len(bot.sent) == 2
+    second = restarted.get(123)
+    assert second is not None
+    assert second == first
+    assert second.welcome_message_id != second.current_message_id
+
+
+async def test_notification_bootstraps_pair_instead_of_third_message(
+    tmp_path: Path,
+) -> None:
+    bot = FakeBot()
+    dashboard = Dashboard(str(tmp_path / "ui-state.sqlite3"))
+    await dashboard.show(
+        bot,
+        456,
+        456,
+        "VPN готов",
+        welcome_text=WELCOME,
+        welcome_markup=main_menu(),
+    )
+    assert [item[2] for item in bot.sent] == [WELCOME, "VPN готов"]
+
+    await dashboard.show(bot, 456, 456, "Подписка продлена")
+    assert len(bot.sent) == 2
+    pair = dashboard.get(456)
+    assert pair is not None
+    assert bot.edited[-1] == (456, pair.current_message_id, "Подписка продлена")
+
+
+async def test_profile_description_is_synchronized() -> None:
+    bot = FakeBot()
+    await sync_profile(bot)  # type: ignore[arg-type]
+    assert bot.description == PRE_START_DESCRIPTION
+
+
+def test_handlers_do_not_send_parallel_bot_messages() -> None:
+    package = Path(__file__).parents[1] / "src" / "balagan_bot"
+    handlers = (package / "handlers.py").read_text()
+    main = (package / "main.py").read_text()
+    assert "message.answer(" not in handlers
+    assert "bot.send_message(" not in main
