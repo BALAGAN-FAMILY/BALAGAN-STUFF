@@ -64,7 +64,7 @@
 
     - name: Publish resolved inbound IDs and client-safe generated values
       ansible.builtin.set_fact:
-        vpn_agent_instances: >-
+        vpn_agent_resolved_instances: >-
           {{ (xui_inbound_reconcile.stdout | from_json).instances + xui_disabled_inbound_instances }}
       no_log: true
   always:

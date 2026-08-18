@@ -2,10 +2,10 @@
 - name: Select enabled vpn-agent instances
   ansible.builtin.set_fact:
     vpn_agent_active_instances: >-
-      {{ (vpn_agent_instances | rejectattr('enabled', 'defined') | list)
-         + (vpn_agent_instances | selectattr('enabled', 'defined') | selectattr('enabled', 'equalto', true) | list) }}
+      {{ ((vpn_agent_resolved_instances | default(vpn_agent_instances)) | rejectattr('enabled', 'defined') | list)
+         + ((vpn_agent_resolved_instances | default(vpn_agent_instances)) | selectattr('enabled', 'defined') | selectattr('enabled', 'equalto', true) | list) }}
     vpn_agent_inactive_instances: >-
-      {{ vpn_agent_instances | selectattr('enabled', 'defined') | rejectattr('enabled', 'equalto', true) | list }}
+      {{ (vpn_agent_resolved_instances | default(vpn_agent_instances)) | selectattr('enabled', 'defined') | rejectattr('enabled', 'equalto', true) | list }}
 
 - name: Validate vpn-agent instance declarations
   ansible.builtin.assert:

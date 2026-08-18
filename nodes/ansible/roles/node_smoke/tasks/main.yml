@@ -2,8 +2,8 @@
 - name: Select enabled inbound adapters for health verification
   ansible.builtin.set_fact:
     node_healthcheck_instances: >-
-      {{ (vpn_agent_instances | rejectattr('enabled', 'defined') | list)
-         + (vpn_agent_instances | selectattr('enabled', 'defined') | selectattr('enabled', 'equalto', true) | list) }}
+      {{ ((vpn_agent_resolved_instances | default(vpn_agent_instances)) | rejectattr('enabled', 'defined') | list)
+         + ((vpn_agent_resolved_instances | default(vpn_agent_instances)) | selectattr('enabled', 'defined') | selectattr('enabled', 'equalto', true) | list) }}
 
 - name: Validate healthcheck declaration
   ansible.builtin.assert:
@@ -68,4 +68,3 @@
     enabled: true
     state: started
     daemon_reload: true
-

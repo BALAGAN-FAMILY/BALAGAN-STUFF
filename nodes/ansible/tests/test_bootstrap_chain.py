@@ -115,3 +115,14 @@ def test_legacy_upgrade_moves_xray_before_nginx_claims_443() -> None:
     )
     order = [item["import_playbook"] for item in upgrade]
     assert order.index("05-vpn-agent.yml") < order.index("03-nginx.yml")
+
+
+def test_resolved_inbound_values_are_passed_to_agent_and_smoke_roles() -> None:
+    reconcile = (ANSIBLE / "roles/xui_inbounds/tasks/main.yml").read_text(
+        encoding="utf-8"
+    )
+    agent = (ANSIBLE / "roles/vpn_agent/tasks/main.yml").read_text(encoding="utf-8")
+    smoke = (ANSIBLE / "roles/node_smoke/tasks/main.yml").read_text(encoding="utf-8")
+    assert "vpn_agent_resolved_instances:" in reconcile
+    assert "vpn_agent_resolved_instances | default(vpn_agent_instances)" in agent
+    assert "vpn_agent_resolved_instances | default(vpn_agent_instances)" in smoke
