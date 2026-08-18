@@ -141,6 +141,17 @@
   no_log: true
   when: not xui_api_config.stat.exists
 
+- name: Probe the enforced loopback x-ui listener
+  ansible.builtin.wait_for:
+    host: "{{ xui_panel_listen_ip }}"
+    port: "{{ xui_panel_internal_port }}"
+    state: started
+    timeout: 1
+  register: xui_internal_listener
+  failed_when: false
+  changed_when: false
+  when: xui_api_config.stat.exists
+
 - name: Preserve panel identity while enforcing its internal listener
   ansible.builtin.command:
     argv:
@@ -150,8 +161,11 @@
       - "{{ xui_panel_internal_port }}"
       - -listenIP
       - "{{ xui_panel_listen_ip }}"
-  changed_when: false
-  when: xui_api_config.stat.exists
+  changed_when: true
+  notify: Restart x-ui
+  when:
+    - xui_api_config.stat.exists
+    - xui_internal_listener.failed
 
 - name: Keep TLS termination at Nginx instead of the loopback x-ui listener
   ansible.builtin.command:

@@ -93,6 +93,7 @@ def test_xui_is_pinned_and_published_only_through_nginx() -> None:
     assert "subEnable" in tasks
     assert "ON CONFLICT" not in tasks
     assert "WHERE NOT EXISTS" in tasks
+    assert "Probe the enforced loopback x-ui listener" in tasks
 
 
 def test_site_runs_clean_install_in_numbered_order() -> None:

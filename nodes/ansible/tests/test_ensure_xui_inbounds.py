@@ -80,6 +80,10 @@ def test_parse_x25519_supports_current_xray_labels() -> None:
 
 def test_parse_x25519_public_key_supports_derived_key_output() -> None:
     assert MODULE.parse_x25519_public_key("Password: public-value\n") == "public-value"
+    assert (
+        MODULE.parse_x25519_public_key("Password (PublicKey): public-value\n")
+        == "public-value"
+    )
 
 
 def test_create_is_idempotent_and_private_key_is_not_returned() -> None:

@@ -39,6 +39,7 @@ def parse_x25519_output(output: str) -> tuple[str, str]:
         values.get("publickey")
         or values.get("public")
         or values.get("password")
+        or values.get("passwordpublickey")
     )
     if not private_key or not public_key:
         raise EnsureError("could not parse Xray x25519 key pair")
@@ -56,6 +57,7 @@ def parse_x25519_public_key(output: str) -> str:
         values.get("publickey")
         or values.get("public")
         or values.get("password")
+        or values.get("passwordpublickey")
     )
     if not public_key:
         raise EnsureError("could not parse Xray x25519 public key")
