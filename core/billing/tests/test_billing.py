@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+from datetime import timedelta
+
+from sqlalchemy import create_engine, select
+from sqlalchemy.pool import StaticPool
+
+from billing.core_client import CoreUser
+from billing.database import Base, create_session_factory
+from billing.models import Customer, Notification, Order, Plan, ProvisionJob, now_utc
+from billing.plans import seed_plans
+from billing.provider import TestProvider
+from billing.service import BillingService, process_one_job
+
+
+class FakeCore:
+    def __init__(self, failures: int = 0) -> None:
+        self.failures = failures
+        self.creates: list[dict] = []
+        self.renewals: list[dict] = []
+
+    def create_user(self, **kwargs) -> CoreUser:
+        if self.failures:
+            self.failures -= 1
+            raise RuntimeError("temporary core failure")
+        self.creates.append(kwargs)
+        return CoreUser(
+            user_id="00000000-0000-4000-8000-000000000001",
+            status="active",
+            expires_at=kwargs["expires_at"],
+            subscription_url="https://core.example/subscriptions/synthetic-token",
+        )
+
+    def set_entitlement(self, **kwargs) -> CoreUser:
+        self.renewals.append(kwargs)
+        return CoreUser(
+            user_id=kwargs["user_id"],
+            status="active",
+            expires_at=kwargs["expires_at"],
+            subscription_url="<stable-token-redacted>",
+        )
+
+
+def setup_billing():
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    sessions = create_session_factory(engine)
+    with sessions() as session:
+        seed_plans(session)
+    provider = TestProvider("https://billing.example", "synthetic-signing-key")
+    return engine, sessions, provider
+
+
+def test_seeded_tariffs_match_legacy_prices() -> None:
+    engine, sessions, _ = setup_billing()
+    with sessions() as session:
+        plans = list(session.scalars(select(Plan).order_by(Plan.sort_order)))
+    assert [(p.code, p.duration_days, p.price_kopecks) for p in plans] == [
+        ("m1", 30, 20_000),
+        ("m3", 90, 45_000),
+        ("m12", 365, 150_000),
+    ]
+    engine.dispose()
+
+
+def test_payment_is_idempotent_and_provisions_automatically() -> None:
+    engine, sessions, provider = setup_billing()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        service.upsert_customer(123456789, "test", "Test User")
+        order, checkout = service.create_order(123456789, "m1", "request-0001")
+        repeated, repeated_checkout = service.create_order(
+            123456789, "m1", "request-0001"
+        )
+        assert repeated.id == order.id
+        assert repeated_checkout == checkout
+        service.confirm_test_payment(order.id, provider.token(order.id))
+        service.confirm_test_payment(order.id, provider.token(order.id))
+
+    core = FakeCore()
+    assert process_one_job(sessions, core) is True
+    assert process_one_job(sessions, core) is False
+    assert len(core.creates) == 1
+    with sessions() as session:
+        stored = session.get(Order, order.id)
+        customer = session.scalar(
+            select(Customer).where(Customer.telegram_id == 123456789)
+        )
+        notifications = list(session.scalars(select(Notification)))
+        assert stored is not None and stored.status == "active"
+        assert customer is not None and customer.core_user_id is not None
+        assert customer.subscription_url is not None
+        assert len(notifications) == 1
+    engine.dispose()
+
+
+def test_provisioning_retries_without_losing_paid_order() -> None:
+    engine, sessions, provider = setup_billing()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        service.upsert_customer(123, None, "Retry User")
+        order, _ = service.create_order(123, "m3", "request-retry")
+        service.confirm_test_payment(order.id, provider.token(order.id))
+    core = FakeCore(failures=1)
+    assert process_one_job(sessions, core) is True
+    with sessions() as session:
+        job = session.get(ProvisionJob, order.id)
+        assert job is not None and job.status == "retry_wait"
+        job.available_at = now_utc() - timedelta(seconds=1)
+        session.commit()
+    assert process_one_job(sessions, core) is True
+    assert len(core.creates) == 1
+    with sessions() as session:
+        assert session.get(Order, order.id).status == "active"  # type: ignore[union-attr]
+    engine.dispose()
+
+
+def test_worker_resumes_job_left_provisioning_by_restart() -> None:
+    engine, sessions, provider = setup_billing()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        service.upsert_customer(456, None, "Restart User")
+        order, _ = service.create_order(456, "m1", "request-restart")
+        service.confirm_test_payment(order.id, provider.token(order.id))
+        job = session.get(ProvisionJob, order.id)
+        assert job is not None
+        job.status = "provisioning"
+        session.commit()
+    core = FakeCore()
+    assert process_one_job(sessions, core) is True
+    assert len(core.creates) == 1
+    engine.dispose()
+
+
+def test_bad_test_payment_signature_does_not_mark_paid() -> None:
+    engine, sessions, provider = setup_billing()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        service.upsert_customer(123, None, None)
+        order, _ = service.create_order(123, "m1", "request-bad-signature")
+        try:
+            service.confirm_test_payment(order.id, "bad")
+        except Exception as exc:
+            assert "signature" in str(exc)
+        assert session.get(Order, order.id).status == "pending"  # type: ignore[union-attr]
+    engine.dispose()

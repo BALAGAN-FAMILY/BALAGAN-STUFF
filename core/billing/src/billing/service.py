@@ -1,0 +1,220 @@
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
+
+from .core_client import CoreClient
+from .models import (
+    Customer,
+    Notification,
+    Order,
+    PaymentEvent,
+    Plan,
+    ProvisionJob,
+    now_utc,
+)
+from .provider import TestProvider
+
+
+class BillingError(RuntimeError):
+    pass
+
+
+class BillingService:
+    def __init__(self, session: Session, provider: TestProvider) -> None:
+        self.session = session
+        self.provider = provider
+
+    def upsert_customer(
+        self, telegram_id: int, username: str | None, full_name: str | None
+    ) -> Customer:
+        customer = self.session.scalar(
+            select(Customer).where(Customer.telegram_id == telegram_id)
+        )
+        if customer is None:
+            customer = Customer(telegram_id=telegram_id)
+            self.session.add(customer)
+        customer.username = username
+        customer.full_name = full_name
+        self.session.commit()
+        return customer
+
+    def create_order(
+        self, telegram_id: int, plan_code: str, idempotency_key: str
+    ) -> tuple[Order, str]:
+        customer = self.session.scalar(
+            select(Customer).where(Customer.telegram_id == telegram_id)
+        )
+        if customer is None:
+            raise BillingError("customer not found")
+        previous = self.session.scalar(
+            select(Order).where(
+                Order.customer_id == customer.id,
+                Order.idempotency_key == idempotency_key,
+            )
+        )
+        if previous is not None:
+            return previous, self.provider.checkout_url(previous.id)
+        plan = self.session.get(Plan, plan_code)
+        if plan is None or not plan.active:
+            raise BillingError("plan not found")
+        order = Order(
+            customer_id=customer.id,
+            idempotency_key=idempotency_key,
+            plan_code=plan.code,
+            duration_days=plan.duration_days,
+            amount_kopecks=plan.price_kopecks,
+            provider="test",
+            provider_payment_id=None,
+        )
+        self.session.add(order)
+        self.session.flush()
+        order.provider_payment_id = self.provider.payment_id(order.id)
+        self.session.commit()
+        return order, self.provider.checkout_url(order.id)
+
+    def confirm_test_payment(self, order_id: str, token: str) -> Order:
+        if not self.provider.verify(order_id, token):
+            raise BillingError("invalid payment signature")
+        order = self.session.get(Order, order_id)
+        if order is None:
+            raise BillingError("order not found")
+        if order.status in {"paid", "provisioning", "retry_wait", "active"}:
+            return order
+        customer = self.session.get(Customer, order.customer_id)
+        if customer is None:
+            raise BillingError("customer not found")
+        event_id = f"test:{order.id}:succeeded"
+        event = PaymentEvent(
+            order_id=order.id,
+            provider="test",
+            provider_event_id=event_id,
+            event_type="payment.succeeded",
+        )
+        self.session.add(event)
+        base = _aware(customer.entitlement_expires_at)
+        moment = now_utc()
+        order.target_expires_at = max(moment, base or moment) + timedelta(
+            days=order.duration_days
+        )
+        order.status = "paid"
+        self.session.add(ProvisionJob(order_id=order.id))
+        try:
+            self.session.commit()
+        except IntegrityError:
+            self.session.rollback()
+            return self.session.get(Order, order_id)  # type: ignore[return-value]
+        return order
+
+    def list_notifications(self, limit: int = 50) -> list[Notification]:
+        return list(
+            self.session.scalars(
+                select(Notification)
+                .where(Notification.status == "pending")
+                .order_by(Notification.created_at)
+                .limit(limit)
+            )
+        )
+
+    def acknowledge_notification(self, notification_id: str) -> None:
+        item = self.session.get(Notification, notification_id)
+        if item is None:
+            raise BillingError("notification not found")
+        item.status = "sent"
+        self.session.commit()
+
+
+def process_one_job(
+    session_factory: sessionmaker[Session], core: CoreClient
+) -> bool:
+    with session_factory() as session:
+        now = now_utc()
+        job = session.scalar(
+            select(ProvisionJob)
+            .where(
+                ProvisionJob.status.in_(["pending", "provisioning", "retry_wait"]),
+                ProvisionJob.available_at <= now,
+            )
+            .order_by(ProvisionJob.available_at)
+        )
+        if job is None:
+            return False
+        order = session.get(Order, job.order_id)
+        if order is None or order.target_expires_at is None:
+            job.status = "failed"
+            job.last_error = "invalid order"
+            session.commit()
+            return True
+        customer = session.get(Customer, order.customer_id)
+        if customer is None:
+            job.status = "failed"
+            job.last_error = "customer not found"
+            session.commit()
+            return True
+        order.status = "provisioning"
+        job.status = "provisioning"
+        session.commit()
+        try:
+            target = _aware(order.target_expires_at)
+            assert target is not None
+            if customer.core_user_id is None:
+                core_user = core.create_user(
+                    order_id=order.id,
+                    telegram_id=customer.telegram_id,
+                    expires_at=target,
+                )
+                customer.core_user_id = core_user.user_id
+                customer.subscription_url = core_user.subscription_url
+            else:
+                core.set_entitlement(
+                    user_id=customer.core_user_id,
+                    order_id=order.id,
+                    expires_at=target,
+                )
+            customer.entitlement_expires_at = target
+            order.status = "active"
+            order.last_error = None
+            job.status = "done"
+            job.last_error = None
+            session.add(
+                Notification(
+                    telegram_id=customer.telegram_id,
+                    kind="entitlement.active",
+                    payload=json.dumps(
+                        {
+                            "order_id": order.id,
+                            "plan_code": order.plan_code,
+                            "expires_at": target.isoformat(),
+                            "subscription_url": customer.subscription_url,
+                        },
+                        separators=(",", ":"),
+                    ),
+                )
+            )
+            session.commit()
+        except Exception as exc:
+            session.rollback()
+            order = session.get(Order, job.order_id)
+            job = session.get(ProvisionJob, job.order_id)
+            if order is None or job is None:
+                raise
+            job.attempt_count += 1
+            job.status = "retry_wait"
+            job.last_error = type(exc).__name__
+            job.available_at = now_utc() + timedelta(
+                seconds=min(300, 2 ** min(job.attempt_count, 8))
+            )
+            order.status = "retry_wait"
+            order.last_error = type(exc).__name__
+            session.commit()
+        return True
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=UTC)

@@ -1,0 +1,28 @@
+[Unit]
+Description=BALAGAN Billing API and provisioning worker
+After=network-online.target postgresql.service balagan-core.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=balagan-billing
+Group=balagan-billing
+EnvironmentFile=/etc/balagan/billing/billing.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/balagan/billing/current
+ExecStart=/opt/balagan/billing/venv/bin/balagan-billing
+Restart=on-failure
+RestartSec=3s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

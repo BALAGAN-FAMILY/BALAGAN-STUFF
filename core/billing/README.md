@@ -1,0 +1,33 @@
+# BALAGAN Billing
+
+Независимый Billing API для Telegram UI: тарифы, durable orders, payment events,
+provisioning retry и notification outbox. Он обращается к Core только по HTTP и
+не импортирует его код.
+
+Сейчас реализован только `test` payment adapter. Он запускается исключительно с
+`BALAGAN_BILLING_APP_ENV=test`; production startup завершается ошибкой, пока не
+выбран и не настроен адаптер `yookassa` или `robokassa`.
+
+## Автоматический тестовый сценарий
+
+1. Bot регистрирует customer и создаёт order через service-key API.
+2. Billing возвращает подписанный `/test-pay/...` checkout URL.
+3. Подтверждение тестовой страницы сохраняет уникальный payment event и job.
+4. Worker с backoff вызывает идемпотентный Core API.
+5. После успешного provisioning notification становится доступен боту.
+6. Bot отправляет subscription URL и подтверждает notification.
+
+Тарифы: 30 дней — 200 ₽, 90 дней — 450 ₽, 365 дней — 1500 ₽.
+
+## Локальная проверка
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/pip install -e './core/billing[dev]'
+.venv/bin/alembic -c core/billing/alembic.ini upgrade head
+.venv/bin/pytest core/billing/tests
+.venv/bin/ruff check core/billing/src core/billing/tests
+```
+
+Секреты из `.env.example` являются placeholders. Реальные service keys и
+provider credentials не хранятся в Git.
