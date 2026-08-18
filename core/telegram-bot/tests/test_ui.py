@@ -4,8 +4,9 @@ from balagan_bot.billing_client import Plan
 from balagan_bot.config import Settings
 from balagan_bot.handlers import _admin, _date
 from balagan_bot.keyboards import (
-    dashboard,
+    apps,
     main_menu,
+    my_vpn,
     plan_buttons,
     subscription_button,
 )
@@ -40,10 +41,6 @@ def test_main_menu_and_expiry_format() -> None:
     assert "🌐 Мой VPN" in labels
     assert "📱 Инструкция" in labels
     assert "❔ FAQ" in labels
-    inline_labels = [
-        button.text for row in dashboard().inline_keyboard for button in row
-    ]
-    assert "💬 Поддержка" in inline_labels
     expiry = datetime(2026, 12, 1, tzinfo=UTC).isoformat()
     assert _date(expiry) == "01.12.2026"
 
@@ -54,6 +51,18 @@ def test_test_payment_uses_private_callback_instead_of_public_url() -> None:
     assert button.callback_data == "testpay:00000000-0000-4000-8000-000000000001"
     assert button.url is None
     assert "только администратору" in public_payment_notice()
+
+
+def test_inline_keyboards_contain_only_unique_actions() -> None:
+    app_labels = [button.text for row in apps().inline_keyboard for button in row]
+    assert app_labels == ["Happ · все платформы", "Hiddify · все платформы"]
+    assert my_vpn(None) is None
+    vpn_keyboard = my_vpn("https://core.example/subscriptions/secret")
+    assert vpn_keyboard is not None
+    vpn_labels = [
+        button.text for row in vpn_keyboard.inline_keyboard for button in row
+    ]
+    assert vpn_labels == ["📋 Скопировать подписку"]
 
 
 def test_only_configured_admin_can_open_test_checkout() -> None:

@@ -52,9 +52,7 @@ async def menu(message: Message, billing: BillingClient) -> None:
     user = message.from_user
     assert user is not None
     customer = await _customer(billing, user.id)
-    await send_or_edit(
-        message, user.id, texts.main_menu(customer), keyboards.dashboard()
-    )
+    await send_or_edit(message, user.id, texts.main_menu(customer))
 
 
 @router.message(Command("plans"))
@@ -85,7 +83,6 @@ async def callback_main(call: CallbackQuery, billing: BillingClient) -> None:
         call.message,
         call.from_user.id,
         texts.main_menu(customer),
-        keyboards.dashboard(),
     )
     await call.answer()
 
@@ -121,7 +118,6 @@ async def buy(
             call.message,
             call.from_user.id,
             texts.public_payment_notice(),
-            keyboards.unavailable_payment(),
         )
         await call.answer("Оплата пока доступна только администратору")
         return
@@ -173,7 +169,6 @@ async def confirm_test_payment(
         call.message,
         call.from_user.id,
         texts.payment_accepted(),
-        keyboards.my_vpn(None),
     )
     await call.answer("Тестовая оплата подтверждена")
 
@@ -236,13 +231,13 @@ async def faq(message: Message) -> None:
     user = message.from_user
     assert user is not None
     await delete_menu_message(message)
-    await send_or_edit(message, user.id, texts.FAQ, keyboards.back_to_main())
+    await send_or_edit(message, user.id, texts.FAQ)
 
 
 @router.callback_query(F.data == "goto:faq")
 async def callback_faq(call: CallbackQuery) -> None:
     if isinstance(call.message, Message):
-        await show(call.message, call.from_user.id, texts.FAQ, keyboards.back_to_main())
+        await show(call.message, call.from_user.id, texts.FAQ)
     await call.answer()
 
 
@@ -260,7 +255,6 @@ async def support(message: Message, settings: Settings) -> None:
         message,
         user.id,
         texts.support(settings.support_url),
-        keyboards.back_to_main(),
     )
 
 
@@ -271,7 +265,6 @@ async def callback_support(call: CallbackQuery, settings: Settings) -> None:
             call.message,
             call.from_user.id,
             texts.support(settings.support_url),
-            keyboards.back_to_main(),
         )
     await call.answer()
 

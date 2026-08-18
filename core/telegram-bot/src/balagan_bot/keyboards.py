@@ -30,24 +30,6 @@ def main_menu() -> ReplyKeyboardMarkup:
     )
 
 
-def dashboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(text="💳 Оплата", callback_data="goto:buy"),
-                InlineKeyboardButton(text="🌐 Мой VPN", callback_data="goto:my"),
-            ],
-            [InlineKeyboardButton(text="📱 Инструкция", callback_data="goto:help")],
-            [
-                InlineKeyboardButton(text="❔ FAQ", callback_data="goto:faq"),
-                InlineKeyboardButton(
-                    text="💬 Поддержка", callback_data="goto:support"
-                ),
-            ],
-        ]
-    )
-
-
 def plan_buttons(plans: list[Plan]) -> InlineKeyboardMarkup:
     ordered = sorted(plans, key=lambda item: item.duration_days)
     rows: list[list[InlineKeyboardButton]] = []
@@ -62,9 +44,6 @@ def plan_buttons(plans: list[Plan]) -> InlineKeyboardMarkup:
                 )
             ]
         )
-    rows.append(
-        [InlineKeyboardButton(text="‹ Главное меню", callback_data="goto:main")]
-    )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -77,47 +56,23 @@ def test_payment(order_id: str) -> InlineKeyboardMarkup:
                     callback_data=f"testpay:{order_id}",
                 )
             ],
-            [
-                InlineKeyboardButton(
-                    text="‹ Вернуться к тарифам", callback_data="goto:buy"
-                )
-            ],
         ]
     )
 
 
-def unavailable_payment() -> InlineKeyboardMarkup:
+def my_vpn(subscription_url: str | None) -> InlineKeyboardMarkup | None:
+    if not subscription_url:
+        return None
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text="‹ Вернуться к тарифам", callback_data="goto:buy"
-                )
-            ],
-            [InlineKeyboardButton(text="💬 Поддержка", callback_data="goto:support")],
-        ]
-    )
-
-
-def my_vpn(subscription_url: str | None) -> InlineKeyboardMarkup:
-    rows: list[list[InlineKeyboardButton]] = []
-    if subscription_url:
-        rows.append(
             [
                 InlineKeyboardButton(
                     text="📋 Скопировать подписку",
                     copy_text=CopyTextButton(text=subscription_url),
                 )
             ]
-        )
-    rows.append([InlineKeyboardButton(text="💳 Тарифы", callback_data="goto:buy")])
-    rows.append(
-        [InlineKeyboardButton(text="📱 Инструкция", callback_data="goto:help")]
+        ]
     )
-    rows.append(
-        [InlineKeyboardButton(text="‹ Главное меню", callback_data="goto:main")]
-    )
-    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def subscription_button(url: str) -> InlineKeyboardMarkup:
@@ -129,12 +84,6 @@ def subscription_button(url: str) -> InlineKeyboardMarkup:
                     copy_text=CopyTextButton(text=url),
                 )
             ],
-            [
-                InlineKeyboardButton(
-                    text="📱 Как подключить", callback_data="goto:help"
-                )
-            ],
-            [InlineKeyboardButton(text="🌐 Мой VPN", callback_data="goto:my")],
         ]
     )
 
@@ -144,16 +93,6 @@ def apps() -> InlineKeyboardMarkup:
         inline_keyboard=[
             [InlineKeyboardButton(text="Happ · все платформы", url=_HAPP_URL)],
             [InlineKeyboardButton(text="Hiddify · все платформы", url=_HIDDIFY_URL)],
-            [InlineKeyboardButton(text="🌐 Мой VPN", callback_data="goto:my")],
-            [InlineKeyboardButton(text="‹ Главное меню", callback_data="goto:main")],
-        ]
-    )
-
-
-def back_to_main() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="‹ Главное меню", callback_data="goto:main")]
         ]
     )
 
