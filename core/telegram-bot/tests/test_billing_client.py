@@ -56,3 +56,21 @@ async def test_create_order_contains_unique_request_key() -> None:
     order = await client.create_order(1, "m1", "telegram:1:request")
     assert order["status"] == "pending"
     await client.close()
+
+
+async def test_confirm_test_payment_is_bound_to_telegram_user() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/internal/v1/test-payments/order-1/confirm"
+        assert json.loads(request.content) == {"telegram_id": 610480430}
+        return httpx.Response(200, json={"order_id": "order-1", "status": "paid"})
+
+    client = BillingClient("https://billing.example", "synthetic-key")
+    await client.http.aclose()
+    client.http = httpx.AsyncClient(
+        base_url="https://billing.example",
+        headers={"X-Service-Key": "synthetic-key"},
+        transport=httpx.MockTransport(handler),
+    )
+    order = await client.confirm_test_payment(610480430, "order-1")
+    assert order["status"] == "paid"
+    await client.close()

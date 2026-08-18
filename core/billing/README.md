@@ -8,9 +8,10 @@ provisioning retry и notification outbox. Он обращается к Core т�
 `BALAGAN_BILLING_APP_ENV=test`; production startup завершается ошибкой, пока не
 выбран и не настроен адаптер `yookassa` или `robokassa`.
 
-В тестовом deployment Billing слушает только `127.0.0.1:8090`. Nginx публикует
-только подписанный путь `/billing/test-pay/...`, а service-key API остаётся
-loopback-only.
+В тестовом deployment Billing слушает только `127.0.0.1:8090`. Service-key API
+и тестовое подтверждение доступны только по loopback. Bot показывает кнопку
+тестовой оплаты только разрешённым Telegram ID, а Billing независимо проверяет
+тот же allowlist.
 
 ## Автоматический тестовый сценарий
 

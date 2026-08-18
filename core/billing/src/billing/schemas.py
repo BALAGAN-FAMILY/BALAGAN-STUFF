@@ -22,6 +22,11 @@ class AckRequest(BaseModel):
     notification_id: str
 
 
+class TestPaymentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    telegram_id: int = Field(gt=0)
+
+
 class AdminGrantRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     telegram_id: int = Field(gt=0)

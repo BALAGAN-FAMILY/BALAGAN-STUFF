@@ -165,6 +165,7 @@ def test_checkout_confirmation_preserves_public_url_prefix() -> None:
         service_api_key="service-key",
         provider="test",
         test_signing_key="synthetic-signing-key",
+        test_payer_ids=[123456789],
         core_admin_key="core-key",
     )
     order_id = "order-with-public-prefix"
@@ -177,4 +178,66 @@ def test_checkout_confirmation_preserves_public_url_prefix() -> None:
         f'action="https://core.example/billing/test-pay/{order_id}/confirm?token='
         in response.text
     )
+    engine.dispose()
+
+
+def test_test_checkout_is_available_only_to_allowlisted_telegram_id() -> None:
+    engine, _, _ = setup_billing()
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://core.example/billing",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        test_payer_ids=[610480430],
+        core_admin_key="core-key",
+    )
+    client = TestClient(create_app(settings, engine=engine, core_client=FakeCore()))
+    headers = {"X-Service-Key": "service-key"}
+
+    for telegram_id in (610480430, 111222333):
+        response = client.post(
+            "/api/v1/customers",
+            headers=headers,
+            json={"telegram_id": telegram_id},
+        )
+        assert response.status_code == 200
+
+    denied = client.post(
+        "/api/v1/orders",
+        headers=headers,
+        json={
+            "telegram_id": 111222333,
+            "plan_code": "m1",
+            "idempotency_key": "public-user-order",
+        },
+    )
+    assert denied.status_code == 403
+
+    created = client.post(
+        "/api/v1/orders",
+        headers=headers,
+        json={
+            "telegram_id": 610480430,
+            "plan_code": "m1",
+            "idempotency_key": "admin-test-order",
+        },
+    )
+    assert created.status_code == 200
+    order_id = created.json()["order_id"]
+
+    mismatch = client.post(
+        f"/internal/v1/test-payments/{order_id}/confirm",
+        headers=headers,
+        json={"telegram_id": 111222333},
+    )
+    assert mismatch.status_code == 403
+    confirmed = client.post(
+        f"/internal/v1/test-payments/{order_id}/confirm",
+        headers=headers,
+        json={"telegram_id": 610480430},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "paid"
     engine.dispose()

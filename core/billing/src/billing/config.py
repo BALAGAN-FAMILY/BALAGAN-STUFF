@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     service_api_key: SecretStr
     provider: str = "test"
     test_signing_key: SecretStr | None = None
+    test_payer_ids: list[int] = Field(default_factory=list)
     core_url: str = "http://127.0.0.1:8080"
     core_admin_key: SecretStr
     worker_interval_seconds: float = Field(default=1.0, ge=0.2, le=60)

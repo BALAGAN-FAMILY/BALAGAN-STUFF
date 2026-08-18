@@ -87,6 +87,13 @@ class BillingClient:
             },
         )
 
+    async def confirm_test_payment(self, telegram_id: int, order_id: str) -> dict:
+        return await self._request(
+            "POST",
+            f"/internal/v1/test-payments/{order_id}/confirm",
+            json={"telegram_id": telegram_id},
+        )
+
     async def _request(
         self, method: str, path: str, *, allow_not_found: bool = False, **kwargs
     ):

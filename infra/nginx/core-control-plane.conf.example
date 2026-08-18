@@ -13,11 +13,6 @@ upstream balagan_core {
     keepalive 16;
 }
 
-upstream balagan_billing {
-    server 127.0.0.1:8090;
-    keepalive 4;
-}
-
 server {
     listen 80;
     listen [::]:80;
@@ -45,13 +40,6 @@ server {
     ssl_protocols TLSv1.2 TLSv1.3;
 
     client_max_body_size 1m;
-
-    location ^~ /billing/test-pay/ {
-        rewrite ^/billing/(.*)$ /$1 break;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_pass http://balagan_billing;
-    }
 
     location = /control/v1/stream {
         if ($ssl_client_verify != SUCCESS) { return 403; }

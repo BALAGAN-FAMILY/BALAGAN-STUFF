@@ -19,7 +19,13 @@ from .database import Base, create_database_engine, create_session_factory
 from .models import Customer, Order, Plan
 from .plans import seed_plans
 from .provider import TestProvider
-from .schemas import AckRequest, AdminGrantRequest, CustomerRequest, OrderRequest
+from .schemas import (
+    AckRequest,
+    AdminGrantRequest,
+    CustomerRequest,
+    OrderRequest,
+    TestPaymentRequest,
+)
 from .service import BillingError, BillingService, process_one_job
 
 
@@ -103,6 +109,12 @@ def create_app(
 
     @app.post("/api/v1/orders", dependencies=[Depends(auth)])
     def create_order(request: OrderRequest, db: Session = Depends(session)) -> dict:
+        if config.provider == "test" and request.telegram_id not in set(
+            config.test_payer_ids
+        ):
+            raise HTTPException(
+                status_code=403, detail="test payments are restricted"
+            )
         try:
             order, checkout = BillingService(db, provider).create_order(
                 request.telegram_id, request.plan_code, request.idempotency_key
@@ -158,6 +170,21 @@ def create_app(
         service.confirm_test_payment(order.id, provider.token(order.id))
         return _order(order)
 
+    @app.post(
+        "/internal/v1/test-payments/{order_id}/confirm",
+        dependencies=[Depends(auth)],
+    )
+    def confirm_internal_test_payment(
+        order_id: str,
+        request: TestPaymentRequest,
+        db: Session = Depends(session),
+    ) -> dict:
+        order = _authorized_test_order(config, db, order_id, request.telegram_id)
+        confirmed = BillingService(db, provider).confirm_test_payment(
+            order.id, provider.token(order.id)
+        )
+        return _order(confirmed)
+
     @app.get("/test-pay/{order_id}", response_class=HTMLResponse)
     def test_checkout(order_id: str, token: str) -> str:
         if not provider.verify(order_id, token):
@@ -175,6 +202,7 @@ def create_app(
 
     @app.post("/test-pay/{order_id}/confirm", response_class=HTMLResponse)
     def confirm(order_id: str, token: str, db: Session = Depends(session)) -> str:
+        _authorized_test_order(config, db, order_id)
         try:
             BillingService(db, provider).confirm_test_payment(order_id, token)
         except BillingError as exc:
@@ -185,6 +213,25 @@ def create_app(
         )
 
     return app
+
+
+def _authorized_test_order(
+    config: Settings,
+    db: Session,
+    order_id: str,
+    telegram_id: int | None = None,
+) -> Order:
+    order = db.get(Order, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="order not found")
+    customer = db.get(Customer, order.customer_id)
+    if customer is None:
+        raise HTTPException(status_code=404, detail="customer not found")
+    if customer.telegram_id not in set(config.test_payer_ids):
+        raise HTTPException(status_code=403, detail="test payments are restricted")
+    if telegram_id is not None and telegram_id != customer.telegram_id:
+        raise HTTPException(status_code=403, detail="test payer mismatch")
+    return order
 
 
 def _order(order: Order, checkout_url: str | None = None) -> dict:

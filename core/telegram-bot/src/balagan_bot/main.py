@@ -13,6 +13,7 @@ from .billing_client import BillingClient, BillingError
 from .config import get_settings
 from .handlers import router
 from .keyboards import subscription_button
+from .texts import subscription_ready
 
 
 async def notification_worker(
@@ -26,7 +27,7 @@ async def notification_worker(
                     url = payload["subscription_url"]
                     await bot.send_message(
                         item["telegram_id"],
-                        "Оплата подтверждена. VPN-доступ готов.",
+                        subscription_ready(payload.get("expires_at")),
                         reply_markup=subscription_button(url),
                     )
                 await billing.acknowledge(item["notification_id"])

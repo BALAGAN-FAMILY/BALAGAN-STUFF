@@ -22,14 +22,16 @@ long polling и не открывает входящий порт.
 На Core независимо запущены `balagan-billing.service` и
 `balagan-telegram-bot.service`. Billing использует отдельную базу
 `balagan_billing`, service key для Bot API и встроенный payment adapter
-`test`. Публично Nginx пропускает только подписанные страницы
-`/billing/test-pay/...`; Billing API остаётся доступен лишь по loopback.
+`test`. Billing API и подтверждение тестовой оплаты доступны лишь по loopback.
+Telegram-интерфейс публичен, но тестовый order и его подтверждение разрешены
+только ID из независимых allowlist Bot и Billing.
 
-Тестовый пользователь проходит тот же автоматический lifecycle, что и будущая
-реальная оплата: Bot создаёт order, подписанная тестовая страница подтверждает
-payment event, worker вызывает идемпотентный Core API, а durable notification
-доставляет subscription URL пользователю. ЮKassa, Robokassa и реальные списания
-не подключены. Production payment adapter по-прежнему fail-closed.
+Разрешённый тестовый пользователь проходит тот же автоматический lifecycle, что
+и будущая реальная оплата: Bot создаёт order, закрытый Telegram callback через
+loopback API подтверждает payment event, worker вызывает идемпотентный Core API,
+а durable notification доставляет subscription URL пользователю. ЮKassa,
+Robokassa и реальные списания не подключены. Production payment adapter
+по-прежнему fail-closed.
 
 ## Публичные порты canary-ноды
 
