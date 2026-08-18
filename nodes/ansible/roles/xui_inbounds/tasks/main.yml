@@ -31,6 +31,50 @@
     group: root
     mode: "0755"
 
+- name: Verify declared REALITY targets with Xray TLS probe
+  ansible.builtin.command:
+    argv:
+      - "{{ xui_xray_binary }}"
+      - tls
+      - ping
+      - "{{ item.inbound.reality.sni }}"
+  loop: "{{ xui_inbound_instances }}"
+  loop_control:
+    label: "{{ item.instance_id }}"
+  when:
+    - item.enabled | default(true) | bool
+    - item.inbound.security == 'reality'
+  register: xui_reality_tls_probe
+  changed_when: false
+  failed_when: >-
+    xui_reality_tls_probe.rc != 0 or
+    'TLS 1.3' not in xui_reality_tls_probe.stdout or
+    (xui_reality_tls_probe.stdout | regex_findall('Handshake succeeded') | length) < 2
+
+- name: Verify declared REALITY targets negotiate HTTP/2
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - s_client
+      - -connect
+      - "{{ item.inbound.reality.sni }}:443"
+      - -servername
+      - "{{ item.inbound.reality.sni }}"
+      - -alpn
+      - h2
+    stdin: ""
+  loop: "{{ xui_inbound_instances }}"
+  loop_control:
+    label: "{{ item.instance_id }}"
+  when:
+    - item.enabled | default(true) | bool
+    - item.inbound.security == 'reality'
+  register: xui_reality_alpn_probe
+  changed_when: false
+  failed_when: >-
+    xui_reality_alpn_probe.rc != 0 or
+    'ALPN protocol: h2' not in xui_reality_alpn_probe.stdout
+
 - name: Reconcile declared x-ui inbounds
   block:
     - name: Stage desired inbound declarations in volatile storage

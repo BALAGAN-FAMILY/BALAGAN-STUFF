@@ -57,9 +57,9 @@
   offsite-копирование, внешний канал доставки timer failure alerts и регламент
   периодической restore-репетиции.
   Replica/PITR остаются запланированным post-MVP улучшением согласно baseline.
-- REALITY target для canary выбран только для технической проверки. Xray
-  предупреждает о риске блокировки выбранной цели; production target требуется
-  подобрать и проверить отдельно.
+- REALITY target `vkvideo.ru` проверен на TLS 1.3, ALPN `h2`, изолированном
+  REALITY-контуре и обоих live-inbound. Перед расширением fleet остаётся
+  observation window; Ansible блокирует rollout цели без TLS 1.3/H2.
 - Нужны observation window и только затем последовательное расширение fleet
   (`serial: 1`, `max_fail_percentage: 0`). Реальный rollback playbook уже
   проверен на canary.
@@ -71,7 +71,6 @@
 2. После observation window расширять fleet по одной ноде.
 3. При возврате к CDN отдельно проверить origin-защиту и импорт URI в Happ.
 
-Работы остановлены в этом состоянии по решению оператора. Telegram-бот не
-развёрнут: имеющийся root-компонент использует прежний Backend API и сначала
-требует отдельного контракта Bot/Billing с новым Core. Подробный срез и команды
-read-only проверки находятся в `current-state.md`.
+Telegram-бот и независимый test Billing уже развёрнуты; реальные платежи
+остаются выключенными до выбора провайдера и прохождения payment gates.
+Подробный срез и команды read-only проверки находятся в `current-state.md`.

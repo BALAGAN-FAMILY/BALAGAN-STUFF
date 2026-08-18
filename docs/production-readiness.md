@@ -15,12 +15,14 @@ contract/unit tests.
 - [x] Провести canary и rollback rehearsal на отдельной тестовой ноде после
   явного разрешения оператора.
 - [x] Проверить публичный DNS/TLS и отдельный gRPC inbound на `9443` с ALPN `h2`.
+- [x] Заменить отказавший REALITY target `www.microsoft.com`, проверить
+  `vkvideo.ru` через TLS 1.3/H2, isolated probe и live XHTTP/TCP traffic.
 - [ ] Настроить offsite backup, внешний alert channel и ротацию production
   secrets.
 - [ ] Выбрать ЮKassa или Robokassa, реализовать проверку production webhook,
   проверить чеки/возвраты и только затем включить реальные платежи.
-- [ ] Перевыпустить Telegram token и выполнить отдельный test deployment
-  Billing/Bot; test payment adapter не должен запускаться в production.
+- [ ] Перевыпустить ранее раскрытый Telegram token; test deployment Billing/Bot
+  уже работает, а test payment adapter не должен запускаться в production.
 
 Синтетические fixtures используют только `.example` domains и тестовые UUID.
 Они по-прежнему имеют статус `HAPP_IMPORT_NOT_VERIFIED`: успешный production

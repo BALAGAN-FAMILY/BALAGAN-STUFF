@@ -124,6 +124,61 @@ def test_suspend_keeps_stable_configs_and_enable_keeps_identity(
     assert service.subscription_contents(raw_token)[1] == [uri]
 
 
+def test_refresh_configs_queues_idempotent_upsert_for_active_user(
+    session_factory,
+) -> None:
+    service, _, session = seeded_service(session_factory, "test-xhttp", "test-grpc")
+    user, _ = service.create_user(expires_at=utcnow() + timedelta(days=30))
+    initial_commands = len(
+        session.scalars(select(Command).where(Command.user_id == user.id)).all()
+    )
+
+    refreshed = service.refresh_user_configs(user.id)
+
+    commands = session.scalars(
+        select(Command)
+        .where(Command.user_id == user.id)
+        .order_by(Command.created_at.desc())
+    ).all()
+    assert refreshed.id == user.id
+    assert len(commands) == initial_commands + 1
+    assert commands[0].command_type == "user.upsert"
+    assert commands[0].payload["payload"]["target_inbound_instance_ids"] == [
+        "test-grpc",
+        "test-xhttp",
+    ]
+    assert commands[0].payload["payload"]["user"]["user_id"] == user.id
+
+
+def test_refresh_configs_rejects_suspended_user(session_factory) -> None:
+    service, _, _ = seeded_service(session_factory, "test-xhttp")
+    user, _ = service.create_user()
+    service.suspend_user(user.id)
+
+    with pytest.raises(InvalidTransition, match="only active"):
+        service.refresh_user_configs(user.id)
+
+
+def test_refresh_configs_admin_api(settings, engine) -> None:
+    app = create_app(settings, engine=engine)
+    headers = {"X-Admin-Key": "synthetic-admin-key"}
+    with TestClient(app) as client:
+        created = client.post("/api/v1/users", headers=headers, json={"labels": {}})
+        user_id = created.json()["user_id"]
+        refreshed = client.post(
+            f"/api/v1/users/{user_id}/refresh-configs", headers=headers
+        )
+        suspended = client.post(f"/api/v1/users/{user_id}/suspend", headers=headers)
+        rejected = client.post(
+            f"/api/v1/users/{user_id}/refresh-configs", headers=headers
+        )
+
+    assert refreshed.status_code == 200
+    assert refreshed.json()["user_id"] == user_id
+    assert suspended.status_code == 200
+    assert rejected.status_code == 409
+
+
 def test_retention_delete_revokes_subscription_with_410(
     session_factory, settings, engine
 ) -> None:
@@ -173,9 +228,7 @@ def test_entitlement_expiry_is_durable_and_automatically_suspends(
 
 
 def test_paid_renewal_reuses_identity_and_updates_all_inbounds(session_factory) -> None:
-    service, _, session = seeded_service(
-        session_factory, "test-xhttp", "test-grpc"
-    )
+    service, _, session = seeded_service(session_factory, "test-xhttp", "test-grpc")
     first_expiry = utcnow() + timedelta(days=30)
     user, _ = service.create_user(expires_at=first_expiry)
     original_id = user.id

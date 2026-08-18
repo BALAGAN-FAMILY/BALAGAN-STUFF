@@ -13,6 +13,11 @@ UUID и subscription URL. Background worker каждые 30 секунд пер�
 активных пользователей в `suspended`; через существующий retention lifecycle
 через 30 дней начинается удаление.
 
+После изменения transport-параметров ноды оператор вызывает
+`POST /api/v1/users/{user_id}/refresh-configs`. Core ставит идемпотентный
+`user.upsert`, сохраняет прежний UUID и заменяет опубликованные URI только после
+успешного ответа Node Agent.
+
 Перед запуском версии с entitlement необходимо применить migration `0002`:
 
 ```bash

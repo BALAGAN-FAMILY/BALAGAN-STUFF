@@ -209,6 +209,33 @@ class CoreService:
         self.session.commit()
         return user
 
+    def refresh_user_configs(self, user_id: str) -> User:
+        user = self._user(user_id)
+        if user.status != "active":
+            raise InvalidTransition("only active users can refresh client configs")
+        self._fanout(
+            user,
+            command_type="user.upsert",
+            desired_status="active",
+            user_payload={
+                "user_id": user.id,
+                "user_generation": user.generation,
+                "enabled": True,
+                "expires_at": timestamp(user.expires_at) if user.expires_at else None,
+                "labels": {},
+            },
+        )
+        self._audit(
+            "api",
+            "user.refresh_configs",
+            "user",
+            user.id,
+            None,
+            {"status": user.status},
+        )
+        self.session.commit()
+        return user
+
     def mark_due_users_deleting(self, now: datetime | None = None) -> int:
         moment = now or utcnow()
         users = self.session.scalars(

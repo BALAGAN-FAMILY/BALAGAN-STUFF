@@ -11,6 +11,8 @@ loopback ports и создаёт descriptors для единого Node Agent.
 - секрет находится в Ansible Vault и не записывается в обычные vars;
 - rollout использует `serial: 1`, `max_fail_percentage: 0`;
 - inbound создаются и обновляются идемпотентно через локальный x-ui API;
+- каждый REALITY target до изменения inbound проверяется через `xray tls ping`
+  на TLS 1.3 и через OpenSSL на ALPN `h2`;
 - playbook не исполняет remote shell из Core.
 
 Одна нода использует одно DNS-имя. Сайт занимает `443/tcp`, публичная панель

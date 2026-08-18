@@ -156,6 +156,17 @@ def build_router(
         except Exception as exc:
             _raise_domain(exc)
 
+    @admin.post("/users/{user_id}/refresh-configs", response_model=UserResponse)
+    def refresh_user_configs(
+        user_id: str, session: Session = Depends(get_session)
+    ) -> UserResponse:
+        try:
+            return _user_response(
+                settings, service(session).refresh_user_configs(user_id)
+            )
+        except Exception as exc:
+            _raise_domain(exc)
+
     @admin.put("/users/{user_id}/entitlement", response_model=UserResponse)
     def set_entitlement(
         user_id: str,

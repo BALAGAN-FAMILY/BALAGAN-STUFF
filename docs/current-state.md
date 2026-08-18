@@ -95,6 +95,10 @@ report.
   прежнего UUID при восстановлении и `410 Gone` после удаления.
 - Оператор создал отдельного реального клиента и подтвердил импорт и работу в
   Happ всех трёх активных URI: XHTTP direct, gRPC TLS и VLESS TCP + REALITY.
+- После отказа `www.microsoft.com` из-за несовместимого REALITY handshake оба
+  REALITY inbound переведены на `vkvideo.ru:443`. Цель подтверждена через
+  `xray tls ping`, TLS 1.3, ALPN `h2`, изолированный REALITY probe и полный
+  live-трафик XHTTP/TCP с HTTP `204`; опубликованные URI обновлены без смены UUID.
 - Проверены автоматическое продление публичных сертификатов, локальный
   backup/restore PostgreSQL, health timers и rollback vpn-agent.
 - Публичный `443` оставлен сайту, публичная панель сохранена на `2053`, а
@@ -171,7 +175,8 @@ pinned wheel-артефакты и последовательно выполня
   healthcheck уже независимы на уровне systemd.
 - Offsite backup, внешний канал алертов, production secret store/rotation,
   observation window и расширение fleet.
-- Выбор устойчивого production REALITY target вместо текущей технической цели.
+- Наблюдение за стабильностью выбранного `vkvideo.ru` как REALITY target;
+  автоматический preflight теперь блокирует rollout при потере TLS 1.3 или H2.
 
 Следующее продолжение после проверки Telegram lifecycle должно начинаться с
 выбора ЮKassa или Robokassa и реализации production webhook. Текущий VPN canary

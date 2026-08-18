@@ -44,18 +44,16 @@ def test_prepare_reserves_443_and_opens_only_declared_data_ports() -> None:
     assert defaults["node_public_data_ports"] == [8443, 9443, 10443]
     assert defaults["node_public_management_ports"] == [2053]
     assert 443 not in defaults["node_public_data_ports"]
-    source = (ANSIBLE / "roles/node_prepare/tasks/main.yml").read_text(
-        encoding="utf-8"
-    )
+    source = (ANSIBLE / "roles/node_prepare/tasks/main.yml").read_text(encoding="utf-8")
     assert "upgrade: dist" not in source
     assert "reboot:" not in source
 
 
 def test_tls_uses_webroot_and_multi_service_renew_hook() -> None:
     tasks = (ANSIBLE / "roles/public_tls/tasks/main.yml").read_text(encoding="utf-8")
-    hook = (
-        ANSIBLE / "roles/public_tls/templates/renew-hook.sh.j2"
-    ).read_text(encoding="utf-8")
+    hook = (ANSIBLE / "roles/public_tls/templates/renew-hook.sh.j2").read_text(
+        encoding="utf-8"
+    )
     assert "--webroot" in tasks
     assert "--standalone" not in tasks
     assert "certbot" in tasks and "reconfigure" in tasks
@@ -65,9 +63,9 @@ def test_tls_uses_webroot_and_multi_service_renew_hook() -> None:
 
 
 def test_node_website_owns_443_without_proxying_vpn_traffic() -> None:
-    source = (
-        ANSIBLE / "roles/node_web/templates/balagan-node.conf.j2"
-    ).read_text(encoding="utf-8")
+    source = (ANSIBLE / "roles/node_web/templates/balagan-node.conf.j2").read_text(
+        encoding="utf-8"
+    )
     assert "listen 443 ssl http2;" in source
     assert "listen {{ node_xui_public_port }} ssl;" in source
     assert "proxy_pass http://127.0.0.1:{{ node_xui_internal_port }};" in source
@@ -126,3 +124,14 @@ def test_resolved_inbound_values_are_passed_to_agent_and_smoke_roles() -> None:
     assert "vpn_agent_resolved_instances:" in reconcile
     assert "vpn_agent_resolved_instances | default(vpn_agent_instances)" in agent
     assert "vpn_agent_resolved_instances | default(vpn_agent_instances)" in smoke
+
+
+def test_reality_targets_are_probed_before_inbound_reconcile() -> None:
+    tasks = (ANSIBLE / "roles/xui_inbounds/tasks/main.yml").read_text(encoding="utf-8")
+    tls_probe = tasks.index("Verify declared REALITY targets with Xray TLS probe")
+    alpn_probe = tasks.index("Verify declared REALITY targets negotiate HTTP/2")
+    reconcile = tasks.index("Reconcile declared x-ui inbounds")
+    assert tls_probe < reconcile
+    assert alpn_probe < reconcile
+    assert "tls\n      - ping" in tasks
+    assert "ALPN protocol: h2" in tasks
