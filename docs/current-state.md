@@ -63,6 +63,14 @@ Billing и Telegram Bot остались активны; существующи�
 сохранены. Перед migration создан резервный дамп Billing и сохранены предыдущие
 systemd units. Реальные grant, suspend и payment при smoke-проверке не выполнялись.
 
+Core обновлён до release `3ebc676`: subscription endpoint добавляет стандартное
+оформление Happ без Provider ID. Live-smoke существующей активной подписки
+подтвердил `profile-title`, почасовое обновление, точный `expire`, Telegram-ссылки,
+announcement и пользовательские названия `🇳🇱 Нидерланды-N` / `🇳🇱 Белые
+списки`. Параметры подключения не перестраиваются — меняется только URI fragment
+после `#`. Перед обновлением создан проверенный PostgreSQL dump, а wheel
+предыдущего release сохранён для rollback.
+
 ## Публичные порты canary-ноды
 
 | Порт | Назначение | Статус |
@@ -151,6 +159,11 @@ report.
   endpoints order status и admin actions, сохранность существующих customers,
   orders, notification и UI-state, а также отсутствие warning после startup.
   Изменяющие admin-операции на реальных пользователях при smoke не выполнялись.
+- Production smoke Core release `3ebc676` подтвердил `200 OK` для существующей
+  подписки, все стандартные Happ headers, четыре опубликованных URI с новыми
+  названиями, повторное подключение Node Agent по WSS и зелёный штатный
+  healthcheck. Фактическое отображение после refresh в приложении Happ остаётся
+  отдельной клиентской проверкой.
 - Ранее оператор подтвердил импорт всех трёх URI в Happ. Последняя повторная
   проверка показывает работу только gRPC; серверный Xray E2E для XHTTP direct и
   VLESS TCP при этом проходит. Текущая гипотеза — Reality compatibility gate
