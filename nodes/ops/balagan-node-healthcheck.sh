@@ -3,9 +3,12 @@ set -euo pipefail
 
 xray_binary="${BALAGAN_XRAY_BINARY:-/usr/local/x-ui/bin/xray-linux-amd64}"
 xray_config="${BALAGAN_XRAY_CONFIG:-/usr/local/x-ui/bin/config.json}"
-vpn_agent_services="${BALAGAN_VPN_AGENT_SERVICES:-vpn-agent@xhttp-direct vpn-agent@grpc}"
-vpn_agent_health_urls="${BALAGAN_VPN_AGENT_HEALTH_URLS:-http://127.0.0.1:9101/health http://127.0.0.1:9103/health}"
-required_data_ports="${BALAGAN_REQUIRED_DATA_PORTS:-443 9443}"
+vpn_agent_services="${BALAGAN_VPN_AGENT_SERVICES:-vpn-agent@xhttp-direct vpn-agent@grpc vpn-agent@vless-tcp}"
+vpn_agent_health_urls="${BALAGAN_VPN_AGENT_HEALTH_URLS:-http://127.0.0.1:9101/health http://127.0.0.1:9103/health http://127.0.0.1:9104/health}"
+required_data_ports="${BALAGAN_REQUIRED_DATA_PORTS:-8443 9443 10443}"
+required_public_ports="${BALAGAN_REQUIRED_PUBLIC_PORTS:-80 443 2053}"
+node_domain="${BALAGAN_NODE_DOMAIN:-}"
+panel_path="${BALAGAN_PANEL_PATH:-}"
 
 read -r -a service_names <<<"$vpn_agent_services"
 systemctl is-active --quiet x-ui balagan-node-agent "${service_names[@]}"
@@ -22,6 +25,35 @@ for port in $required_data_ports; do
     exit 1
   fi
 done
+
+for port in $required_public_ports; do
+  if ! ss -lntH | awk '{print $4}' | grep -Eq "(^|:)${port}$"; then
+    echo "Required public listener is missing on port ${port}" >&2
+    exit 1
+  fi
+done
+
+if ! ss -lntH | awk '{print $4}' | grep -Eq '^127\.0\.0\.1:2054$'; then
+  echo "Internal 3x-ui listener is missing on 127.0.0.1:2054" >&2
+  exit 1
+fi
+
+if ss -lntH | awk '{print $4}' | grep -Eq '(^0\.0\.0\.0:|^\[::\]:|^\*:|^:::?)2054$'; then
+  echo "Internal 3x-ui listener is exposed publicly on port 2054" >&2
+  exit 1
+fi
+
+if [[ -n "$node_domain" ]]; then
+  curl --fail --silent --show-error --max-time 10 \
+    --resolve "${node_domain}:443:127.0.0.1" \
+    "https://${node_domain}/" >/dev/null
+fi
+
+if [[ -n "$node_domain" && -n "$panel_path" ]]; then
+  curl --fail --silent --show-error --max-time 10 \
+    --resolve "${node_domain}:2053:127.0.0.1" \
+    "https://${node_domain}:2053/${panel_path#/}" >/dev/null
+fi
 
 if ss -lntH | awk '{print $4}' | grep -Eq '(^|:)2096$'; then
   echo "Unexpected public 3x-ui subscription listener on port 2096" >&2

@@ -13,6 +13,7 @@ REPO = Path(__file__).resolve().parents[3]
 ANSIBLE = REPO / "nodes/ansible"
 NODE_AGENT_TEMPLATES = ANSIBLE / "roles/node_agent/templates"
 NODE_HEALTHCHECK = REPO / "nodes/ops/balagan-node-healthcheck.sh"
+NODE_DEPLOY = REPO / "nodes/ansible/bin/deploy-node"
 BASH = shutil.which("bash")
 assert BASH is not None
 
@@ -82,9 +83,22 @@ def test_node_healthcheck_has_valid_shell_syntax() -> None:
     assert "vpn-agent@xhttp-direct" in source
     assert "vpn-agent@grpc" in source
     assert "9103/health" in source
+    assert "8443" in source
     assert "9443" in source
+    assert "10443" in source
+    assert "2053" in source
+    assert "127\\.0\\.0\\.1:2054" in source
     assert "2096" in source
     assert "run -test" in source
+
+
+def test_one_click_node_deploy_has_valid_shell_syntax() -> None:
+    subprocess.run([BASH, "-n", str(NODE_DEPLOY)], check=True)
+    source = NODE_DEPLOY.read_text(encoding="utf-8")
+    assert "playbooks/site.yml" in source
+    assert "playbooks/upgrade-canary.yml" in source
+    assert "vpn_agent_wheel_sha256=" in source
+    assert "node_agent_wheel_sha256=" in source
 
 
 def test_local_token_uses_shared_read_only_group() -> None:

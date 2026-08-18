@@ -1,0 +1,10 @@
+---
+node_healthcheck_script_source: "{{ playbook_dir }}/../../ops/balagan-node-healthcheck.sh"
+node_healthcheck_service_source: "{{ playbook_dir }}/../../ops/balagan-node-healthcheck.service"
+node_healthcheck_timer_source: "{{ playbook_dir }}/../../ops/balagan-node-healthcheck.timer"
+node_healthcheck_xui_config_path: /opt/xui_api_config.json
+node_healthcheck_required_public_ports:
+  - 80
+  - 443
+  - 2053
+

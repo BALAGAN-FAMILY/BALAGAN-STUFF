@@ -1,0 +1,83 @@
+---
+# Copy outside Git, replace every placeholder, then encrypt secrets with Vault.
+node_domain: vpn-node.example
+node_acme_email: operator@example.com
+node_agent_core_url: https://core.example
+node_agent_name: vpn-node-example
+
+vpn_agent_instances:
+  - instance_id: xhttp-direct
+    enabled: true
+    profile: xhttp-direct
+    api_port: 9101
+    inbound_template: inbound-xhttp.yml.j2
+    inbound:
+      id: 0
+      protocol: vless
+      listen: {host: 0.0.0.0, port: 8443}
+      public: {host: vpn-node.example, port: 8443}
+      network: xhttp
+      security: reality
+      xhttp:
+        path: /replace-with-random-xhttp-path
+        host: vpn-node.example
+        mode: auto
+      reality:
+        sni: replace-with-allowed-reality-target.example
+        fingerprint: chrome
+
+  - instance_id: grpc
+    enabled: true
+    profile: grpc
+    api_port: 9103
+    inbound_template: inbound-grpc.yml.j2
+    inbound:
+      id: 0
+      protocol: vless
+      listen: {host: 0.0.0.0, port: 9443}
+      public: {host: vpn-node.example, port: 9443}
+      network: grpc
+      security: tls
+      tls:
+        sni: vpn-node.example
+      grpc: {multi_mode: false}
+      client: {alpn: h2, fingerprint: chrome}
+
+  - instance_id: vless-tcp
+    enabled: true
+    profile: vless-tcp
+    api_port: 9104
+    inbound_template: inbound-vless.yml.j2
+    inbound:
+      id: 0
+      protocol: vless
+      listen: {host: 0.0.0.0, port: 10443}
+      public: {host: vpn-node.example, port: 10443}
+      network: tcp
+      security: reality
+      reality:
+        sni: replace-with-allowed-reality-target.example
+        fingerprint: chrome
+      client: {flow: xtls-rprx-vision, fingerprint: chrome}
+
+  - instance_id: xhttp-cdn
+    enabled: false
+    profile: xhttp-cdn
+    api_port: 9102
+    inbound_template: inbound-cdn.yml.j2
+    inbound:
+      id: 0
+      protocol: vless
+      listen: {host: 127.0.0.1, port: 8003}
+      public: {host: disabled.example, port: 443}
+      network: xhttp
+      security: none
+      xhttp: {path: /disabled, host: disabled.example, mode: auto}
+
+# Put these values in this private file or an encrypted vars file included by it.
+vpn_agent_local_token: replace-with-at-least-32-random-characters
+node_agent_enrollment_token: replace-with-one-time-enrollment-token
+xui_panel_username: replace-with-random-operator-name
+xui_panel_password: replace-with-at-least-20-random-characters
+xui_panel_base_path: /replace-with-random-secret-path/
+

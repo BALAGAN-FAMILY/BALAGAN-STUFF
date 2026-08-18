@@ -16,6 +16,7 @@ def test_numbered_bootstrap_playbooks_are_serial_and_fatal() -> None:
         "04-x-ui-install",
         "05-vpn-agent",
         "06-node-agent",
+        "07-smoke-test",
     ):
         document = yaml.safe_load(
             (ANSIBLE / "playbooks" / f"{number}.yml").read_text(encoding="utf-8")
@@ -57,6 +58,8 @@ def test_tls_uses_webroot_and_multi_service_renew_hook() -> None:
     ).read_text(encoding="utf-8")
     assert "--webroot" in tasks
     assert "--standalone" not in tasks
+    assert "certbot" in tasks and "reconfigure" in tasks
+    assert "authenticator = standalone" in tasks
     assert "certbot.timer" in tasks
     assert "node_tls_reload_services" in hook
 
@@ -88,3 +91,24 @@ def test_xui_is_pinned_and_published_only_through_nginx() -> None:
     assert "install.sh" not in tasks
     assert "no_log: true" in tasks
     assert "subEnable" in tasks
+
+
+def test_site_runs_clean_install_in_numbered_order() -> None:
+    site = yaml.safe_load((ANSIBLE / "playbooks/site.yml").read_text(encoding="utf-8"))
+    assert [item["import_playbook"] for item in site] == [
+        "01-prepare-ubuntu.yml",
+        "02-certbot.yml",
+        "03-nginx.yml",
+        "04-x-ui-install.yml",
+        "05-vpn-agent.yml",
+        "06-node-agent.yml",
+        "07-smoke-test.yml",
+    ]
+
+
+def test_legacy_upgrade_moves_xray_before_nginx_claims_443() -> None:
+    upgrade = yaml.safe_load(
+        (ANSIBLE / "playbooks/upgrade-canary.yml").read_text(encoding="utf-8")
+    )
+    order = [item["import_playbook"] for item in upgrade]
+    assert order.index("05-vpn-agent.yml") < order.index("03-nginx.yml")

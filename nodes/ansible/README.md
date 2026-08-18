@@ -10,11 +10,13 @@ loopback ports и создаёт descriptors для единого Node Agent.
 - management API слушают только `127.0.0.1`;
 - секрет находится в Ansible Vault и не записывается в обычные vars;
 - rollout использует `serial: 1`, `max_fail_percentage: 0`;
-- playbook не создаёт inbound в x-ui и не исполняет remote shell из Core.
+- inbound создаются и обновляются идемпотентно через локальный x-ui API;
+- playbook не исполняет remote shell из Core.
 
-Пример gRPC объявляет отдельный публичный listener `9443/tcp`. XHTTP direct
-остаётся на `443/tcp`; оба транспорта используют одно DNS-имя ноды, поскольку
-порт является частью endpoint, а не DNS.
+Одна нода использует одно DNS-имя. Сайт занимает `443/tcp`, публичная панель
+3x-ui — `2053/tcp`, XHTTP direct — `8443/tcp`, gRPC TLS — `9443/tcp`, VLESS
+TCP+REALITY — `10443/tcp`. Внутренний HTTP x-ui доступен только на
+`127.0.0.1:2054`; CDN-профиль выключен.
 
 Из архива `vpn-ansible (1).zip` добавлена отдельная роль `xhttp_proxy` для
 CDN/XHTTP reverse proxy. Она принимает только loopback upstreams, не содержит
@@ -34,6 +36,22 @@ production inventory и требует заранее выпущенный TLS-�
 `health_retries` и `health_delay_seconds` ограничивают время такой проверки;
 обычный production release использует безопасные значения по умолчанию.
 
+Полная чистая установка запускается одним wrapper-скриптом. Он собирает оба
+Python wheel во временную директорию, вычисляет SHA-256 и передаёт pinned
+артефакты в последовательность `01`–`07`:
+
+```bash
+export BALAGAN_INVENTORY=/private/balagan/hosts.ini
+export BALAGAN_VARS_FILE=/private/balagan/node.yml
+export BALAGAN_VAULT_PASSWORD_FILE=/private/balagan/vault-password
+nodes/ansible/bin/deploy-node clean
+```
+
+Для существующей legacy-ноды используется `deploy-node upgrade`: этот вариант
+сначала переносит Xray с `443`, затем отдаёт порт сайту. Шаблон приватных
+переменных находится в `inventory/node-vars.yml.example`. Секреты и production
+inventory в Git не добавляются.
+
 Подготовка без deployment:
 
 ```bash
@@ -52,5 +70,5 @@ ANSIBLE_CONFIG=nodes/ansible/ansible.cfg \
   ansible-playbook -i localhost, nodes/ansible/playbooks/rehearse-node-update.yml
 ```
 
-Перед реальным запуском нужны отдельное подтверждение, реальный inventory,
-Vault secret и проверенный wheel digest.
+Перед реальным запуском нужны отдельное подтверждение, приватный inventory и
+Vault secrets. Wrapper сам собирает и проверяет digest wheel-файлов.

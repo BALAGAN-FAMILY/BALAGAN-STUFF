@@ -78,6 +78,28 @@
   register: node_certbot_result
   changed_when: "'Certificate not yet due for renewal' not in node_certbot_result.stdout"
 
+- name: Inspect persisted Certbot renewal method
+  ansible.builtin.slurp:
+    src: "/etc/letsencrypt/renewal/{{ node_domain }}.conf"
+  register: node_certbot_renewal_config
+  no_log: true
+
+- name: Migrate an existing standalone renewal to webroot
+  ansible.builtin.command:
+    argv:
+      - certbot
+      - reconfigure
+      - --non-interactive
+      - --cert-name
+      - "{{ node_domain }}"
+      - --webroot
+      - --webroot-path
+      - "{{ node_acme_webroot }}"
+  when: >-
+    (node_certbot_renewal_config.content | b64decode)
+    is search('(?m)^authenticator = standalone$')
+  changed_when: true
+
 - name: Create Certbot deploy hook directory
   ansible.builtin.file:
     path: /etc/letsencrypt/renewal-hooks/deploy
@@ -111,4 +133,3 @@
       - -in
       - "/etc/letsencrypt/live/{{ node_domain }}/fullchain.pem"
   changed_when: false
-

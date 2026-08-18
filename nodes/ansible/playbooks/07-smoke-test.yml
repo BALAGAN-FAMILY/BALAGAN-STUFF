@@ -1,0 +1,11 @@
+---
+- name: 7. Verify website panel protocols and agent chain
+  hosts: vpn_nodes
+  become: true
+  gather_facts: false
+  serial: 1
+  max_fail_percentage: 0
+  any_errors_fatal: true
+  roles:
+    - node_smoke
+

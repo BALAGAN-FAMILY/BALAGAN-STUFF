@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  printf 'Usage: BALAGAN_INVENTORY=/private/hosts.ini BALAGAN_VARS_FILE=/private/node.yml %s clean|upgrade [ansible options]\n' "$0" >&2
+}
+
+if [[ $# -lt 1 || ( "$1" != "clean" && "$1" != "upgrade" ) ]]; then
+  usage
+  exit 2
+fi
+
+mode="$1"
+shift
+inventory="${BALAGAN_INVENTORY:?Set BALAGAN_INVENTORY to a private inventory file}"
+vars_file="${BALAGAN_VARS_FILE:?Set BALAGAN_VARS_FILE to a private node vars file}"
+python_bin="${BALAGAN_PYTHON:-python3.12}"
+ansible_playbook="${BALAGAN_ANSIBLE_PLAYBOOK:-ansible-playbook}"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ansible_dir="$(cd "${script_dir}/.." && pwd)"
+repo_dir="$(cd "${ansible_dir}/../.." && pwd)"
+artifact_dir="$(mktemp -d "${TMPDIR:-/tmp}/balagan-node-artifacts.XXXXXX")"
+
+cleanup() {
+  rm -rf -- "$artifact_dir"
+}
+trap cleanup EXIT
+
+mkdir -p "$artifact_dir/vpn-agent" "$artifact_dir/node-agent"
+
+"$python_bin" -m build --wheel --outdir "$artifact_dir/vpn-agent" "$repo_dir/nodes/vpn-agent"
+"$python_bin" -m build --wheel --outdir "$artifact_dir/node-agent" "$repo_dir/nodes/node-agent"
+
+vpn_wheel="$(find "$artifact_dir/vpn-agent" -maxdepth 1 -type f -name '*.whl' -print -quit)"
+node_wheel="$(find "$artifact_dir/node-agent" -maxdepth 1 -type f -name '*.whl' -print -quit)"
+test -n "$vpn_wheel"
+test -n "$node_wheel"
+
+digest() {
+  "$python_bin" -c 'import hashlib, pathlib, sys; print("sha256:" + hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$1"
+}
+
+playbook="$ansible_dir/playbooks/site.yml"
+if [[ "$mode" == "upgrade" ]]; then
+  playbook="$ansible_dir/playbooks/upgrade-canary.yml"
+fi
+
+ansible_args=(
+  --inventory "$inventory"
+  --extra-vars "@$vars_file"
+  --extra-vars "vpn_agent_wheel_path=$vpn_wheel"
+  --extra-vars "vpn_agent_wheel_sha256=$(digest "$vpn_wheel")"
+  --extra-vars "node_agent_wheel_path=$node_wheel"
+  --extra-vars "node_agent_wheel_sha256=$(digest "$node_wheel")"
+)
+
+if [[ -n "${BALAGAN_VAULT_PASSWORD_FILE:-}" ]]; then
+  ansible_args+=(--vault-password-file "$BALAGAN_VAULT_PASSWORD_FILE")
+fi
+
+ANSIBLE_CONFIG="$ansible_dir/ansible.cfg" "$ansible_playbook" \
+  "${ansible_args[@]}" "$@" "$playbook"

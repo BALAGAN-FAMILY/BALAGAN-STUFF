@@ -10,5 +10,7 @@ Management API inbound agents слушают только loopback. Canary deplo
 оставшихся production gates.
 
 `balagan-node-healthcheck.timer` проверяет systemd services, loopback API
-XHTTP/gRPC adapters, Xray config, data-plane listeners `443`/`9443` и отсутствие
-встроенного subscription listener 3x-ui на `2096`.
+XHTTP/gRPC/VLESS adapters, Xray config, data-plane listeners
+`8443`/`9443`/`10443`, сайт на `443`, публичную TLS-панель 3x-ui на `2053`,
+loopback-панель на `2054` и отсутствие встроенного subscription listener на
+`2096`.

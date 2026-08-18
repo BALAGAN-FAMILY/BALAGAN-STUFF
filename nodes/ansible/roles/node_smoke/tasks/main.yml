@@ -1,0 +1,71 @@
+---
+- name: Select enabled inbound adapters for health verification
+  ansible.builtin.set_fact:
+    node_healthcheck_instances: >-
+      {{ (vpn_agent_instances | rejectattr('enabled', 'defined') | list)
+         + (vpn_agent_instances | selectattr('enabled', 'defined') | selectattr('enabled', 'equalto', true) | list) }}
+
+- name: Validate healthcheck declaration
+  ansible.builtin.assert:
+    that:
+      - node_healthcheck_instances | length > 0
+      - node_healthcheck_instances | map(attribute='api_port') | list | unique | length == node_healthcheck_instances | length
+      - node_healthcheck_instances | map(attribute='inbound.listen.port') | list | unique | length == node_healthcheck_instances | length
+      - node_domain is match('^[a-z0-9][a-z0-9.-]{2,252}$')
+    fail_msg: Healthcheck requires unique enabled adapter and data-plane ports.
+
+- name: Read private x-ui API configuration for the panel path
+  ansible.builtin.slurp:
+    src: "{{ node_healthcheck_xui_config_path }}"
+  register: node_healthcheck_xui_config_raw
+  no_log: true
+
+- name: Resolve the private panel path without exposing the API token
+  ansible.builtin.set_fact:
+    node_healthcheck_panel_path: >-
+      {{ (node_healthcheck_xui_config_raw.content | b64decode | from_json).web_base_path }}
+  no_log: true
+
+- name: Install node healthcheck executable
+  ansible.builtin.copy:
+    src: "{{ node_healthcheck_script_source }}"
+    dest: /usr/local/sbin/balagan-node-healthcheck
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install node healthcheck environment
+  ansible.builtin.template:
+    src: node-healthcheck.env.j2
+    dest: /etc/balagan/node-healthcheck.env
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Install node healthcheck systemd units
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - src: "{{ node_healthcheck_service_source }}"
+      dest: balagan-node-healthcheck.service
+    - src: "{{ node_healthcheck_timer_source }}"
+      dest: balagan-node-healthcheck.timer
+
+- name: Run the complete local node smoke test
+  ansible.builtin.command:
+    argv:
+      - /usr/local/sbin/balagan-node-healthcheck
+  changed_when: false
+
+- name: Enable periodic node health verification
+  ansible.builtin.systemd:
+    name: balagan-node-healthcheck.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
