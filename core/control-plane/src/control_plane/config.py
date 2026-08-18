@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     heartbeat_interval_seconds: int = Field(default=20, ge=5)
     offline_after_seconds: int = Field(default=90, ge=15)
     reconcile_interval_seconds: int = Field(default=21_600, ge=1)
+    entitlement_scan_interval_seconds: int = Field(default=30, ge=5)
     command_deadline_seconds: int = Field(default=3_600, ge=30)
     client_config_fernet_key: SecretStr | None = None
     background_workers: bool = True

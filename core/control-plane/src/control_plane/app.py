@@ -47,6 +47,9 @@ def create_app(
                     public_url=config.public_url,
                     command_deadline_seconds=config.command_deadline_seconds,
                     reconcile_interval_seconds=config.reconcile_interval_seconds,
+                    entitlement_scan_interval_seconds=(
+                        config.entitlement_scan_interval_seconds
+                    ),
                     config_cipher=config_cipher,
                     offline_after_seconds=config.offline_after_seconds,
                 )

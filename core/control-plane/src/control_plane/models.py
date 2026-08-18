@@ -39,10 +39,12 @@ class TimestampMixin:
 
 class User(TimestampMixin, Base):
     __tablename__ = "users"
+    __table_args__ = (Index("ix_users_active_expiry", "status", "expires_at"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     generation: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deletion_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

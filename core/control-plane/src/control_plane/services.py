@@ -77,7 +77,8 @@ class CoreService:
         expires_at: datetime | None = None,
         labels: dict[str, str] | None = None,
     ) -> tuple[User, str]:
-        user = User(status="active", generation=1)
+        normalized_expiry = self._future_expiry(expires_at) if expires_at else None
+        user = User(status="active", generation=1, expires_at=normalized_expiry)
         raw_token = secrets.token_urlsafe(32)
         user.subscription = Subscription(
             token_hash=token_hash(raw_token), status="active"
@@ -92,7 +93,9 @@ class CoreService:
                 "user_id": user.id,
                 "user_generation": user.generation,
                 "enabled": True,
-                "expires_at": timestamp(expires_at) if expires_at else None,
+                "expires_at": (
+                    timestamp(normalized_expiry) if normalized_expiry else None
+                ),
                 "labels": labels or {},
             },
         )
@@ -101,6 +104,52 @@ class CoreService:
         )
         self.session.commit()
         return user, raw_token
+
+    def set_entitlement(
+        self,
+        user_id: str,
+        *,
+        expires_at: datetime,
+        labels: dict[str, str] | None = None,
+    ) -> User:
+        user = self._user(user_id)
+        if user.status in {"deleting", "deleted"}:
+            raise InvalidTransition(f"cannot renew user in {user.status}")
+        normalized_expiry = self._future_expiry(expires_at)
+        if user.status == "active" and user.expires_at == normalized_expiry:
+            return user
+
+        before = {
+            "status": user.status,
+            "expires_at": timestamp(user.expires_at) if user.expires_at else None,
+        }
+        user.status = "active"
+        user.expires_at = normalized_expiry
+        user.suspended_at = None
+        user.deletion_due_at = None
+        user.subscription.status = "active"
+        self._fanout(
+            user,
+            command_type="user.upsert",
+            desired_status="active",
+            user_payload={
+                "user_id": user.id,
+                "user_generation": user.generation,
+                "enabled": True,
+                "expires_at": timestamp(normalized_expiry),
+                "labels": labels or {},
+            },
+        )
+        self._audit(
+            "api",
+            "user.entitlement.set",
+            "user",
+            user.id,
+            before,
+            {"status": user.status, "expires_at": timestamp(normalized_expiry)},
+        )
+        self.session.commit()
+        return user
 
     def suspend_user(self, user_id: str, now: datetime | None = None) -> User:
         user = self._user(user_id)
@@ -161,6 +210,19 @@ class CoreService:
             )
             self._finalize_deleted_if_complete(user)
         self.session.commit()
+        return len(users)
+
+    def suspend_expired_users(self, now: datetime | None = None) -> int:
+        moment = now or utcnow()
+        users = self.session.scalars(
+            select(User).where(
+                User.status == "active",
+                User.expires_at.is_not(None),
+                User.expires_at <= moment,
+            )
+        ).all()
+        for user in users:
+            self.suspend_user(user.id, now=moment)
         return len(users)
 
     def force_delete_user(self, user_id: str) -> User:
@@ -474,6 +536,7 @@ class CoreService:
                 ].append((assignment, inbound))
         for (node_id, user_id, generation, command_type), items in grouped.items():
             node = self._node(node_id)
+            current_user = self._user(user_id)
             node.desired_revision += 1
             targets = [inbound.instance_id for _, inbound in items]
             for assignment, _ in items:
@@ -484,12 +547,14 @@ class CoreService:
                     "user_id": user_id,
                     "user_generation": generation,
                     "enabled": True,
-                    "expires_at": None,
+                    "expires_at": (
+                        timestamp(current_user.expires_at)
+                        if current_user.expires_at
+                        else None
+                    ),
                     "labels": {},
                 }
-            self._queue_command(
-                node, self._user(user_id), command_type, targets, user_payload
-            )
+            self._queue_command(node, current_user, command_type, targets, user_payload)
         self.session.commit()
         return len(grouped)
 
@@ -585,7 +650,9 @@ class CoreService:
                     "user_id": user.id,
                     "user_generation": user.generation,
                     "enabled": True,
-                    "expires_at": None,
+                    "expires_at": (
+                        timestamp(user.expires_at) if user.expires_at else None
+                    ),
                     "labels": {},
                 },
             )
@@ -637,6 +704,16 @@ class CoreService:
         self.session.add(command)
         self.session.add(CommandOutbox(command_id=command_id))
         return command
+
+    @staticmethod
+    def _future_expiry(value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise InvalidTransition("expires_at must include a timezone")
+        now = utcnow()
+        normalized = value.astimezone(now.tzinfo)
+        if normalized <= now:
+            raise InvalidTransition("expires_at must be in the future")
+        return normalized
 
     def _finalize_deleted_if_complete(self, user: User) -> None:
         assignments = self.session.scalars(

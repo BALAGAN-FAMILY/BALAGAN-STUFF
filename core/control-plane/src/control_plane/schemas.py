@@ -32,8 +32,16 @@ class UserResponse(BaseModel):
     user_id: str
     status: str
     generation: int
+    expires_at: datetime | None
     subscription_url: str
     subscription_token: str | None = None
+
+
+class SetEntitlementRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expires_at: datetime
+    labels: dict[str, str] = Field(default_factory=dict)
 
 
 class EnrollmentNode(BaseModel):

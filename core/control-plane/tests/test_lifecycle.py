@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from control_plane.app import create_app
-from control_plane.models import ClientConfig, Command, UserAssignment, utcnow
+from control_plane.models import ClientConfig, Command, User, UserAssignment, utcnow
+from control_plane.services import InvalidTransition
 
 from .helpers import capability_payload, seeded_service, validate_control_message
 
@@ -150,3 +152,105 @@ def test_retention_delete_revokes_subscription_with_410(
     with TestClient(app) as client:
         response = client.get(f"/subscriptions/{raw_token}")
     assert response.status_code == 410
+
+
+def test_entitlement_expiry_is_durable_and_automatically_suspends(
+    session_factory,
+) -> None:
+    service, _, session = seeded_service(session_factory, "test-xhttp")
+    expiry = utcnow() + timedelta(days=30)
+    user, _ = service.create_user(expires_at=expiry)
+    session.expire_all()
+    stored = session.get(User, user.id)
+    assert stored is not None
+    assert stored.expires_at is not None
+    assert stored.expires_at.replace(tzinfo=UTC) == expiry
+
+    assert service.suspend_expired_users(now=expiry - timedelta(seconds=1)) == 0
+    assert service.suspend_expired_users(now=expiry) == 1
+    assert stored.status == "suspended"
+    assert stored.deletion_due_at == expiry + timedelta(days=30)
+
+
+def test_paid_renewal_reuses_identity_and_updates_all_inbounds(session_factory) -> None:
+    service, _, session = seeded_service(
+        session_factory, "test-xhttp", "test-grpc"
+    )
+    first_expiry = utcnow() + timedelta(days=30)
+    user, _ = service.create_user(expires_at=first_expiry)
+    original_id = user.id
+    original_generation = user.generation
+    service.suspend_user(user.id)
+
+    renewed_expiry = utcnow() + timedelta(days=90)
+    renewed = service.set_entitlement(
+        user.id,
+        expires_at=renewed_expiry,
+        labels={"order_id": "synthetic-order"},
+    )
+    assert renewed.id == original_id
+    assert renewed.generation == original_generation
+    assert renewed.status == "active"
+    assert renewed.expires_at == renewed_expiry
+    assert renewed.suspended_at is None
+    assert renewed.deletion_due_at is None
+
+    command = session.scalars(
+        select(Command)
+        .where(Command.user_id == user.id, Command.command_type == "user.upsert")
+        .order_by(Command.created_at.desc())
+    ).first()
+    assert command is not None
+    assert command.payload["payload"]["user"]["expires_at"] == (
+        renewed_expiry.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    )
+    assert command.payload["payload"]["target_inbound_instance_ids"] == [
+        "test-grpc",
+        "test-xhttp",
+    ]
+
+
+def test_entitlement_rejects_naive_or_past_expiry(session_factory) -> None:
+    service, _, _ = seeded_service(session_factory, "test-xhttp")
+    user, _ = service.create_user()
+    with pytest.raises(InvalidTransition, match="timezone"):
+        service.set_entitlement(user.id, expires_at=utcnow().replace(tzinfo=None))
+    with pytest.raises(InvalidTransition, match="future"):
+        service.set_entitlement(user.id, expires_at=utcnow() - timedelta(seconds=1))
+
+
+def test_entitlement_api_updates_expiry_idempotently(settings, engine) -> None:
+    app = create_app(settings, engine=engine)
+    headers = {"X-Admin-Key": "synthetic-admin-key"}
+    initial_expiry = utcnow() + timedelta(days=30)
+    renewed_expiry = utcnow() + timedelta(days=120)
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/v1/users",
+            headers=headers,
+            json={"expires_at": initial_expiry.isoformat(), "labels": {}},
+        )
+        assert created.status_code == 201
+        user_id = created.json()["user_id"]
+        returned_initial = datetime.fromisoformat(
+            created.json()["expires_at"].replace("Z", "+00:00")
+        )
+        assert returned_initial == initial_expiry
+
+        payload = {
+            "expires_at": renewed_expiry.isoformat(),
+            "labels": {"order_id": "synthetic-order"},
+        }
+        first = client.put(
+            f"/api/v1/users/{user_id}/entitlement", headers=headers, json=payload
+        )
+        repeated = client.put(
+            f"/api/v1/users/{user_id}/entitlement", headers=headers, json=payload
+        )
+    assert first.status_code == 200
+    assert repeated.status_code == 200
+    assert first.json()["user_id"] == repeated.json()["user_id"] == user_id
+    returned_renewed = datetime.fromisoformat(
+        first.json()["expires_at"].replace("Z", "+00:00")
+    )
+    assert returned_renewed == renewed_expiry

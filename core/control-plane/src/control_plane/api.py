@@ -33,6 +33,7 @@ from .schemas import (
     EnrollmentTokenRequest,
     EnrollmentTokenResponse,
     NodeResponse,
+    SetEntitlementRequest,
     UserResponse,
 )
 from .services import CoreService, InvalidTransition, NotFound
@@ -148,6 +149,20 @@ def build_router(
     ) -> UserResponse:
         try:
             return _user_response(settings, service(session).enable_user(user_id))
+        except Exception as exc:
+            _raise_domain(exc)
+
+    @admin.put("/users/{user_id}/entitlement", response_model=UserResponse)
+    def set_entitlement(
+        user_id: str,
+        request: SetEntitlementRequest,
+        session: Session = Depends(get_session),
+    ) -> UserResponse:
+        try:
+            user = service(session).set_entitlement(
+                user_id, expires_at=request.expires_at, labels=request.labels
+            )
+            return _user_response(settings, user)
         except Exception as exc:
             _raise_domain(exc)
 
@@ -339,6 +354,7 @@ def _user_response(
         user_id=user.id,
         status=user.status,
         generation=user.generation,
+        expires_at=user.expires_at,
         subscription_url=f"{settings.public_url}/subscriptions/{token_fragment}",
         subscription_token=raw_token,
     )

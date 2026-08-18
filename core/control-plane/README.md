@@ -4,6 +4,21 @@ FastAPI Core для MVP: PostgreSQL desired state, transactional command outbox,
 node-initiated WebSocket gateway, enrollment, reconciliation и стабильные
 subscription URL.
 
+## Entitlement lifecycle
+
+Core хранит абсолютный `users.expires_at`. Создание пользователя принимает
+необязательный срок, а `PUT /api/v1/users/{user_id}/entitlement` идемпотентно
+устанавливает новый срок и восстанавливает suspended-пользователя с прежними
+UUID и subscription URL. Background worker каждые 30 секунд переводит истёкших
+активных пользователей в `suspended`; через существующий retention lifecycle
+через 30 дней начинается удаление.
+
+Перед запуском версии с entitlement необходимо применить migration `0002`:
+
+```bash
+.venv/bin/alembic -c core/control-plane/alembic.ini upgrade head
+```
+
 ## Безопасность границ
 
 - VPN traffic через Core не проходит.
