@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+test "${RENEWED_LINEAGE:-}" = "/etc/letsencrypt/live/{{ node_domain }}" || exit 0
+{% for service in node_tls_reload_services %}
+if systemctl cat {{ service }}.service >/dev/null 2>&1; then
+    systemctl try-reload-or-restart {{ service }}.service
+fi
+{% endfor %}
+

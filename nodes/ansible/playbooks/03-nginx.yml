@@ -1,0 +1,11 @@
+---
+- name: 3. Reserve HTTPS port 443 for the node website
+  hosts: vpn_nodes
+  become: true
+  gather_facts: false
+  serial: 1
+  max_fail_percentage: 0
+  any_errors_fatal: true
+  roles:
+    - node_web
+

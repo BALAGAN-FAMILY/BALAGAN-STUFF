@@ -1,0 +1,6 @@
+---
+node_domain: ""
+node_acme_webroot: /var/www/acme
+node_web_root: /var/www/balagan-placeholder
+node_web_title: BALAGAN
+

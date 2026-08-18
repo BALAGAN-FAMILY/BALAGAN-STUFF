@@ -1,0 +1,11 @@
+---
+- name: 1. Prepare a clean Ubuntu VPN node
+  hosts: vpn_nodes
+  become: true
+  gather_facts: true
+  serial: 1
+  max_fail_percentage: 0
+  any_errors_fatal: true
+  roles:
+    - node_prepare
+

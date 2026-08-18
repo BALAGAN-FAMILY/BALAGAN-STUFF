@@ -1,0 +1,71 @@
+---
+- name: Validate placeholder website declaration
+  ansible.builtin.assert:
+    that:
+      - node_domain is match('^[a-z0-9][a-z0-9.-]{2,252}$')
+      - node_web_root is match('^/var/www/[A-Za-z0-9._/-]+$')
+    fail_msg: A valid node domain and static root are required.
+
+- name: Require an existing public certificate
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ node_domain }}/fullchain.pem"
+  register: node_web_certificate
+
+- name: Stop before replacing port 443 without TLS material
+  ansible.builtin.assert:
+    that:
+      - node_web_certificate.stat.exists
+    fail_msg: Run 02-certbot.yml before 03-nginx.yml.
+
+- name: Create placeholder website root
+  ansible.builtin.file:
+    path: "{{ node_web_root }}"
+    state: directory
+    owner: www-data
+    group: www-data
+    mode: "0755"
+
+- name: Install neutral placeholder page
+  ansible.builtin.template:
+    src: index.html.j2
+    dest: "{{ node_web_root }}/index.html"
+    owner: www-data
+    group: www-data
+    mode: "0644"
+  notify: Reload node website
+
+- name: Install node website configuration
+  ansible.builtin.template:
+    src: balagan-node.conf.j2
+    dest: /etc/nginx/sites-available/balagan-node.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload node website
+
+- name: Enable node website
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/balagan-node.conf
+    dest: /etc/nginx/sites-enabled/balagan-node.conf
+    state: link
+  notify: Reload node website
+
+- name: Disable bootstrap ACME-only site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/balagan-acme-bootstrap.conf
+    state: absent
+  notify: Reload node website
+
+- name: Validate final node Nginx configuration
+  ansible.builtin.command:
+    argv:
+      - nginx
+      - -t
+  changed_when: false
+
+- name: Enable final node website
+  ansible.builtin.systemd:
+    name: nginx
+    enabled: true
+    state: started
+

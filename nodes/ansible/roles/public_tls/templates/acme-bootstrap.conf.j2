@@ -1,0 +1,16 @@
+{{ ansible_managed | comment }}
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{ node_domain }};
+
+    location ^~ /.well-known/acme-challenge/ {
+        root {{ node_acme_webroot }};
+        default_type text/plain;
+    }
+
+    location / {
+        return 404;
+    }
+}
+

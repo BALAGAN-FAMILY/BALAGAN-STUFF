@@ -1,0 +1,6 @@
+---
+- name: Reload nginx for ACME
+  ansible.builtin.systemd:
+    name: nginx
+    state: reloaded
+

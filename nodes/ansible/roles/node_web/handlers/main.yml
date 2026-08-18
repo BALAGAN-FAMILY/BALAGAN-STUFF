@@ -1,0 +1,6 @@
+---
+- name: Reload node website
+  ansible.builtin.systemd:
+    name: nginx
+    state: reloaded
+

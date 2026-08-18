@@ -1,0 +1,19 @@
+---
+node_timezone: UTC
+node_public_data_ports:
+  - 8443
+  - 9443
+  - 10443
+node_base_packages:
+  - ca-certificates
+  - curl
+  - git
+  - gnupg
+  - openssl
+  - python3.12
+  - python3.12-venv
+  - rsync
+  - sqlite3
+  - ufw
+  - unzip
+

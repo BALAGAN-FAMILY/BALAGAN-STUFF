@@ -1,0 +1,95 @@
+---
+- name: Validate clean-node bootstrap declaration
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution == 'Ubuntu'
+      - ansible_distribution_version is version('24.04', '>=')
+      - node_public_data_ports | map('int') | list | unique | length == node_public_data_ports | length
+      - node_public_data_ports | map('int') | list == [8443, 9443, 10443]
+      - node_public_data_ports | map('int') | min >= 1024
+      - node_public_data_ports | map('int') | max <= 65535
+      - 443 not in node_public_data_ports | map('int') | list
+    fail_msg: Bootstrap requires Ubuntu 24.04+, unique high data ports and reserved HTTPS port 443.
+
+- name: Refresh apt metadata without unattended distribution upgrade
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install pinned bootstrap package set
+  ansible.builtin.apt:
+    name: "{{ node_base_packages }}"
+    state: present
+
+- name: Read configured timezone
+  ansible.builtin.command:
+    argv:
+      - timedatectl
+      - show
+      - --property=Timezone
+      - --value
+  register: node_current_timezone
+  changed_when: false
+
+- name: Configure node timezone
+  ansible.builtin.command:
+    argv:
+      - timedatectl
+      - set-timezone
+      - "{{ node_timezone }}"
+  when: node_current_timezone.stdout != node_timezone
+
+- name: Read UFW status
+  ansible.builtin.command:
+    argv:
+      - ufw
+      - status
+  register: node_ufw_status
+  changed_when: false
+
+- name: Allow required TCP services in UFW
+  ansible.builtin.command:
+    argv:
+      - ufw
+      - allow
+      - "{{ item }}"
+  loop:
+    - OpenSSH
+    - 80/tcp
+    - 443/tcp
+    - "{{ node_public_data_ports[0] }}/tcp"
+    - "{{ node_public_data_ports[1] }}/tcp"
+    - "{{ node_public_data_ports[2] }}/tcp"
+  register: node_ufw_rules
+  changed_when: "'Skipping adding existing rule' not in node_ufw_rules.stdout"
+
+- name: Set restrictive UFW defaults
+  ansible.builtin.command:
+    argv:
+      - ufw
+      - default
+      - "{{ item.policy }}"
+      - "{{ item.direction }}"
+  loop:
+    - {policy: deny, direction: incoming}
+    - {policy: allow, direction: outgoing}
+  register: node_ufw_defaults
+  changed_when: "'Default incoming policy changed' in node_ufw_defaults.stdout or 'Default outgoing policy changed' in node_ufw_defaults.stdout"
+
+- name: Enable UFW after SSH allowance is present
+  ansible.builtin.command:
+    argv:
+      - ufw
+      - --force
+      - enable
+  when: "'Status: inactive' in node_ufw_status.stdout"
+
+- name: Check whether an OS reboot is required
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: node_reboot_required
+
+- name: Report required reboot without performing it automatically
+  ansible.builtin.debug:
+    msg: Reboot is required and must be scheduled explicitly after bootstrap verification.
+  when: node_reboot_required.stat.exists

@@ -1,0 +1,11 @@
+---
+- name: 2. Provision renewable public TLS for the VPN node
+  hosts: vpn_nodes
+  become: true
+  gather_facts: false
+  serial: 1
+  max_fail_percentage: 0
+  any_errors_fatal: true
+  roles:
+    - public_tls
+

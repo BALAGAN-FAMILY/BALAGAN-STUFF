@@ -1,0 +1,114 @@
+---
+- name: Validate public TLS declaration
+  ansible.builtin.assert:
+    that:
+      - node_domain is match('^[a-z0-9][a-z0-9.-]{2,252}$')
+      - node_tls_reload_services | length > 0
+      - node_tls_reload_services | select('match', '^[A-Za-z0-9@_.-]+$') | list | length == node_tls_reload_services | length
+    fail_msg: A valid node domain and safe renewal service names are required.
+
+- name: Install Nginx and Certbot for webroot issuance
+  ansible.builtin.apt:
+    name:
+      - certbot
+      - nginx
+    state: present
+    update_cache: true
+
+- name: Create ACME webroot
+  ansible.builtin.file:
+    path: "{{ node_acme_webroot }}"
+    state: directory
+    owner: root
+    group: www-data
+    mode: "0755"
+
+- name: Install bootstrap HTTP challenge site
+  ansible.builtin.template:
+    src: acme-bootstrap.conf.j2
+    dest: /etc/nginx/sites-available/balagan-acme-bootstrap.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx for ACME
+
+- name: Enable bootstrap HTTP challenge site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/balagan-acme-bootstrap.conf
+    dest: /etc/nginx/sites-enabled/balagan-acme-bootstrap.conf
+    state: link
+  notify: Reload nginx for ACME
+
+- name: Disable default Nginx site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Reload nginx for ACME
+
+- name: Validate bootstrap Nginx configuration
+  ansible.builtin.command:
+    argv:
+      - nginx
+      - -t
+  changed_when: false
+
+- name: Enable Nginx for ACME webroot
+  ansible.builtin.systemd:
+    name: nginx
+    enabled: true
+    state: started
+
+- name: Apply ACME bootstrap handler before issuance
+  ansible.builtin.meta: flush_handlers
+
+- name: Select ACME account identity arguments
+  ansible.builtin.set_fact:
+    node_acme_identity_args: >-
+      {{ ['--email', node_acme_email, '--no-eff-email']
+         if node_acme_email | length > 0
+         else ['--register-unsafely-without-email'] }}
+
+- name: Obtain or keep node public certificate through webroot
+  ansible.builtin.command:
+    argv: >-
+      {{ ['certbot', 'certonly', '--non-interactive', '--agree-tos',
+          '--keep-until-expiring', '--cert-name', node_domain,
+          '--domain', node_domain, '--webroot', '--webroot-path', node_acme_webroot]
+         + node_acme_identity_args }}
+  register: node_certbot_result
+  changed_when: "'Certificate not yet due for renewal' not in node_certbot_result.stdout"
+
+- name: Create Certbot deploy hook directory
+  ansible.builtin.file:
+    path: /etc/letsencrypt/renewal-hooks/deploy
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install node-specific multi-service renewal hook
+  ansible.builtin.template:
+    src: renew-hook.sh.j2
+    dest: "/etc/letsencrypt/renewal-hooks/deploy/balagan-{{ node_domain }}.sh"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Enable automatic certificate renewal
+  ansible.builtin.systemd:
+    name: certbot.timer
+    enabled: true
+    state: started
+
+- name: Verify certificate validity for at least seven days
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -checkend
+      - "604800"
+      - -noout
+      - -in
+      - "/etc/letsencrypt/live/{{ node_domain }}/fullchain.pem"
+  changed_when: false
+
