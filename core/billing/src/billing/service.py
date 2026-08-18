@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -87,7 +87,11 @@ class BillingService:
             raise BillingError("order not found")
         if order.status in {"paid", "provisioning", "retry_wait", "active"}:
             return order
-        customer = self.session.get(Customer, order.customer_id)
+        customer = self.session.scalar(
+            select(Customer)
+            .where(Customer.id == order.customer_id)
+            .with_for_update()
+        )
         if customer is None:
             raise BillingError("customer not found")
         event_id = f"test:{order.id}:succeeded"
@@ -98,11 +102,24 @@ class BillingService:
             event_type="payment.succeeded",
         )
         self.session.add(event)
-        base = _aware(customer.entitlement_expires_at)
         moment = now_utc()
-        order.target_expires_at = max(moment, base or moment) + timedelta(
-            days=order.duration_days
+        reserved = _aware(
+            self.session.scalar(
+                select(func.max(Order.target_expires_at)).where(
+                    Order.customer_id == customer.id,
+                    Order.id != order.id,
+                    Order.status.in_(
+                        ["paid", "provisioning", "retry_wait", "active"]
+                    ),
+                )
+            )
         )
+        bases = [moment]
+        for candidate in (customer.entitlement_expires_at, reserved):
+            aware = _aware(candidate)
+            if aware is not None:
+                bases.append(aware)
+        order.target_expires_at = max(bases) + timedelta(days=order.duration_days)
         order.status = "paid"
         self.session.add(ProvisionJob(order_id=order.id))
         try:
@@ -161,8 +178,14 @@ def process_one_job(
         job.status = "provisioning"
         session.commit()
         try:
-            target = _aware(order.target_expires_at)
-            assert target is not None
+            current_expiry = _aware(customer.entitlement_expires_at)
+            if current_expiry is None:
+                target = max(_aware(order.target_expires_at) or now_utc(), now_utc())
+            else:
+                target = max(current_expiry, now_utc()) + timedelta(
+                    days=order.duration_days
+                )
+            order.target_expires_at = target
             if customer.core_user_id is None:
                 core_user = core.create_user(
                     order_id=order.id,

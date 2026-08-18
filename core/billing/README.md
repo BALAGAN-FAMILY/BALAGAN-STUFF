@@ -22,6 +22,17 @@ provisioning retry и notification outbox. Он обращается к Core т�
 5. После успешного provisioning notification становится доступен боту.
 6. Bot отправляет subscription URL и подтверждает notification.
 
+Каждый подтверждённый order добавляет свою длительность к большему из текущего
+срока и текущего времени. Несколько оплат, подтверждённых до завершения worker,
+резервируют срок последовательно под блокировкой customer row; при обработке
+каждый job ещё раз добавляет ровно свою длительность к фактическому entitlement.
+Поэтому retry или иной порядок jobs не может сократить доступ или потерять одно
+из оплаченных продлений.
+
+Версия Billing с продлением требует Core с endpoint
+`PUT /api/v1/users/{user_id}/entitlement` и применёнными Core migrations
+`0002`/`0003`. Обновление этих компонентов выполняется как единый release gate.
+
 Служебный `/grant` Telegram-администратора создаёт admin order и использует тот
 же provisioning pipeline; прямого обхода Billing и Core lifecycle нет.
 

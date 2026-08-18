@@ -117,6 +117,70 @@ def test_payment_is_idempotent_and_provisions_automatically() -> None:
     engine.dispose()
 
 
+def test_multiple_paid_orders_reserve_cumulative_expiry_before_worker() -> None:
+    engine, sessions, provider = setup_billing()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        service.upsert_customer(123456789, "test", "Test User")
+        orders = []
+        for index, plan_code in enumerate(("m1", "m3", "m12"), start=1):
+            order, _ = service.create_order(
+                123456789, plan_code, f"cumulative-{index}"
+            )
+            service.confirm_test_payment(order.id, provider.token(order.id))
+            orders.append(order)
+
+        targets = [order.target_expires_at for order in orders]
+        assert all(target is not None for target in targets)
+        assert targets[1] - targets[0] == timedelta(days=90)  # type: ignore[operator]
+        assert targets[2] - targets[1] == timedelta(days=365)  # type: ignore[operator]
+
+    core = FakeCore()
+    assert process_one_job(sessions, core) is True
+    assert process_one_job(sessions, core) is True
+    assert process_one_job(sessions, core) is True
+    assert process_one_job(sessions, core) is False
+    with sessions() as session:
+        customer = session.scalar(
+            select(Customer).where(Customer.telegram_id == 123456789)
+        )
+        assert customer is not None
+        assert customer.entitlement_expires_at is not None
+        final_expiry = customer.entitlement_expires_at.replace(
+            tzinfo=targets[2].tzinfo  # type: ignore[union-attr]
+        )
+        assert final_expiry == targets[2]
+    engine.dispose()
+
+
+def test_retrying_older_order_extends_current_entitlement() -> None:
+    engine, sessions, provider = setup_billing()
+    current_expiry = now_utc() + timedelta(days=180)
+    with sessions() as session:
+        service = BillingService(session, provider)
+        customer = service.upsert_customer(123456789, "test", "Test User")
+        customer.core_user_id = "00000000-0000-4000-8000-000000000001"
+        customer.subscription_url = "https://core.example/subscriptions/stable"
+        customer.entitlement_expires_at = current_expiry
+        order, _ = service.create_order(123456789, "m1", "older-retry")
+        service.confirm_test_payment(order.id, provider.token(order.id))
+        order.target_expires_at = now_utc() + timedelta(days=30)
+        session.commit()
+
+    core = FakeCore()
+    assert process_one_job(sessions, core) is True
+    expected_expiry = current_expiry + timedelta(days=30)
+    assert core.renewals[0]["expires_at"] == expected_expiry
+    with sessions() as session:
+        stored = session.get(Order, order.id)
+        assert stored is not None
+        assert stored.target_expires_at is not None
+        assert stored.target_expires_at.replace(tzinfo=current_expiry.tzinfo) == (
+            expected_expiry
+        )
+    engine.dispose()
+
+
 def test_provisioning_retries_without_losing_paid_order() -> None:
     engine, sessions, provider = setup_billing()
     with sessions() as session:
