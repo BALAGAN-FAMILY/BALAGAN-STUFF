@@ -1,0 +1,146 @@
+# Автономный Telegram и платёжный контур
+
+Статус: контракт для реализации.
+
+## Продуктовый сценарий
+
+Основной пользовательский путь полностью автоматический:
+
+1. Пользователь выбирает тариф в Telegram-боте.
+2. Billing создаёт durable order и получает у платёжного адаптера checkout URL.
+3. Бот отправляет пользователю кнопку перехода к внешней оплате.
+4. Провайдер присылает подписанный webhook об успешном платеже.
+5. Billing проверяет подлинность, order, валюту и точную сумму, сохраняет событие
+   идемпотентно и ставит provisioning job.
+6. Worker создаёт нового пользователя Core или продлевает существующего.
+7. Core распространяет entitlement на все готовые ноды и inbound instances.
+8. После появления рабочей subscription конфигурации Billing создаёт
+   notification; Telegram-бот автоматически отправляет ссылку пользователю.
+9. Core самостоятельно приостанавливает истёкший entitlement. Повторная оплата
+   восстанавливает тот же Core UUID и стабильную subscription URL.
+
+Администраторские команды для тестов, друзей и поддержки используют тот же
+order/provisioning pipeline. Они не являются основным способом выдачи доступа.
+
+## Компоненты и независимость
+
+```mermaid
+flowchart LR
+  User["Telegram user"] --> Bot["Telegram Bot"]
+  Bot -->|"HTTP"| Billing["Billing API"]
+  Billing --> Orders[("Billing DB")]
+  Billing --> Provider["ЮKassa / Robokassa adapter"]
+  Provider -->|"signed webhook"| Billing
+  Billing -->|"admin HTTP API"| Core["BALAGAN Core"]
+  Core --> CoreDB[("Core PostgreSQL")]
+  Core --> Node["Node Agent and inbound adapters"]
+  Bot -->|"poll notifications"| Billing
+```
+
+- `core/control-plane` владеет VPN lifecycle, assignments и subscription API.
+- `core/billing` владеет тарифами, orders, payment events, entitlement mapping,
+  provisioning jobs и notification outbox.
+- `core/telegram-bot` является только пользовательским интерфейсом и sender
+  уведомлений. Он не получает Core admin key и не пишет в базы напрямую.
+- Компоненты не используют shared Python imports и общаются только по HTTP.
+- Каждый компонент запускается отдельным непривилегированным systemd-сервисом.
+
+Billing может использовать тот же PostgreSQL server, но отдельную базу и
+отдельного database user. Его миграции и backup lifecycle независимы от Core.
+
+## Тарифы
+
+На первом этапе используются цены прежнего Backend:
+
+| Код | Период | Цена |
+| --- | ---: | ---: |
+| `m1` | 30 дней | 200 ₽ |
+| `m3` | 90 дней | 450 ₽ |
+| `m12` | 365 дней | 1500 ₽ |
+
+Billing является единственным источником истины для цены. Bot получает тарифы
+через API и не хранит собственную копию цен.
+
+## Состояния заказа
+
+```text
+pending -> paid -> provisioning -> active
+       \-> canceled
+                provisioning -> retry_wait -> provisioning
+                provisioning -> failed
+active -> refunded
+```
+
+`paid` означает только подтверждённое платёжное событие. Доступ считается
+выданным после `active`. Повторные webhook, restart любого процесса и временная
+недоступность Core не должны создавать второго пользователя или продлевать
+подписку дважды.
+
+## Платёжные адаптеры
+
+Единый interface поддерживает:
+
+- создание checkout с idempotency key;
+- проверку и нормализацию webhook;
+- получение provider payment ID и checkout URL;
+- проверку currency и amount;
+- дальнейшее добавление refund/status operations.
+
+До выбора merchant account реализуется `test` adapter. Он имитирует тот же
+подписанный webhook и весь дальнейший pipeline, но может быть включён только при
+`APP_ENV=test`. Production-конфигурация с test adapter должна завершать startup
+ошибкой. В production выбирается ровно один реальный adapter: `yookassa` или
+`robokassa`.
+
+## Идемпотентность и восстановление
+
+- Order имеет внутренний UUID и неизменяемые tariff, amount и currency.
+- `(provider, provider_event_id)` уникален.
+- Provider payment ID уникален внутри provider.
+- Один успешный order создаёт ровно одно entitlement extension.
+- Provisioning и notification выполняются из durable outbox с backoff.
+- Worker при restart подбирает `paid`, `provisioning` и `retry_wait` jobs.
+- Telegram notification помечается отправленным только после успешного API
+  ответа Telegram.
+- Ошибка после оплаты не теряет деньги и не требует ручной выдачи: job остаётся
+  в retry и видна администратору.
+
+## Core entitlement contract
+
+Core хранит `expires_at` как часть пользователя и предоставляет операции:
+
+- создание пользователя с `expires_at`;
+- установка нового абсолютного `expires_at` для продления;
+- автоматический переход `active -> suspended` после истечения;
+- восстановление `suspended -> active` с тем же UUID при новой оплате.
+
+При продлении активного пользователя новый срок считается Billing от
+`max(now, current_expires_at)`. Core принимает уже вычисленное абсолютное время
+и распространяет его на inbound adapters.
+
+## Telegram Bot
+
+- `/start` регистрирует Telegram customer через Billing API.
+- «Тарифы» получает планы из Billing.
+- «Оплатить» создаёт order и показывает внешний checkout URL.
+- «Мой VPN» получает entitlement status и subscription URL из Billing.
+- После provisioning бот отправляет ссылку автоматически через notification
+  outbox.
+- `/support`, `/terms` и `/paysupport` доступны до запуска реальных платежей.
+- Admin allowlist имеет команды просмотра order, повторного provisioning,
+  suspend и служебной выдачи через тот же pipeline.
+
+## Production gates
+
+До реальных платежей обязательно:
+
+1. выбрать ЮKassa или Robokassa и получить test/production credentials;
+2. реализовать и проверить точную схему подписи выбранного webhook;
+3. настроить публичный HTTPS webhook route и rate limiting;
+4. проверить успешный, отменённый, повторный и поддельный webhook;
+5. согласовать чеки, оферту, возвраты и требования 54-ФЗ;
+6. заменить ранее переданный Telegram token и хранить новый только на сервере;
+7. проверить backup/restore Billing DB и внешний alert channel;
+8. отдельно принять риск правил Telegram для внешней оплаты цифровой услуги.
+
+До прохождения gates разрешён только `test` adapter без реального списания.

@@ -63,6 +63,7 @@ BALAGAN-STUFF/
 | [docs/roadmap.md](docs/roadmap.md) | Roadmap и этапы реализации |
 | [MVP baseline](docs/mvp-baseline-and-codex-plan.md) | Приоритетные решения и последовательность этапов |
 | [Текущее состояние](docs/current-state.md) | Что реально развёрнуто, как взаимодействует и проверяется |
+| [Telegram и Billing](docs/commerce-and-telegram.md) | Автономная оплата, provisioning и выдача подписки |
 | [Production readiness](docs/production-readiness.md) | Обязательные внешние проверки перед production |
 | [Production gates этапа 4](docs/production-gates.md) | Выполненные canary-проверки и оставшиеся production gates |
 
