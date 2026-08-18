@@ -9,10 +9,6 @@ from urllib.parse import parse_qs, quote, urlparse
 
 import pytest
 import yaml
-from jsonschema import Draft202012Validator, FormatChecker
-from jsonschema.exceptions import ValidationError
-from openapi_spec_validator import validate
-
 from balagan_contracts.compatibility import (
     CommandReplayOracle,
     ContractViolation,
@@ -21,7 +17,9 @@ from balagan_contracts.compatibility import (
     is_command_transition_allowed,
     select_api_version,
 )
-
+from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema.exceptions import ValidationError
+from openapi_spec_validator import validate
 
 CONTRACTS = Path(__file__).resolve().parents[1]
 CONTROL_SCHEMA_PATH = CONTRACTS / "control/v1/control-message.schema.json"
@@ -168,7 +166,7 @@ def test_synthetic_client_uri_fixture(fixture_path: Path) -> None:
     uri = fixture["uri"]
     expected = fixture["expected"]
     parsed = urlparse(uri)
-    query = parse_qs(parsed.query, strict_parsing=True)
+    query = parse_qs(parsed.query, strict_parsing=True, keep_blank_values=True)
 
     assert parsed.scheme == expected["scheme"] == "vless"
     assert parsed.username == fixture["uuid"]
@@ -181,9 +179,12 @@ def test_synthetic_client_uri_fixture(fixture_path: Path) -> None:
 
     assert set(fixture["required_query_parameters"]) <= set(query)
     assert set(query) == set(expected["query"])
+    custom_encoded = set(fixture.get("custom_encoded_query_parameters", []))
     for key, value in expected["query"].items():
         assert query[key] == [value]
-        if any(character in value for character in "/ ,"):
+        if key not in custom_encoded and any(
+            character in value for character in "/ ,"
+        ):
             _assert_encoded(value, parsed.query)
 
     for hostname_key in {"host", "sni"}.intersection(query):

@@ -3,6 +3,9 @@
   ansible.builtin.assert:
     that:
       - node_domain is match('^[a-z0-9][a-z0-9.-]{2,252}$')
+      - node_tls_additional_domains | unique | length == node_tls_additional_domains | length
+      - node_tls_additional_domains | select('match', '^[a-z0-9][a-z0-9.-]{2,252}$') | list | length == node_tls_additional_domains | length
+      - node_domain not in node_tls_additional_domains
       - node_tls_reload_services | length > 0
       - node_tls_reload_services | select('match', '^[A-Za-z0-9@_.-]+$') | list | length == node_tls_reload_services | length
     fail_msg: A valid node domain and safe renewal service names are required.
@@ -68,12 +71,26 @@
          if node_acme_email | length > 0
          else ['--register-unsafely-without-email'] }}
 
+- name: Initialize public certificate domain arguments
+  ansible.builtin.set_fact:
+    node_acme_domain_args: []
+    node_acme_expand_args: >-
+      {{ ['--expand'] if node_tls_additional_domains | length > 0 else [] }}
+
+- name: Select every public name for the node certificate
+  ansible.builtin.set_fact:
+    node_acme_domain_args: >-
+      {{ node_acme_domain_args + ['--domain', item] }}
+  loop: "{{ [node_domain] + node_tls_additional_domains }}"
+
 - name: Obtain or keep node public certificate through webroot
   ansible.builtin.command:
     argv: >-
-      {{ ['certbot', 'certonly', '--non-interactive', '--agree-tos',
-          '--keep-until-expiring', '--cert-name', node_domain,
-          '--domain', node_domain, '--webroot', '--webroot-path', node_acme_webroot]
+      {{ ['certbot', 'certonly', '--non-interactive', '--agree-tos']
+         + node_acme_expand_args
+         + ['--keep-until-expiring', '--cert-name', node_domain,
+          '--webroot', '--webroot-path', node_acme_webroot]
+         + node_acme_domain_args
          + node_acme_identity_args }}
   register: node_certbot_result
   changed_when: "'Certificate not yet due for renewal' not in node_certbot_result.stdout"

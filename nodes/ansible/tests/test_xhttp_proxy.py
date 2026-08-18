@@ -24,15 +24,17 @@ def test_xhttp_proxy_renders_only_loopback_upstreams() -> None:
         xhttp_proxy_instances=[
             {
                 "instance_id": "test-xhttp-cdn",
-                "path": "/edge/vpn",
+                "path": "/api-test",
                 "upstream_host": "127.0.0.1",
                 "upstream_port": 8003,
             }
         ],
     )
     assert "server_name cdn.example;" in rendered
-    assert "location ^~ /edge/vpn" in rendered
+    assert "location ^~ /api-test" in rendered
     assert "proxy_pass http://127.0.0.1:8003;" in rendered
+    assert "location = /cdn-check" in rendered
+    assert "proxy_request_buffering off;" in rendered
     assert "production.example" not in rendered
 
 

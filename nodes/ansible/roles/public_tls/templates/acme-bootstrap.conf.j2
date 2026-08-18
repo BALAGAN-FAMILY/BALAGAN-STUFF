@@ -2,7 +2,7 @@
 server {
     listen 80;
     listen [::]:80;
-    server_name {{ node_domain }};
+    server_name {{ ([node_domain] + node_tls_additional_domains) | join(' ') }};
 
     location ^~ /.well-known/acme-challenge/ {
         root {{ node_acme_webroot }};
@@ -13,4 +13,3 @@ server {
         return 404;
     }
 }
-

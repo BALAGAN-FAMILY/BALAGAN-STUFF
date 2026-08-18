@@ -40,13 +40,15 @@ Robokassa и реальные списания не подключены. Produc
 | `80/tcp` | HTTP redirect и ACME challenge | Включён |
 | `443/tcp` | HTTPS-сайт-заглушка | Включён; VPN этот порт не использует |
 | `2053/tcp` | Публичная TLS-панель 3x-ui | Включена для оператора |
-| `8443/tcp` | VLESS XHTTP direct + REALITY | Работает, проверен в Happ |
+| `8443/tcp` | VLESS XHTTP direct + REALITY | Серверный E2E работает; текущая повторная проверка Happ не проходит |
 | `9443/tcp` | VLESS gRPC + TLS, ALPN `h2` | Работает, проверен в Happ |
-| `10443/tcp` | VLESS TCP + REALITY Vision | Работает, проверен в Happ |
+| `10443/tcp` | VLESS TCP + REALITY Vision | Серверный E2E работает; текущая повторная проверка Happ не проходит |
 
 Внутренний HTTP 3x-ui слушает только `127.0.0.1:2054`. Локальные management API
 vpn-agent используют `127.0.0.1:9101`, `:9103` и `:9104`. CDN adapter `:9102` и
-origin `127.0.0.1:8003` не развёрнуты, потому что XHTTP CDN отложен.
+origin `127.0.0.1:8003` пока не развёрнуты. Локальная автоматизация CDN уже
+подготовлена для `/api-test` и архивно-совместимого client `extra`, но публичный
+DNS и origin-сертификат CDN-имени ещё не подтверждены.
 
 ## Как взаимодействуют компоненты
 
@@ -93,8 +95,10 @@ report.
   синхронизированы.
 - Выполнен lifecycle `create -> suspend -> enable -> delete`, включая сохранение
   прежнего UUID при восстановлении и `410 Gone` после удаления.
-- Оператор создал отдельного реального клиента и подтвердил импорт и работу в
-  Happ всех трёх активных URI: XHTTP direct, gRPC TLS и VLESS TCP + REALITY.
+- Ранее оператор подтвердил импорт всех трёх URI в Happ. Последняя повторная
+  проверка показывает работу только gRPC; серверный Xray E2E для XHTTP direct и
+  VLESS TCP при этом проходит. Текущая гипотеза — Reality compatibility gate
+  Xray `26.7.28` для клиентов со встроенным core старее `26.3.27`.
 - После отказа `www.microsoft.com` из-за несовместимого REALITY handshake оба
   REALITY inbound переведены на `vkvideo.ru:443`. Цель подтверждена через
   `xray tls ping`, TLS 1.3, ALPN `h2`, изолированный REALITY probe и полный
@@ -172,8 +176,9 @@ pinned wheel-артефакты и последовательно выполня
 
 ## Что намеренно отложено
 
-- XHTTP CDN: нужны параметры CDN/reverse proxy, origin protection и отдельная
-  проверка URI в Happ.
+- XHTTP CDN: серверный профиль, reverse proxy и golden URI готовы локально.
+  Остались DNS/CDN provider policy, origin TLS, origin protection, deployment и
+  отдельная проверка URI в Happ.
 - Root-каталог `telegram_bot` остаётся историческим и не используется новым
   runtime.
 - Платежи: автономный test pipeline развёрнут; production adapter ЮKassa или

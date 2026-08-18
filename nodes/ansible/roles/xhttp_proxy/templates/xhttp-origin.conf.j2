@@ -24,11 +24,19 @@ server {
     ssl_certificate_key {{ xhttp_proxy_tls_private_key }};
     ssl_protocols TLSv1.2 TLSv1.3;
     client_max_body_size 0;
+    client_header_buffer_size 64k;
+    large_client_header_buffers 8 128k;
     proxy_buffering off;
     proxy_request_buffering off;
 
     location / {
         try_files $uri $uri/ =404;
+    }
+
+    location = /cdn-check {
+        add_header X-CDN-Origin "ok" always;
+        add_header X-Origin-Method $request_method always;
+        return 204;
     }
 
 {% for instance in xhttp_proxy_instances %}

@@ -1,4 +1,5 @@
-from urllib.parse import parse_qs, urlparse
+import json
+from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
 
@@ -75,6 +76,53 @@ def test_xhttp_cdn_uri_encodes_path():
     # listen-адрес не должен утечь в клиентскую ссылку (раздел 6, 14 ТЗ)
     assert "127.0.0.1" not in uri
     assert "8003" not in uri
+
+
+def test_xhttp_cdn_archive_compatible_uri_is_exact():
+    extra = {
+        "mode": "packet-up",
+        "scMaxBufferedPosts": 30,
+        "scMaxEachPostBytes": 1000000,
+        "scMinPostsIntervalMs": 30,
+        "uplinkHTTPMethod": "OPTIONS",
+        "xPaddingHeader": "X-Cache",
+        "xPaddingKey": "dc",
+        "xPaddingMethod": "tokenish",
+        "xPaddingObfsMode": True,
+        "xPaddingPlacement": "queryInHeader",
+    }
+    inbound = InboundConfig(
+        id=14,
+        protocol="vless",
+        listen=Endpoint(host="127.0.0.1", port=8003),
+        public=Endpoint(host="cdn.example", port=443),
+        network="xhttp",
+        security="none",
+        xhttp=XHttpParams(path="/api-test", mode="packet-up"),
+        client=ClientParams(
+            flow="",
+            security="tls",
+            alpn="h2",
+            fingerprint="firefox",
+            extra=extra,
+            extra_encoding="double",
+            include_encryption=False,
+            encode_path=False,
+            label="dura",
+        ),
+    )
+
+    uri = build_client_uri(UUID, "ignored-agent-id", inbound)
+    parsed = urlparse(uri)
+    query = parse_qs(parsed.query, keep_blank_values=True)
+
+    assert uri.startswith(
+        f"vless://{UUID}@cdn.example:443?flow=&type=xhttp&host=cdn.example"
+        "&path=/api-test&mode=packet-up&extra=%257B"
+    )
+    assert "encryption=" not in uri
+    assert parsed.fragment == "dura"
+    assert json.loads(unquote(query["extra"][0])) == extra
 
 
 def test_grpc_uri():

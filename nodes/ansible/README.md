@@ -17,14 +17,43 @@ loopback ports и создаёт descriptors для единого Node Agent.
   denylist даже тогда, когда обычные TLS/H2-проверки проходят;
 - playbook не исполняет remote shell из Core.
 
+`ensure_xui_inbounds.py` выполняется локально на VPN-ноде как часть Ansible
+шага 05. Нужные `python3.12` и `python3.12-venv` устанавливаются шагом 01;
+ручная установка Python или ручное создание inbound в панели не требуются.
+
 Одна нода использует одно DNS-имя. Сайт занимает `443/tcp`, публичная панель
 3x-ui — `2053/tcp`, XHTTP direct — `8443/tcp`, gRPC TLS — `9443/tcp`, VLESS
 TCP+REALITY — `10443/tcp`. Внутренний HTTP x-ui доступен только на
-`127.0.0.1:2054`; CDN-профиль выключен.
+`127.0.0.1:2054`; CDN-профиль по умолчанию выключен.
 
 Из архива `vpn-ansible (1).zip` добавлена отдельная роль `xhttp_proxy` для
 CDN/XHTTP reverse proxy. Она принимает только loopback upstreams, не содержит
-production inventory и требует заранее выпущенный TLS-сертификат.
+production inventory и требует заранее выпущенный TLS-сертификат. При
+`xhttp_proxy_enabled: true` роль включается в штатный шаг `03-nginx.yml`, не
+заменяя сайт основного домена: два HTTPS virtual host совместно используют
+Nginx `443/tcp` и разделяются по SNI.
+
+Архивно-совместимый CDN-профиль использует `/api-test`, локальный Xray
+`127.0.0.1:8003`, transport mode `packet-up` и преобразование `OPTIONS` в
+`POST` перед origin. Клиентский URI содержит дважды percent-encoded `extra` с
+padding-параметрами. В Xray числовой `scMaxBufferedPosts` передаётся как integer
+`30`, а пустые числовые значения не передаются: строки `"30"` и `""` не
+принимаются Xray `26.7.28`.
+
+Для включения CDN в приватных vars нужны:
+
+```yaml
+node_tls_additional_domains:
+  - cdn-vpn-node.example
+xhttp_proxy_enabled: true
+xhttp_proxy_domain: cdn-vpn-node.example
+xhttp_proxy_tls_certificate: /etc/letsencrypt/live/vpn-node.example/fullchain.pem
+xhttp_proxy_tls_private_key: /etc/letsencrypt/live/vpn-node.example/privkey.pem
+```
+
+До запуска DNS обоих имён должен вести к нужному edge/origin path, а сертификат
+по указанному пути должен включать CDN-имя в SAN. Edge-сертификат в кабинете CDN
+не заменяет origin-сертификат при TLS-проверке между CDN и нодой.
 
 `node_agent` устанавливает pinned wheel, создаёт непривилегированную identity,
 передаёт one-time enrollment token с mode `0600` и запускает enrollment только

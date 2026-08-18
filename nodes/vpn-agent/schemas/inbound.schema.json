@@ -6,7 +6,7 @@
   "properties": {
     "inbound": {
       "type": "object",
-      "required": ["id", "protocol", "listen", "public", "network", "security"],
+        "required": ["id", "protocol", "listen", "public", "network", "security"],
       "properties": {
         "id": {"type": "integer", "minimum": 1},
         "protocol": {"const": "vless"},
@@ -42,7 +42,7 @@
         },
         "xhttp": {
           "type": "object",
-          "required": ["path", "host", "mode"],
+          "required": ["path", "mode"],
           "properties": {
             "path": {"type": "string", "pattern": "^/"},
             "host": {"type": "string", "minLength": 1},
@@ -52,7 +52,12 @@
             "scStreamUpServerSecs": {"type": "integer", "minimum": 0},
             "noSSEHeader": {"type": "boolean"},
             "xPaddingBytes": {"type": "string", "minLength": 1},
-            "xPaddingObfsMode": {"type": "string", "minLength": 1},
+            "xPaddingObfsMode": {
+              "oneOf": [
+                {"type": "boolean"},
+                {"type": "string", "minLength": 1}
+              ]
+            },
             "xPaddingKey": {"type": "string", "minLength": 1},
             "xPaddingHeader": {"type": "string", "minLength": 1},
             "xPaddingPlacement": {"type": "string", "minLength": 1},
@@ -71,12 +76,17 @@
         "client": {
           "type": "object",
           "properties": {
-            "flow": {"type": "string", "minLength": 1},
+            "flow": {"type": "string"},
             "security": {"enum": ["none", "tls", "reality"]},
             "alpn": {"type": "string", "minLength": 1},
             "fingerprint": {"type": "string", "minLength": 1},
             "allowInsecure": {"type": "boolean"},
-            "echfq": {"type": "string", "minLength": 1}
+            "echfq": {"type": "string", "minLength": 1},
+            "extra": {"type": "object"},
+            "extraEncoding": {"enum": ["single", "double"]},
+            "includeEncryption": {"type": "boolean"},
+            "encodePath": {"type": "boolean"},
+            "label": {"type": "string", "minLength": 1}
           },
           "additionalProperties": true
         }

@@ -11,14 +11,10 @@ inbound:
   network: "xhttp"
   security: {{ agent.inbound.security | to_json }}
   xhttp:
-    path: {{ agent.inbound.xhttp.path | to_json }}
-    host: {{ agent.inbound.xhttp.host | to_json }}
-    mode: {{ agent.inbound.xhttp.mode | to_json }}
+{% for key, value in agent.inbound.xhttp.items() if value is not none and value != '' %}
+    {{ key }}: {{ value | to_json }}
+{% endfor %}
   client:
-    security: {{ agent.inbound.client.security | to_json }}
-    alpn: {{ agent.inbound.client.alpn | to_json }}
-    fingerprint: {{ agent.inbound.client.fingerprint | to_json }}
-    allowInsecure: {{ agent.inbound.client.allowInsecure | to_json }}
-{% if agent.inbound.client.echfq is defined %}
-    echfq: {{ agent.inbound.client.echfq | to_json }}
-{% endif %}
+{% for key, value in agent.inbound.client.items() if value is not none %}
+    {{ key }}: {{ value | to_json }}
+{% endfor %}

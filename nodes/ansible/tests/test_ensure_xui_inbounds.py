@@ -4,6 +4,8 @@ import importlib.util
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 MODULE_PATH = (
     Path(__file__).resolve().parents[1]
     / "roles/xui_inbounds/files/ensure_xui_inbounds.py"
@@ -148,6 +150,97 @@ def test_tls_metadata_uses_declared_client_fingerprint() -> None:
     )
 
     assert stream["tlsSettings"]["settings"]["fingerprint"] == "firefox"
+
+
+def test_cdn_xhttp_settings_keep_supported_padding_and_omit_empty_values() -> None:
+    instance = {
+        "instance_id": "node-xhttp-cdn",
+        "inbound": {
+            "network": "xhttp",
+            "security": "none",
+            "public": {"host": "cdn.example", "port": 443},
+            "xhttp": {
+                "path": "/api-test",
+                "host": "",
+                "mode": "packet-up",
+                "scMaxBufferedPosts": 30,
+                "scMaxEachPostBytes": "",
+                "scStreamUpServerSecs": "",
+                "noSSEHeader": False,
+                "xPaddingBytes": "100-1000",
+                "xPaddingObfsMode": True,
+                "xPaddingKey": "dc",
+                "xPaddingHeader": "X-Cache",
+                "xPaddingPlacement": "queryInHeader",
+                "xPaddingMethod": "tokenish",
+            },
+        },
+    }
+
+    stream, _ = MODULE._build_stream(
+        instance,
+        {},
+        {},
+        "/unused/xray",
+        "/cert.pem",
+        "/key.pem",
+    )
+
+    assert stream["xhttpSettings"] == {
+        "path": "/api-test",
+        "mode": "packet-up",
+        "scMaxBufferedPosts": 30,
+        "noSSEHeader": False,
+        "xPaddingBytes": "100-1000",
+        "xPaddingObfsMode": True,
+        "xPaddingKey": "dc",
+        "xPaddingHeader": "X-Cache",
+        "xPaddingPlacement": "queryInHeader",
+        "xPaddingMethod": "tokenish",
+    }
+
+
+@pytest.mark.parametrize("profile", ["xhttp-direct", "xhttp-cdn"])
+def test_xhttp_padding_change_updates_existing_inbound(profile: str) -> None:
+    api = FakeApi()
+    initial = _xhttp_instance(8443)
+    initial["profile"] = profile
+    if profile == "xhttp-cdn":
+        initial["instance_id"] = "node-xhttp-cdn"
+        initial["inbound"]["listen"] = {"host": "127.0.0.1", "port": 8003}
+        initial["inbound"]["public"] = {"host": "cdn.example", "port": 443}
+        initial["inbound"]["security"] = "none"
+        initial["inbound"].pop("reality")
+    initial["inbound"]["xhttp"].update(
+        {
+            "scMaxBufferedPosts": 30,
+            "noSSEHeader": False,
+            "xPaddingBytes": "100-1000",
+            "xPaddingObfsMode": True,
+            "xPaddingKey": "dc",
+            "xPaddingHeader": "X-Cache",
+            "xPaddingPlacement": "queryInHeader",
+            "xPaddingMethod": "tokenish",
+        }
+    )
+    _run(api, {"instances": [initial]})
+
+    desired = _xhttp_instance(8443)
+    desired["profile"] = profile
+    if profile == "xhttp-cdn":
+        desired["instance_id"] = "node-xhttp-cdn"
+        desired["inbound"]["listen"] = {"host": "127.0.0.1", "port": 8003}
+        desired["inbound"]["public"] = {"host": "cdn.example", "port": 443}
+        desired["inbound"]["security"] = "none"
+        desired["inbound"].pop("reality")
+    desired["inbound"]["xhttp"].update(initial["inbound"]["xhttp"])
+    desired["inbound"]["xhttp"]["xPaddingMethod"] = "updated-tokenish"
+    changed, _, _ = _run(api, {"instances": [desired]})
+
+    assert changed is True
+    assert api.updates == 1
+    stream = MODULE._as_object(api.inbounds[0]["streamSettings"])
+    assert stream["xhttpSettings"]["xPaddingMethod"] == "updated-tokenish"
 
 
 def test_port_migration_preserves_existing_clients() -> None:

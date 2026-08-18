@@ -17,6 +17,22 @@ class EnsureError(RuntimeError):
     pass
 
 
+XHTTP_MANAGED_SETTINGS = (
+    "path",
+    "mode",
+    "scMaxBufferedPosts",
+    "scMaxEachPostBytes",
+    "scStreamUpServerSecs",
+    "noSSEHeader",
+    "xPaddingBytes",
+    "xPaddingObfsMode",
+    "xPaddingKey",
+    "xPaddingHeader",
+    "xPaddingPlacement",
+    "xPaddingMethod",
+)
+
+
 def _as_object(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
         return value
@@ -166,19 +182,10 @@ def _build_stream(
 
     if network == "xhttp":
         declared_xhttp = inbound["xhttp"]
-        server_keys = {
-            "path",
-            "mode",
-            "scMaxBufferedPosts",
-            "scMaxEachPostBytes",
-            "scStreamUpServerSecs",
-            "noSSEHeader",
-            "xPaddingBytes",
-        }
         xhttp = {
             key: copy.deepcopy(value)
             for key, value in declared_xhttp.items()
-            if key in server_keys
+            if key in XHTTP_MANAGED_SETTINGS and value not in (None, "")
         }
         xhttp.setdefault("scMaxBufferedPosts", 30)
         stream["xhttpSettings"] = xhttp
@@ -263,8 +270,8 @@ def _managed_signature(inbound: dict[str, Any]) -> dict[str, Any]:
     if network == "xhttp":
         settings = stream.get("xhttpSettings") or {}
         signature["transport"] = {
-            "path": settings.get("path"),
-            "mode": settings.get("mode"),
+            key: copy.deepcopy(settings.get(key))
+            for key in XHTTP_MANAGED_SETTINGS
         }
     elif network == "grpc":
         settings = stream.get("grpcSettings") or {}

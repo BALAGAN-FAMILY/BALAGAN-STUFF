@@ -8,7 +8,9 @@ contract/unit tests.
 - [ ] `HAPP_IMPORT_NOT_VERIFIED`: повторно импортировать реальные XHTTP direct,
   gRPC TLS и VLESS TCP + REALITY URI canary-ноды после переключения на
   `fp=firefox` и подтвердить подключение актуальной версией Happ.
-- [ ] После возврата к отложенному XHTTP CDN отдельно проверить его URI в Happ.
+- [ ] Для XHTTP CDN опубликовать DNS edge-имени, подтвердить origin TLS/SAN,
+  включить cache/WAF bypass для `/api-test`, закрыть origin от обхода CDN и
+  отдельно импортировать golden URI в Happ.
 - [x] Сверить фактическую сборку x-ui `v3.6.0` и схему Bearer-аутентификации с
   frozen legacy API contract.
 - [x] Проверить типы и полный набор XHTTP padding/session fields на Xray

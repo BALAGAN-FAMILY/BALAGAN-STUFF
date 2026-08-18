@@ -43,6 +43,8 @@ def test_prepare_reserves_443_and_opens_only_declared_data_ports() -> None:
     )
     assert defaults["node_public_data_ports"] == [8443, 9443, 10443]
     assert defaults["node_public_management_ports"] == [2053]
+    assert "python3.12" in defaults["node_base_packages"]
+    assert "python3.12-venv" in defaults["node_base_packages"]
     assert 443 not in defaults["node_public_data_ports"]
     source = (ANSIBLE / "roles/node_prepare/tasks/main.yml").read_text(encoding="utf-8")
     assert "upgrade: dist" not in source
@@ -60,6 +62,7 @@ def test_tls_uses_webroot_and_multi_service_renew_hook() -> None:
     assert "authenticator = standalone" in tasks
     assert "certbot.timer" in tasks
     assert "node_tls_reload_services" in hook
+    assert "node_tls_additional_domains" in tasks
 
 
 def test_node_website_owns_443_without_proxying_vpn_traffic() -> None:
@@ -73,6 +76,16 @@ def test_node_website_owns_443_without_proxying_vpn_traffic() -> None:
     assert "9443" not in source
     assert "10443" not in source
     assert ".well-known/acme-challenge/" in source
+
+
+def test_node_nginx_optionally_adds_the_cdn_virtual_host() -> None:
+    playbook = yaml.safe_load(
+        (ANSIBLE / "playbooks/03-nginx.yml").read_text(encoding="utf-8")
+    )[0]
+    roles = playbook["roles"]
+    assert roles[0] == "node_web"
+    assert roles[1]["role"] == "xhttp_proxy"
+    assert "xhttp_proxy_enabled" in roles[1]["when"]
 
 
 def test_xui_is_pinned_and_published_only_through_nginx() -> None:

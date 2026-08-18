@@ -57,14 +57,36 @@ vpn_agent_instances:
       network: xhttp
       security: none
       xhttp:
-        path: "/edge/vpn connect"
-        host: origin.example
-        mode: auto
+        path: /api-test
+        mode: packet-up
+        scMaxBufferedPosts: 30
+        noSSEHeader: false
+        xPaddingBytes: "100-1000"
+        xPaddingObfsMode: true
+        xPaddingKey: dc
+        xPaddingHeader: X-Cache
+        xPaddingPlacement: queryInHeader
+        xPaddingMethod: tokenish
       client:
+        flow: ""
         security: tls
-        alpn: "h2,http/1.1"
+        alpn: h2
         fingerprint: firefox
-        allowInsecure: false
+        includeEncryption: false
+        encodePath: false
+        extraEncoding: double
+        label: dura
+        extra:
+          mode: packet-up
+          scMaxBufferedPosts: 30
+          scMaxEachPostBytes: 1000000
+          scMinPostsIntervalMs: 30
+          uplinkHTTPMethod: OPTIONS
+          xPaddingHeader: X-Cache
+          xPaddingKey: dc
+          xPaddingMethod: tokenish
+          xPaddingObfsMode: true
+          xPaddingPlacement: queryInHeader
 
   - instance_id: test-grpc
     enabled: true
@@ -108,10 +130,11 @@ vpn_agent_instances:
         flow: xtls-rprx-vision
         fingerprint: firefox
 
+xhttp_proxy_enabled: false
 xhttp_proxy_domain: cdn.example
 xhttp_proxy_instances:
   - instance_id: test-xhttp-cdn
-    path: /edge/vpn
+    path: /api-test
     upstream_host: 127.0.0.1
     upstream_port: 8003
 

@@ -176,7 +176,7 @@ class XHttpParams:
     sc_stream_up_server_secs: int | None = None
     no_sse_header: bool | None = None
     x_padding_bytes: str | None = None
-    x_padding_obfs_mode: str | None = None
+    x_padding_obfs_mode: bool | str | None = None
     x_padding_key: str | None = None
     x_padding_header: str | None = None
     x_padding_placement: str | None = None
@@ -210,6 +210,11 @@ class ClientParams:
     fingerprint: str | None = None
     allow_insecure: bool | None = None
     ech_fq: str | None = None
+    extra: dict[str, Any] | None = None
+    extra_encoding: str = "single"
+    include_encryption: bool = True
+    encode_path: bool = True
+    label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -274,7 +279,7 @@ class InboundConfig:
                 x_padding_bytes=_optional_str(
                     x, "xPaddingBytes", path, prefix="inbound.xhttp."
                 ),
-                x_padding_obfs_mode=_optional_str(
+                x_padding_obfs_mode=_optional_bool_or_str(
                     x, "xPaddingObfsMode", path, prefix="inbound.xhttp."
                 ),
                 x_padding_key=_optional_str(
@@ -333,7 +338,9 @@ class InboundConfig:
         if "client" in inbound:
             c = inbound["client"] or {}
             client = ClientParams(
-                flow=_optional_str(c, "flow", path, prefix="inbound.client."),
+                flow=_optional_str_allow_empty(
+                    c, "flow", path, prefix="inbound.client."
+                ),
                 security=_optional_str(c, "security", path, prefix="inbound.client."),
                 alpn=_optional_str(c, "alpn", path, prefix="inbound.client."),
                 fingerprint=_optional_str(
@@ -343,6 +350,28 @@ class InboundConfig:
                     c, "allowInsecure", path, prefix="inbound.client."
                 ),
                 ech_fq=_optional_str(c, "echfq", path, prefix="inbound.client."),
+                extra=_optional_json_object(
+                    c, "extra", path, prefix="inbound.client."
+                ),
+                extra_encoding=_optional_choice(
+                    c,
+                    "extraEncoding",
+                    {"single", "double"},
+                    path,
+                    prefix="inbound.client.",
+                )
+                or "single",
+                include_encryption=_optional_bool(
+                    c, "includeEncryption", path, prefix="inbound.client."
+                )
+                if "includeEncryption" in c
+                else True,
+                encode_path=_optional_bool(
+                    c, "encodePath", path, prefix="inbound.client."
+                )
+                if "encodePath" in c
+                else True,
+                label=_optional_str(c, "label", path, prefix="inbound.client."),
             )
 
         network = _require_str(inbound, "network", path, prefix="inbound.")
@@ -489,6 +518,17 @@ def _optional_str(
     return value
 
 
+def _optional_str_allow_empty(
+    data: dict[str, Any], key: str, path: Path, prefix: str = ""
+) -> str | None:
+    if key not in data or data[key] is None:
+        return None
+    value = data[key]
+    if not isinstance(value, str):
+        raise ConfigError(f"{path}: поле '{prefix}{key}' должно быть строкой")
+    return value
+
+
 def _optional_int(
     data: dict[str, Any], key: str, path: Path, prefix: str = ""
 ) -> int | None:
@@ -508,4 +548,52 @@ def _optional_bool(
         return None
     if not isinstance(value, bool):
         raise ConfigError(f"{path}: поле '{prefix}{key}' должно быть boolean")
+    return value
+
+
+def _optional_bool_or_str(
+    data: dict[str, Any], key: str, path: Path, prefix: str = ""
+) -> bool | str | None:
+    value = data.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, (bool, str)) or (isinstance(value, str) and not value):
+        raise ConfigError(
+            f"{path}: поле '{prefix}{key}' должно быть boolean или непустой строкой"
+        )
+    return value
+
+
+def _optional_json_object(
+    data: dict[str, Any], key: str, path: Path, prefix: str = ""
+) -> dict[str, Any] | None:
+    value = data.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ConfigError(f"{path}: поле '{prefix}{key}' должно быть объектом")
+    try:
+        json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(
+            f"{path}: поле '{prefix}{key}' должно содержать JSON-совместимые значения"
+        ) from exc
+    return value
+
+
+def _optional_choice(
+    data: dict[str, Any],
+    key: str,
+    choices: set[str],
+    path: Path,
+    prefix: str = "",
+) -> str | None:
+    value = data.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str) or value not in choices:
+        allowed = ", ".join(sorted(choices))
+        raise ConfigError(
+            f"{path}: поле '{prefix}{key}' должно быть одним из: {allowed}"
+        )
     return value

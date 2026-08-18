@@ -1,8 +1,8 @@
 ---
 node_domain: ""
+node_tls_additional_domains: []
 node_acme_email: ""
 node_acme_webroot: /var/www/acme
 node_tls_reload_services:
   - nginx
   - x-ui
-

@@ -1,27 +1,28 @@
 {
   "verification_status": "HAPP_IMPORT_NOT_VERIFIED",
   "profile": "xhttp-cdn",
+  "custom_encoded_query_parameters": ["path", "extra"],
   "uuid": "00000000-0000-4000-8000-000000000001",
-  "uri": "vless://00000000-0000-4000-8000-000000000001@cdn.example:443?type=xhttp&security=tls&encryption=none&path=%2Fedge%2Fvpn%20connect&mode=auto&host=origin.example&sni=cdn.example&fp=firefox&alpn=h2%2Chttp%2F1.1&allowInsecure=0#BALAGAN%20XHTTP%20CDN",
+  "uri": "vless://00000000-0000-4000-8000-000000000001@cdn.example:443?flow=&type=xhttp&host=cdn.example&path=/api-test&mode=packet-up&extra=%257B%250A%2520%2520%2522mode%2522%2520:%2520%2522packet-up%2522,%250A%2520%2520%2522scMaxBufferedPosts%2522%2520:%252030,%250A%2520%2520%2522scMaxEachPostBytes%2522%2520:%25201000000,%250A%2520%2520%2522scMinPostsIntervalMs%2522%2520:%252030,%250A%2520%2520%2522uplinkHTTPMethod%2522%2520:%2520%2522OPTIONS%2522,%250A%2520%2520%2522xPaddingHeader%2522%2520:%2520%2522X-Cache%2522,%250A%2520%2520%2522xPaddingKey%2522%2520:%2520%2522dc%2522,%250A%2520%2520%2522xPaddingMethod%2522%2520:%2520%2522tokenish%2522,%250A%2520%2520%2522xPaddingObfsMode%2522%2520:%2520true,%250A%2520%2520%2522xPaddingPlacement%2522%2520:%2520%2522queryInHeader%2522%250A%257D&security=tls&sni=cdn.example&alpn=h2&fp=firefox#dura",
   "expected": {
     "scheme": "vless",
     "hostname": "cdn.example",
     "port": 443,
-    "fragment": "BALAGAN XHTTP CDN",
+    "fragment": "dura",
     "query": {
+      "flow": "",
       "type": "xhttp",
+      "host": "cdn.example",
+      "path": "/api-test",
+      "mode": "packet-up",
+      "extra": "%7B%0A%20%20%22mode%22%20:%20%22packet-up%22,%0A%20%20%22scMaxBufferedPosts%22%20:%2030,%0A%20%20%22scMaxEachPostBytes%22%20:%201000000,%0A%20%20%22scMinPostsIntervalMs%22%20:%2030,%0A%20%20%22uplinkHTTPMethod%22%20:%20%22OPTIONS%22,%0A%20%20%22xPaddingHeader%22%20:%20%22X-Cache%22,%0A%20%20%22xPaddingKey%22%20:%20%22dc%22,%0A%20%20%22xPaddingMethod%22%20:%20%22tokenish%22,%0A%20%20%22xPaddingObfsMode%22%20:%20true,%0A%20%20%22xPaddingPlacement%22%20:%20%22queryInHeader%22%0A%7D",
       "security": "tls",
-      "encryption": "none",
-      "path": "/edge/vpn connect",
-      "mode": "auto",
-      "host": "origin.example",
       "sni": "cdn.example",
-      "fp": "firefox",
-      "alpn": "h2,http/1.1",
-      "allowInsecure": "0"
+      "alpn": "h2",
+      "fp": "firefox"
     }
   },
   "required_query_parameters": [
-    "type", "security", "encryption", "path", "mode", "host", "sni", "fp", "alpn", "allowInsecure"
+    "flow", "type", "host", "path", "mode", "extra", "security", "sni", "alpn", "fp"
   ]
 }

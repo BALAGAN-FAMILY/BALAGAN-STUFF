@@ -8,4 +8,5 @@
   any_errors_fatal: true
   roles:
     - node_web
-
+    - role: xhttp_proxy
+      when: xhttp_proxy_enabled | default(false) | bool

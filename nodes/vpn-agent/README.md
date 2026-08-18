@@ -20,3 +20,8 @@ python3.12 -m venv .venv
 REALITY проверены новым клиентом в Happ 18 августа 2026 года. Обезличенные
 fixtures сохраняют статус `HAPP_IMPORT_NOT_VERIFIED`, потому что проверка
 fixtures и проверка production URI — разные evidence.
+
+CDN fixture воспроизводит архивный Happ URI: `flow=` остаётся пустым, path
+равен `/api-test`, `extra` кодируется дважды и содержит `packet-up`, `OPTIONS`
+и padding options. UUID в fixture синтетический; в runtime vpn-agent подставляет
+стабильный UUID пользователя, полученный от Core через Node Agent.

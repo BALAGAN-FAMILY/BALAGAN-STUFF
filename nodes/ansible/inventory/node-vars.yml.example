@@ -1,6 +1,8 @@
 ---
 # Copy outside Git, replace every placeholder, then encrypt secrets with Vault.
 node_domain: vpn-node.example
+node_tls_additional_domains:
+  - cdn-vpn-node.example
 node_acme_email: operator@example.com
 node_agent_core_url: https://core.example
 node_agent_name: vpn-node-example
@@ -77,10 +79,50 @@ vpn_agent_instances:
       id: 0
       protocol: vless
       listen: {host: 127.0.0.1, port: 8003}
-      public: {host: disabled.example, port: 443}
+      public: {host: cdn-vpn-node.example, port: 443}
       network: xhttp
       security: none
-      xhttp: {path: /disabled, host: disabled.example, mode: auto}
+      xhttp:
+        path: /api-test
+        mode: packet-up
+        scMaxBufferedPosts: 30
+        noSSEHeader: false
+        xPaddingBytes: "100-1000"
+        xPaddingObfsMode: true
+        xPaddingKey: dc
+        xPaddingHeader: X-Cache
+        xPaddingPlacement: queryInHeader
+        xPaddingMethod: tokenish
+      client:
+        flow: ""
+        security: tls
+        alpn: h2
+        fingerprint: firefox
+        includeEncryption: false
+        encodePath: false
+        extraEncoding: double
+        label: dura
+        extra:
+          mode: packet-up
+          scMaxBufferedPosts: 30
+          scMaxEachPostBytes: 1000000
+          scMinPostsIntervalMs: 30
+          uplinkHTTPMethod: OPTIONS
+          xPaddingHeader: X-Cache
+          xPaddingKey: dc
+          xPaddingMethod: tokenish
+          xPaddingObfsMode: true
+          xPaddingPlacement: queryInHeader
+
+xhttp_proxy_enabled: false
+xhttp_proxy_domain: cdn-vpn-node.example
+xhttp_proxy_tls_certificate: /etc/letsencrypt/live/vpn-node.example/fullchain.pem
+xhttp_proxy_tls_private_key: /etc/letsencrypt/live/vpn-node.example/privkey.pem
+xhttp_proxy_instances:
+  - instance_id: xhttp-cdn
+    path: /api-test
+    upstream_host: 127.0.0.1
+    upstream_port: 8003
 
 # Put these values in this private file or an encrypted vars file included by it.
 vpn_agent_local_token: replace-with-at-least-32-random-characters

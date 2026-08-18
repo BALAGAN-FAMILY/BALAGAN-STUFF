@@ -119,7 +119,7 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
         )
         uri = build_client_uri(UUID, settings.agent.id, settings.inbound)
         parsed = urlparse(uri)
-        query = parse_qs(parsed.query, strict_parsing=True)
+        query = parse_qs(parsed.query, strict_parsing=True, keep_blank_values=True)
         golden = json.loads(
             (GOLDEN_FIXTURES / golden_names[agent["profile"]]).read_text(
                 encoding="utf-8"
@@ -130,7 +130,12 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
         assert parsed.port == golden["expected"]["port"]
         for key, value in golden["expected"]["query"].items():
             assert query[key] == [value]
-        assert unquote(parsed.fragment) == agent["instance_id"]
+        expected_fragment = (
+            golden["expected"]["fragment"]
+            if agent["profile"] == "xhttp-cdn"
+            else agent["instance_id"]
+        )
+        assert unquote(parsed.fragment) == expected_fragment
 
         if agent["profile"] == "xhttp-direct":
             xhttp = settings.inbound.xhttp
@@ -143,7 +148,11 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
                 inbound_document["inbound"]["xhttp"]["uplinkChunkSize"], int
             )
         if agent["profile"] == "xhttp-cdn":
-            assert inbound_document["inbound"]["client"]["allowInsecure"] is False
+            assert uri == golden["uri"]
+            assert "host" not in inbound_document["inbound"]["xhttp"]
+            assert inbound_document["inbound"]["xhttp"]["path"] == "/api-test"
+            assert inbound_document["inbound"]["xhttp"]["xPaddingObfsMode"] is True
+            assert inbound_document["inbound"]["client"]["fingerprint"] == "firefox"
         if agent["profile"] == "vless-tcp":
             assert inbound_document["inbound"]["listen"]["port"] == 10443
             assert query["flow"] == ["xtls-rprx-vision"]

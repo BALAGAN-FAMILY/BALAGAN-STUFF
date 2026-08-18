@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 from urllib.parse import quote, urlencode
 
 from .config import InboundConfig
@@ -25,23 +26,26 @@ def build_client_uri(uuid: str, agent_id: str, inbound: InboundConfig) -> str:
         else None
     )
     security = client_security or inbound.security
-    params: dict[str, str] = {
-        "type": inbound.network,
-        "security": security,
-        "encryption": "none",
-    }
+    params: dict[str, str] = {}
+    client = inbound.client
+    if client is not None and client.flow is not None:
+        params["flow"] = client.flow
+    params["type"] = inbound.network
 
     if inbound.network == "tcp":
+        params["security"] = security
+        _apply_encryption(params, inbound)
         _apply_reality_or_tls(params, inbound, security)
-        if inbound.client and inbound.client.flow:
-            params["flow"] = inbound.client.flow
 
     elif inbound.network == "xhttp":
         if inbound.xhttp is None:
             raise UnsupportedNetworkError("network=xhttp, но inbound.xhttp не задан")
+        params["host"] = inbound.xhttp.host or inbound.public.host
         params["path"] = inbound.xhttp.path
         params["mode"] = inbound.xhttp.mode
-        params["host"] = inbound.xhttp.host or inbound.public.host
+        _apply_extra(params, inbound)
+        params["security"] = security
+        _apply_encryption(params, inbound)
         _apply_reality_or_tls(params, inbound, security)
 
     elif inbound.network == "grpc":
@@ -49,14 +53,22 @@ def build_client_uri(uuid: str, agent_id: str, inbound: InboundConfig) -> str:
             raise UnsupportedNetworkError("network=grpc, но inbound.grpc не задан")
         params["serviceName"] = inbound.grpc.service_name
         params["mode"] = "multi" if inbound.grpc.multi_mode else "gun"
+        params["security"] = security
+        _apply_encryption(params, inbound)
         _apply_reality_or_tls(params, inbound, security)
 
     else:
         raise UnsupportedNetworkError(f"неизвестный network: {inbound.network!r}")
 
     _apply_client_params(params, inbound)
-    query = urlencode(params, quote_via=quote, safe="")
-    fragment = quote(agent_id)
+    query_safe = ""
+    if inbound.client and not inbound.client.encode_path:
+        query_safe = "/"
+    if inbound.client and inbound.client.extra_encoding == "double":
+        query_safe += ":,"
+    query = urlencode(params, quote_via=quote, safe=query_safe)
+    label = inbound.client.label if inbound.client and inbound.client.label else agent_id
+    fragment = quote(label)
     return (
         f"vless://{uuid}@{inbound.public.host}:{inbound.public.port}?{query}#{fragment}"
     )
@@ -83,11 +95,29 @@ def _apply_client_params(params: dict[str, str], inbound: InboundConfig) -> None
     client = inbound.client
     if client is None:
         return
-    if client.fingerprint:
-        params["fp"] = client.fingerprint
     if client.alpn:
         params["alpn"] = client.alpn
+    if client.fingerprint:
+        params["fp"] = client.fingerprint
     if client.allow_insecure is not None:
         params["allowInsecure"] = "1" if client.allow_insecure else "0"
     if client.ech_fq:
         params["echfq"] = client.ech_fq
+
+
+def _apply_encryption(params: dict[str, str], inbound: InboundConfig) -> None:
+    if inbound.client is None or inbound.client.include_encryption:
+        params["encryption"] = "none"
+
+
+def _apply_extra(params: dict[str, str], inbound: InboundConfig) -> None:
+    client = inbound.client
+    if client is None or client.extra is None:
+        return
+    separators = (",", " : ") if client.extra_encoding == "double" else None
+    value = json.dumps(
+        client.extra, ensure_ascii=False, indent=2, separators=separators
+    )
+    if client.extra_encoding == "double":
+        value = quote(value, safe=":,")
+    params["extra"] = value
