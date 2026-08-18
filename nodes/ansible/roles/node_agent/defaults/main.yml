@@ -11,7 +11,7 @@ node_agent_wheel_path: /path/to/balagan_node_agent-0.1.0-py3-none-any.whl
 node_agent_wheel_sha256: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 node_agent_core_url: https://core.example
 node_agent_name: replace-with-node-name
-node_agent_ca_bundle_path: /path/to/core-ca.pem
+node_agent_ca_bundle_path: ""
 node_agent_enrollment_token: replace-with-one-time-enrollment-token
 node_agent_heartbeat_interval_seconds: 20
 node_agent_descriptor_scan_interval_seconds: 30

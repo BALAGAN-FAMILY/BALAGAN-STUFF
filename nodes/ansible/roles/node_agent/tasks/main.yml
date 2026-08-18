@@ -103,6 +103,7 @@
     owner: "{{ node_agent_user }}"
     group: "{{ node_agent_group }}"
     mode: "0600"
+  when: node_agent_ca_bundle_path | length > 0
 
 - name: Check whether node identity is already enrolled
   ansible.builtin.stat:

@@ -9,7 +9,14 @@ ANSIBLE = REPO / "nodes/ansible"
 
 
 def test_numbered_bootstrap_playbooks_are_serial_and_fatal() -> None:
-    for number in ("01-prepare-ubuntu", "02-certbot", "03-nginx"):
+    for number in (
+        "01-prepare-ubuntu",
+        "02-certbot",
+        "03-nginx",
+        "04-x-ui-install",
+        "05-vpn-agent",
+        "06-node-agent",
+    ):
         document = yaml.safe_load(
             (ANSIBLE / "playbooks" / f"{number}.yml").read_text(encoding="utf-8")
         )
@@ -18,6 +25,15 @@ def test_numbered_bootstrap_playbooks_are_serial_and_fatal() -> None:
         assert play["serial"] == 1
         assert play["max_fail_percentage"] == 0
         assert play["any_errors_fatal"] is True
+
+
+def test_node_agent_allows_public_core_tls_without_private_ca() -> None:
+    defaults = yaml.safe_load(
+        (ANSIBLE / "roles/node_agent/defaults/main.yml").read_text(encoding="utf-8")
+    )
+    tasks = (ANSIBLE / "roles/node_agent/tasks/main.yml").read_text(encoding="utf-8")
+    assert defaults["node_agent_ca_bundle_path"] == ""
+    assert "when: node_agent_ca_bundle_path | length > 0" in tasks
 
 
 def test_prepare_reserves_443_and_opens_only_declared_data_ports() -> None:
