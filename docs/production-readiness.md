@@ -5,8 +5,9 @@ contract/unit tests.
 
 ## Обязательные блокеры
 
-- [ ] `HAPP_IMPORT_NOT_VERIFIED`: импортировать эталонные XHTTP direct, XHTTP
-  CDN и gRPC URI в поддерживаемую production-версию Happ.
+- [x] Импортировать реальные XHTTP direct, gRPC TLS и VLESS TCP + REALITY URI
+  canary-ноды в Happ и подтвердить подключение новым клиентом.
+- [ ] После возврата к отложенному XHTTP CDN отдельно проверить его URI в Happ.
 - [x] Сверить фактическую сборку x-ui `v3.6.0` и схему Bearer-аутентификации с
   frozen legacy API contract.
 - [x] Проверить типы и полный набор XHTTP padding/session fields на Xray
@@ -18,4 +19,5 @@ contract/unit tests.
   secrets.
 
 Синтетические fixtures используют только `.example` domains и тестовые UUID.
-Они проверяют форму URI и encoding, но не доказывают совместимость с Happ.
+Они по-прежнему имеют статус `HAPP_IMPORT_NOT_VERIFIED`: успешный production
+gate относится к реальным URI canary-ноды, а не к обезличенным fixtures.

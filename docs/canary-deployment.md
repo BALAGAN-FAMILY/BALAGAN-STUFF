@@ -7,7 +7,7 @@
 | Host role | Компоненты | Сетевой контур |
 |---|---|---|
 | Core | Nginx, BALAGAN Core, PostgreSQL 16 | `core.balaganet.site:80/443`; application и DB loopback-only |
-| VPN canary | Node Agent, два vpn-agent, 3x-ui `v3.6.0`, Xray `26.7.28` | `neth1.balaganet.site:443` XHTTP direct; `:9443` gRPC; management API loopback-only |
+| VPN canary | Node Agent, три vpn-agent, 3x-ui `v3.6.0`, Xray `26.7.28`, Nginx | `neth1.balaganet.site:443` сайт; `:2053` панель; `:8443` XHTTP direct; `:9443` gRPC; `:10443` VLESS TCP; local management API loopback-only |
 
 Публичный Core ingress использует сертификат Let's Encrypt. Node control
 endpoints дополнительно защищены mTLS: внешний `X-Balagan-Node-Id` удаляется на
@@ -28,10 +28,14 @@ deploy hooks перезагружают только соответствующ�
   lifecycle-теста удалён.
 - gRPC использует отдельный VLESS+TLS inbound на `9443/tcp`; сертификат проверен
   по имени `neth1.balaganet.site`, согласован ALPN `h2`.
+- VLESS TCP + REALITY Vision использует отдельный inbound на `10443/tcp`.
+- Публичный `443/tcp` принадлежит сайту-заглушке. Панель 3x-ui опубликована
+  Nginx на `2053/tcp`, внутренний x-ui перенесён на `127.0.0.1:2054`.
 - При suspend готовая конфигурация не меняется, при enable используется прежний
   UUID, после delete subscription endpoint отвечает `410 Gone`.
-- Повторный lifecycle после подключения gRPC подтвердил fanout на два inbound:
-  XHTTP direct `:443` и gRPC `:9443`. После теста оба synthetic client удалены.
+- Выполненный до переноса портов lifecycle подтвердил fanout на два inbound:
+  тогда XHTTP direct использовал `:443`, gRPC — `:9443`. После того теста оба
+  synthetic client были удалены; актуальный XHTTP endpoint теперь `:8443`.
 - VPN data plane не проходит через Core. На VPN host нет публичного management
   listener или встроенного subscription listener 3x-ui.
 - Systemd timer создаёт ежедневный PostgreSQL dump, проверяет архив и checksum.
@@ -42,6 +46,9 @@ deploy hooks перезагружают только соответствующ�
   успешный HTTP health check. Serial rollout после отката был остановлен.
 - На обоих host включены пятиминутные локальные health timers; первые ручные
   запуски и systemd unit verification завершились успешно.
+- Новый реальный клиент импортировал в Happ все три активные конфигурации и
+  подтвердил рабочее подключение. CDN в эту проверку не входит и остаётся
+  отключённым.
 
 ## Артефакты canary
 
@@ -56,7 +63,7 @@ release artifacts и не копируются в Git.
 
 ## Незакрытый объём
 
-Canary подтверждает XHTTP direct, gRPC и control plane с публичным DNS/TLS.
-XHTTP CDN отложен по решению оператора. Импорт в Happ, offsite
-backup/monitoring и production secret management остаются обязательными gates
-в `production-gates.md`.
+Canary подтверждает XHTTP direct, gRPC, VLESS TCP и control plane с публичным
+DNS/TLS; реальные URI трёх активных профилей проверены в Happ. XHTTP CDN
+отложен по решению оператора. Offsite backup/monitoring и production secret
+management остаются обязательными gates в `production-gates.md`.

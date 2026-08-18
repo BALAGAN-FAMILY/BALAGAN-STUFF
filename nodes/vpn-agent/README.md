@@ -16,5 +16,7 @@ python3.12 -m venv .venv
 .venv/bin/pytest nodes/vpn-agent/tests nodes/ansible/tests
 ```
 
-Фактический импорт generated URI в Happ остаётся
-`HAPP_IMPORT_NOT_VERIFIED` до production readiness проверки.
+Реальные generated URI canary-ноды для XHTTP direct, gRPC TLS и VLESS TCP +
+REALITY проверены новым клиентом в Happ 18 августа 2026 года. Обезличенные
+fixtures сохраняют статус `HAPP_IMPORT_NOT_VERIFIED`, потому что проверка
+fixtures и проверка production URI — разные evidence.

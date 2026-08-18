@@ -15,9 +15,13 @@
 - Проверены Bearer-аутентификация и global client API 3x-ui `v3.6.0`. Legacy
   adapter использует совместимый fallback для create/update/delete клиента.
 - XHTTP direct + REALITY inbound проходит встроенную проверку конфигурации Xray
-  и слушает публичный data-plane порт `443/tcp`.
+  и слушает публичный data-plane порт `8443/tcp`.
 - gRPC + TLS inbound слушает отдельный публичный `9443/tcp`. TLS-проверка
   подтверждает SAN ноды, доверенную цепочку Let's Encrypt и ALPN `h2`.
+- VLESS TCP + REALITY Vision inbound слушает отдельный публичный
+  `10443/tcp`.
+- `443/tcp` зарезервирован за сайтом-заглушкой, публичная TLS-панель 3x-ui
+  доступна на `2053/tcp`, а сам x-ui слушает только `127.0.0.1:2054`.
 - Core и node доступны по выделенным DNS-именам. Публичные сертификаты выпущены
   Certbot и автоматически продлеваются через systemd timer; node-control mTLS
   сохранён поверх публичного Core TLS.
@@ -37,14 +41,15 @@
 - На Core и canary node включены пятиминутные systemd health timers. Они
   проверяют процессы, loopback API, PostgreSQL/backup freshness, Xray config и
   отсутствие неожиданного subscription listener 3x-ui. Первые запуски успешны.
+- 18 августа 2026 года оператор создал реального клиента и подтвердил успешный
+  импорт и подключение в Happ для всех трёх активных конфигураций: XHTTP direct,
+  gRPC TLS и VLESS TCP + REALITY.
 
 ## Блокирующие проверки перед production
 
-- `HAPP_IMPORT_NOT_VERIFIED`: импорт synthetic XHTTP direct, XHTTP CDN и gRPC
-  URI в реальный Happ не проверен. До этой проверки нельзя объявлять формат
-  client config production-ready.
 - XHTTP CDN отложен решением оператора. Перед его включением всё ещё нужны
-  параметры CDN/reverse proxy и отдельная проверка origin-защиты.
+  параметры CDN/reverse proxy, отдельная проверка origin-защиты и импорт
+  CDN-конфигурации в Happ.
 - Секреты пока находятся в root/group-protected файлах на серверах. Перед
   расширением fleet нужен Ansible Vault либо внешний secret store и регламент
   ротации.
@@ -61,8 +66,7 @@
 
 ## Следующая разрешённая последовательность
 
-1. Проверить XHTTP direct и gRPC URI импортом в Happ; после возврата к CDN
-   проверить и третий URI, затем снять `HAPP_IMPORT_NOT_VERIFIED`.
-2. Добавить offsite backup, внешний alert channel, secret rotation и
+1. Добавить offsite backup, внешний alert channel, secret rotation и
    observation window.
-3. После observation window расширять fleet по одной ноде.
+2. После observation window расширять fleet по одной ноде.
+3. При возврате к CDN отдельно проверить origin-защиту и импорт URI в Happ.
