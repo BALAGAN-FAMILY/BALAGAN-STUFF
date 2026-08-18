@@ -9,6 +9,7 @@
       - node_public_data_ports | map('int') | min >= 1024
       - node_public_data_ports | map('int') | max <= 65535
       - 443 not in node_public_data_ports | map('int') | list
+      - node_public_management_ports | map('int') | list == [2053]
     fail_msg: Bootstrap requires Ubuntu 24.04+, unique high data ports and reserved HTTPS port 443.
 
 - name: Refresh apt metadata without unattended distribution upgrade
@@ -57,6 +58,7 @@
     - OpenSSH
     - 80/tcp
     - 443/tcp
+    - "{{ node_public_management_ports[0] }}/tcp"
     - "{{ node_public_data_ports[0] }}/tcp"
     - "{{ node_public_data_ports[1] }}/tcp"
     - "{{ node_public_data_ports[2] }}/tcp"

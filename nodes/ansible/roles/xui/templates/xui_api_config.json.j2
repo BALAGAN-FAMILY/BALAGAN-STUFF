@@ -1,0 +1,8 @@
+{
+  "api_token": {{ xui_resolved_api_token | to_json }},
+  "port": {{ xui_panel_internal_port }},
+  "web_base_path": {{ xui_resolved_base_path | to_json }},
+  "local_api_url": "http://127.0.0.1:{{ xui_panel_internal_port }}",
+  "domain_name": {{ node_domain | to_json }}
+}
+

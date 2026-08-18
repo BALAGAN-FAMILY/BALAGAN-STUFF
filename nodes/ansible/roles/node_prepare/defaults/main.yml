@@ -4,6 +4,8 @@ node_public_data_ports:
   - 8443
   - 9443
   - 10443
+node_public_management_ports:
+  - 2053
 node_base_packages:
   - ca-certificates
   - curl
@@ -16,4 +18,3 @@ node_base_packages:
   - sqlite3
   - ufw
   - unzip
-

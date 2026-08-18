@@ -1,0 +1,11 @@
+---
+- name: 4. Install and configure pinned 3x-ui
+  hosts: vpn_nodes
+  become: true
+  gather_facts: false
+  serial: 1
+  max_fail_percentage: 0
+  any_errors_fatal: true
+  roles:
+    - xui
+

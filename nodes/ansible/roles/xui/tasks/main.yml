@@ -1,0 +1,246 @@
+---
+- name: Validate pinned x-ui declaration
+  ansible.builtin.assert:
+    that:
+      - xui_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+      - xui_artifact_url is match('^https://github.com/MHSanaei/3x-ui/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/')
+      - xui_artifact_sha256 is match('^sha256:[a-f0-9]{64}$')
+      - xui_panel_public_port == 2053
+      - xui_panel_internal_port == 2054
+      - xui_panel_listen_ip == '127.0.0.1'
+      - node_domain is match('^[a-z0-9][a-z0-9.-]{2,252}$')
+    fail_msg: x-ui must use the pinned release, public proxy 2053 and loopback listener 2054.
+
+- name: Install x-ui runtime dependencies
+  ansible.builtin.apt:
+    name:
+      - sqlite3
+      - tar
+    state: present
+
+- name: Create x-ui artifact and backup directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ xui_artifact_dir }}"
+    - /var/backups/balagan/x-ui
+    - /etc/balagan/x-ui
+
+- name: Download pinned x-ui artifact
+  ansible.builtin.get_url:
+    url: "{{ xui_artifact_url }}"
+    dest: "{{ xui_artifact_dir }}/x-ui-linux-amd64-v{{ xui_version }}.tar.gz"
+    checksum: "{{ xui_artifact_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Read installed x-ui version
+  ansible.builtin.command:
+    argv:
+      - "{{ xui_install_dir }}/x-ui"
+      - -v
+  register: xui_installed_version
+  changed_when: false
+  failed_when: false
+
+- name: Decide whether x-ui installation or upgrade is required
+  ansible.builtin.set_fact:
+    xui_install_required: "{{ xui_installed_version.rc != 0 or xui_version not in xui_installed_version.stdout }}"
+
+- name: Check existing x-ui database
+  ansible.builtin.stat:
+    path: "{{ xui_database_path }}"
+  register: xui_database
+
+- name: Preserve x-ui database before a binary change
+  ansible.builtin.copy:
+    src: "{{ xui_database_path }}"
+    dest: "/var/backups/balagan/x-ui/x-ui.db.pre-v{{ xui_version }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0600"
+    force: false
+  when:
+    - xui_install_required
+    - xui_database.stat.exists
+
+- name: Stop x-ui before replacing its binary
+  ansible.builtin.systemd:
+    name: x-ui
+    state: stopped
+  failed_when: false
+  when: xui_install_required
+
+- name: Extract pinned x-ui release
+  ansible.builtin.unarchive:
+    src: "{{ xui_artifact_dir }}/x-ui-linux-amd64-v{{ xui_version }}.tar.gz"
+    dest: /usr/local
+    remote_src: true
+    owner: root
+    group: root
+  when: xui_install_required
+
+- name: Install x-ui systemd unit from pinned artifact
+  ansible.builtin.copy:
+    src: "{{ xui_install_dir }}/x-ui.service.debian"
+    dest: /etc/systemd/system/x-ui.service
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Check existing local API configuration
+  ansible.builtin.stat:
+    path: "{{ xui_api_config_path }}"
+  register: xui_api_config
+
+- name: Read existing local API configuration
+  ansible.builtin.slurp:
+    src: "{{ xui_api_config_path }}"
+  register: xui_api_config_raw
+  no_log: true
+  when: xui_api_config.stat.exists
+
+- name: Parse existing local API configuration
+  ansible.builtin.set_fact:
+    xui_existing_api_config: "{{ xui_api_config_raw.content | b64decode | from_json }}"
+  no_log: true
+  when: xui_api_config.stat.exists
+
+- name: Validate new panel credentials when no state exists
+  ansible.builtin.assert:
+    that:
+      - xui_panel_username | length >= 8
+      - xui_panel_password | length >= 20
+      - xui_panel_base_path is match('^/[A-Za-z0-9_-]{8,64}/$')
+    fail_msg: New x-ui installations require Vault-protected username, password and secret /base-path/.
+  no_log: true
+  when: not xui_api_config.stat.exists
+
+- name: Configure new x-ui panel identity and loopback listener
+  ansible.builtin.command:
+    argv:
+      - "{{ xui_install_dir }}/x-ui"
+      - setting
+      - -username
+      - "{{ xui_panel_username }}"
+      - -password
+      - "{{ xui_panel_password }}"
+      - -port
+      - "{{ xui_panel_internal_port }}"
+      - -webBasePath
+      - "{{ xui_panel_base_path }}"
+      - -listenIP
+      - "{{ xui_panel_listen_ip }}"
+  no_log: true
+  when: not xui_api_config.stat.exists
+
+- name: Preserve panel identity while enforcing its internal listener
+  ansible.builtin.command:
+    argv:
+      - "{{ xui_install_dir }}/x-ui"
+      - setting
+      - -port
+      - "{{ xui_panel_internal_port }}"
+      - -listenIP
+      - "{{ xui_panel_listen_ip }}"
+  changed_when: false
+  when: xui_api_config.stat.exists
+
+- name: Keep TLS termination at Nginx instead of the loopback x-ui listener
+  ansible.builtin.command:
+    argv:
+      - "{{ xui_install_dir }}/x-ui"
+      - cert
+      - -reset
+  changed_when: false
+
+- name: Generate one API token for a new installation
+  ansible.builtin.command:
+    argv:
+      - "{{ xui_install_dir }}/x-ui"
+      - setting
+      - -getApiToken
+      - "true"
+  register: xui_generated_api_token
+  no_log: true
+  when: not xui_api_config.stat.exists
+
+- name: Resolve stable x-ui API credentials
+  ansible.builtin.set_fact:
+    xui_resolved_api_token: >-
+      {{ xui_existing_api_config.api_token
+         if xui_api_config.stat.exists
+         else (xui_generated_api_token.stdout | regex_search('apiToken:\s*(\S+)', '\1') | first) }}
+    xui_resolved_base_path: >-
+      {{ xui_existing_api_config.web_base_path
+         if xui_api_config.stat.exists
+         else xui_panel_base_path }}
+  no_log: true
+
+- name: Create shared vpn-agent group for local x-ui credentials
+  ansible.builtin.group:
+    name: "{{ vpn_agent_group }}"
+    system: true
+
+- name: Install local x-ui API configuration
+  ansible.builtin.template:
+    src: xui_api_config.json.j2
+    dest: "{{ xui_api_config_path }}"
+    owner: root
+    group: "{{ vpn_agent_group }}"
+    mode: "0640"
+  no_log: true
+  notify: Restart x-ui
+
+- name: Persist initial panel credentials for operator recovery
+  ansible.builtin.template:
+    src: admin.env.j2
+    dest: "{{ xui_admin_env_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+    force: false
+  no_log: true
+  when: not xui_api_config.stat.exists
+
+- name: Disable built-in x-ui subscription listener
+  ansible.builtin.command:
+    argv:
+      - sqlite3
+      - "{{ xui_database_path }}"
+      - >-
+        INSERT INTO settings(key,value) VALUES('subEnable','false')
+        ON CONFLICT(key) DO UPDATE SET value='false';
+  changed_when: false
+
+- name: Enable pinned x-ui service
+  ansible.builtin.systemd:
+    name: x-ui
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Apply x-ui restart before API verification
+  ansible.builtin.meta: flush_handlers
+
+- name: Verify x-ui API over its loopback-only listener
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ xui_panel_internal_port }}/{{ xui_resolved_base_path | trim('/') }}/panel/api/inbounds/list"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ xui_resolved_api_token }}"
+    status_code: 200
+    return_content: false
+  no_log: true
+  register: xui_api_health
+  retries: 20
+  delay: 1
+  until: xui_api_health.status == 200
+

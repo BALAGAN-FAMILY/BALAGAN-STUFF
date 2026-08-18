@@ -25,6 +25,7 @@ def test_prepare_reserves_443_and_opens_only_declared_data_ports() -> None:
         (ANSIBLE / "roles/node_prepare/defaults/main.yml").read_text(encoding="utf-8")
     )
     assert defaults["node_public_data_ports"] == [8443, 9443, 10443]
+    assert defaults["node_public_management_ports"] == [2053]
     assert 443 not in defaults["node_public_data_ports"]
     source = (ANSIBLE / "roles/node_prepare/tasks/main.yml").read_text(
         encoding="utf-8"
@@ -49,5 +50,25 @@ def test_node_website_owns_443_without_proxying_vpn_traffic() -> None:
         ANSIBLE / "roles/node_web/templates/balagan-node.conf.j2"
     ).read_text(encoding="utf-8")
     assert "listen 443 ssl http2;" in source
-    assert "proxy_pass" not in source
+    assert "listen {{ node_xui_public_port }} ssl;" in source
+    assert "proxy_pass http://127.0.0.1:{{ node_xui_internal_port }};" in source
+    assert "8443" not in source
+    assert "9443" not in source
+    assert "10443" not in source
     assert ".well-known/acme-challenge/" in source
+
+
+def test_xui_is_pinned_and_published_only_through_nginx() -> None:
+    defaults = yaml.safe_load(
+        (ANSIBLE / "roles/xui/defaults/main.yml").read_text(encoding="utf-8")
+    )
+    tasks = (ANSIBLE / "roles/xui/tasks/main.yml").read_text(encoding="utf-8")
+    assert defaults["xui_version"] == "3.6.0"
+    assert defaults["xui_artifact_sha256"].startswith("sha256:")
+    assert defaults["xui_panel_public_port"] == 2053
+    assert defaults["xui_panel_internal_port"] == 2054
+    assert defaults["xui_panel_listen_ip"] == "127.0.0.1"
+    assert "raw.githubusercontent.com" not in tasks
+    assert "install.sh" not in tasks
+    assert "no_log: true" in tasks
+    assert "subEnable" in tasks
