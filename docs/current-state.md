@@ -38,7 +38,7 @@ Robokassa и реальные списания не подключены. Produc
 | Порт | Назначение | Статус |
 | ---: | --- | --- |
 | `80/tcp` | HTTP redirect и ACME challenge | Включён |
-| `443/tcp` | HTTPS-сайт и XHTTP CDN origin `/api-test` | Включён; direct VPN-профили этот порт не используют |
+| `443/tcp` | HTTPS-сайт и XHTTP CDN origin `/api-test` | CDN работает в Happ; direct VPN-профили этот порт не используют |
 | `2053/tcp` | Публичная TLS-панель 3x-ui | Включена для оператора |
 | `8443/tcp` | VLESS XHTTP direct + REALITY | Серверный E2E работает; текущая повторная проверка Happ не проходит |
 | `9443/tcp` | VLESS gRPC + TLS, ALPN `h2` | Работает, проверен в Happ |
@@ -102,7 +102,8 @@ report.
   `127.0.0.1:9102`. Проверены точная URI, внешний CDN path, автоматическое
   создание/удаление синтетического клиента и полный data-plane до HTTP `204`.
   Core автоматически создал assignments и опубликовал CDN-конфигурации всем
-  активным пользователям.
+  активным пользователям. Оператор импортировал реальную URI в Happ и подтвердил
+  рабочее подключение.
 - Выполнен lifecycle `create -> suspend -> enable -> delete`, включая сохранение
   прежнего UUID при восстановлении и `410 Gone` после удаления.
 - Ранее оператор подтвердил импорт всех трёх URI в Happ. Последняя повторная
@@ -116,8 +117,8 @@ report.
 - Для совместимости с Happ во всех четырёх опубликованных URI выбран uTLS
   fingerprint `firefox`. TCP-профиль сохраняет `xtls-rprx-vision` на
   `10443/tcp`; XHTTP и gRPC не получают несовместимый для них `flow`, а
-  `443/tcp` обслуживает сайт и отдельный CDN path. Повторная клиентская проверка
-  Happ после этого изменения остаётся обязательной.
+  `443/tcp` обслуживает сайт и отдельный CDN path. CDN и gRPC проверены в Happ;
+  повторная клиентская проверка остаётся обязательной для XHTTP direct и TCP.
 - 3x-ui хранит private key REALITY как рабочий server secret, а производный
   public key дополнительно публикуется в `realitySettings.settings.publicKey`
   вместе с share-метаданными. Это позволяет видеть public key в панели без
@@ -188,8 +189,8 @@ pinned wheel-артефакты и последовательно выполня
 
 ## Что намеренно отложено
 
-- XHTTP CDN развёрнут и проверен серверным E2E. Остались защита origin от
-  прямого обхода CDN, фиксация provider policy и отдельный импорт URI в Happ.
+- XHTTP CDN развёрнут и проверен серверным E2E и в Happ. Остались защита origin
+  от прямого обхода CDN и фиксация provider policy.
 - Root-каталог `telegram_bot` остаётся историческим и не используется новым
   runtime.
 - Платежи: автономный test pipeline развёрнут; production adapter ЮKassa или
@@ -204,7 +205,7 @@ pinned wheel-артефакты и последовательно выполня
   автоматический preflight блокирует rollout при потере TLS 1.3/H2, а известный
   отказавший `www.microsoft.com` внесён в denylist.
 
-Следующий обязательный VPN gate — импорт новой CDN URI в Happ и защита origin
-от обхода CDN. После него product-разработка может продолжаться выбором ЮKassa
-или Robokassa и реализацией production webhook. Текущий VPN canary и тестовый
-Billing/Bot работают независимо.
+Следующие VPN gates — защита origin от обхода CDN и повторная проверка XHTTP
+direct/TCP в Happ. Product-разработка может параллельно продолжаться выбором
+ЮKassa или Robokassa и реализацией production webhook. Текущий VPN canary и
+тестовый Billing/Bot работают независимо.

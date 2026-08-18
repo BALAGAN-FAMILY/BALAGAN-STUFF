@@ -5,9 +5,10 @@ contract/unit tests.
 
 ## Обязательные блокеры
 
-- [ ] `HAPP_IMPORT_NOT_VERIFIED`: повторно импортировать реальные XHTTP direct,
-  XHTTP CDN, gRPC TLS и VLESS TCP + REALITY URI canary-ноды с `fp=firefox` и
-  подтвердить подключение актуальной версией Happ.
+- [ ] Повторно проверить в актуальной версии Happ реальные XHTTP direct и
+  VLESS TCP + REALITY URI canary-ноды с `fp=firefox`.
+- [x] Реальная XHTTP CDN URI импортирована оператором в Happ и подключение
+  подтверждено после production deployment.
 - [x] Для XHTTP CDN опубликован edge DNS, подтверждены edge/origin TLS,
   `/api-test`, преобразование `OPTIONS -> POST` и полный Xray E2E через CDN.
 - [ ] Закрыть XHTTP origin path от прямого обхода CDN и зафиксировать provider
