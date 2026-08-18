@@ -27,8 +27,8 @@
   сохранён поверх публичного Core TLS.
 - 3x-ui panel и vpn-agent слушают только loopback. Встроенный subscription
   server 3x-ui отключён; подписками владеет Core.
-- Выполнен полный lifecycle через реальный control path и fanout на XHTTP direct
-  и gRPC: create -> subscription -> suspend -> enable с тем же UUID/config ->
+- Выполнен полный lifecycle через реальный control path и fanout на четыре
+  inbound: create -> subscription -> suspend -> enable с тем же UUID/config ->
   delete -> `410 Gone`.
 - После проверки удалены synthetic client и активные assignments. Node остаётся
   подключённой, inbound имеет состояние `ready`.
@@ -41,15 +41,17 @@
 - На Core и canary node включены пятиминутные systemd health timers. Они
   проверяют процессы, loopback API, PostgreSQL/backup freshness, Xray config и
   отсутствие неожиданного subscription listener 3x-ui. Первые запуски успешны.
-- 18 августа 2026 года оператор создал реального клиента и подтвердил успешный
-  импорт и подключение в Happ для всех трёх активных конфигураций: XHTTP direct,
-  gRPC TLS и VLESS TCP + REALITY.
+- XHTTP CDN развёрнут отдельным inbound и adapter, опубликован через edge path
+  `/api-test`; серверный Xray E2E и подключение в Happ подтверждены.
+- Серверная Reality-цель хранится в актуальном `realitySettings.target` и видна
+  в 3x-ui; миграция с `dest` сохранила ключи, short ID, UUID и клиентов.
+- Live test payment прошёл весь путь до четырёх опубликованных URI и Xray
+  data-plane HTTP `204`; повторная доставка того же платежа срок не меняет.
 
 ## Блокирующие проверки перед production
 
-- XHTTP CDN отложен решением оператора. Перед его включением всё ещё нужны
-  параметры CDN/reverse proxy, отдельная проверка origin-защиты и импорт
-  CDN-конфигурации в Happ.
+- XHTTP CDN включён; остаётся закрыть origin path от прямого обхода CDN и
+  зафиксировать provider cache/WAF policy.
 - Секреты пока находятся в root/group-protected файлах на серверах. Перед
   расширением fleet нужен Ansible Vault либо внешний secret store и регламент
   ротации.
@@ -73,7 +75,7 @@
 1. Добавить offsite backup, внешний alert channel, secret rotation и
    observation window.
 2. После observation window расширять fleet по одной ноде.
-3. При возврате к CDN отдельно проверить origin-защиту и импорт URI в Happ.
+3. Закрыть прямой обход CDN origin и повторить проверку после изменения policy.
 
 Telegram-бот и независимый test Billing уже развёрнуты; реальные платежи
 остаются выключенными до выбора провайдера и прохождения payment gates.

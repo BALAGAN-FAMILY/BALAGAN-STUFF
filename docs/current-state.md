@@ -115,8 +115,11 @@ report.
 - Выполнен lifecycle `create -> suspend -> enable -> delete`, включая сохранение
   прежнего UUID при восстановлении и `410 Gone` после удаления.
 - Подтверждён повторный payment lifecycle: несколько оплаченных продлений
-  суммируются, retry не сокращает срок, Core обновляет все четыре assignment,
-  а Bot получает durable notifications.
+  суммируются, retry не сокращает срок. Последний live test payment продлил
+  entitlement ровно на 30 дней, завершил единственный provision job, обновил
+  четыре assignment и четыре опубликованных URI, а Bot доставил durable
+  notification. Повторное создание order и подтверждение того же платежа
+  идемпотентны и второй раз срок не изменяют.
 - Ранее оператор подтвердил импорт всех трёх URI в Happ. Последняя повторная
   проверка показывает работу только gRPC; серверный Xray E2E для XHTTP direct и
   VLESS TCP при этом проходит. Текущая гипотеза — Reality compatibility gate
@@ -125,6 +128,9 @@ report.
   REALITY inbound переведены на `vkvideo.ru:443`. Цель подтверждена через
   `xray tls ping`, TLS 1.3, ALPN `h2`, изолированный REALITY probe и полный
   live-трафик XHTTP/TCP с HTTP `204`; опубликованные URI обновлены без смены UUID.
+- Автоматический reconciler хранит серверную Reality-цель в актуальном поле
+  `realitySettings.target`, поэтому `vkvideo.ru:443` виден в 3x-ui. Legacy-поле
+  `dest` мигрировано без ротации private key, short ID, UUID или клиентов.
 - Для совместимости с Happ во всех четырёх опубликованных URI выбран uTLS
   fingerprint `firefox`. TCP-профиль сохраняет `xtls-rprx-vision` на
   `10443/tcp`; XHTTP и gRPC не получают несовместимый для них `flow`, а
@@ -138,6 +144,10 @@ report.
   backup/restore PostgreSQL, health timers и rollback vpn-agent.
 - Публичный `443` оставлен сайту и CDN origin path `/api-test`, публичная панель
   сохранена на `2053`, а встроенный subscription listener 3x-ui не используется.
+- Сквозной live test `test payment -> Billing -> Core -> WSS -> Node Agent ->
+  vpn-agent -> x-ui -> Subscription Hub -> Xray` завершён для всех четырёх
+  опубликованных профилей. gRPC, XHTTP direct и VLESS TCP дали HTTP `204` с
+  внешнего Core host; XHTTP CDN дал HTTP `204` через реальный CDN edge.
 
 Обезличенные fixtures из `contracts/fixtures` по-прежнему имеют отметку
 `HAPP_IMPORT_NOT_VERIFIED`: проверка реального клиента относится только к URI,

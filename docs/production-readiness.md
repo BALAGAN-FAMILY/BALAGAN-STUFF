@@ -5,8 +5,8 @@ contract/unit tests.
 
 ## Обязательные блокеры
 
-- [ ] Повторно проверить в актуальной версии Happ реальные XHTTP direct и
-  VLESS TCP + REALITY URI canary-ноды с `fp=firefox`.
+- [ ] `HAPP_IMPORT_NOT_VERIFIED`: повторно проверить в актуальной версии Happ
+  реальные XHTTP direct и VLESS TCP + REALITY URI canary-ноды с `fp=firefox`.
 - [x] Реальная XHTTP CDN URI импортирована оператором в Happ и подключение
   подтверждено после production deployment.
 - [x] Для XHTTP CDN опубликован edge DNS, подтверждены edge/origin TLS,
@@ -22,8 +22,12 @@ contract/unit tests.
 - [x] Проверить публичный DNS/TLS и отдельный gRPC inbound на `9443` с ALPN `h2`.
 - [x] Заменить отказавший REALITY target `www.microsoft.com`, проверить
   `vkvideo.ru` через TLS 1.3/H2, isolated probe и live XHTTP/TCP traffic.
+- [x] Мигрировать серверную Reality-цель с legacy `dest` на отображаемое 3x-ui
+  поле `target` без смены private key, short ID, UUID и клиентов.
 - [x] Проверить на live test adapter первую оплату, несколько повторных покупок,
   накопительное продление, provisioning retry и доставку уведомлений ботом.
+- [x] Повторить полный live payment E2E до четырёх опубликованных URI и
+  фактического Xray data-plane HTTP `204`; проверить replay идемпотентность.
 - [ ] Настроить offsite backup, внешний alert channel и ротацию production
   secrets.
 - [ ] Выбрать ЮKassa или Robokassa, реализовать проверку production webhook,
