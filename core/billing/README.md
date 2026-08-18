@@ -16,8 +16,8 @@ provisioning retry и notification outbox. Он обращается к Core т�
 ## Автоматический тестовый сценарий
 
 1. Bot регистрирует customer и создаёт order через service-key API.
-2. Billing возвращает подписанный `/test-pay/...` checkout URL.
-3. Подтверждение тестовой страницы сохраняет уникальный payment event и job.
+2. Разрешённый администратор нажимает закрытый Telegram callback.
+3. Billing проверяет Telegram ID и сохраняет уникальный payment event и job.
 4. Worker с backoff вызывает идемпотентный Core API.
 5. После успешного provisioning notification становится доступен боту.
 6. Bot отправляет subscription URL и подтверждает notification.
@@ -26,6 +26,8 @@ provisioning retry и notification outbox. Он обращается к Core т�
 же provisioning pipeline; прямого обхода Billing и Core lifecycle нет.
 
 Тарифы: 30 дней — 200 ₽, 90 дней — 450 ₽, 365 дней — 1500 ₽.
+Telegram identifiers хранятся как PostgreSQL `BIGINT`: современные user/chat ID
+могут превышать диапазон 32-битного `INTEGER`.
 
 ## Локальная проверка
 

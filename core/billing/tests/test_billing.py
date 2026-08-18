@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import BigInteger, create_engine, select
 from sqlalchemy.pool import StaticPool
 
 from billing.app import create_app
@@ -70,6 +70,19 @@ def test_seeded_tariffs_match_legacy_prices() -> None:
         ("m3", 90, 45_000),
         ("m12", 365, 150_000),
     ]
+    engine.dispose()
+
+
+def test_telegram_identifiers_support_modern_64_bit_values() -> None:
+    assert isinstance(Customer.__table__.c.telegram_id.type, BigInteger)
+    assert isinstance(Notification.__table__.c.telegram_id.type, BigInteger)
+    engine, sessions, _ = setup_billing()
+    with sessions() as session:
+        service = BillingService(session, TestProvider("https://test", "key"))
+        customer = service.upsert_customer(
+            7_124_288_048, "public_tester", "Public Tester"
+        )
+        assert customer.telegram_id == 7_124_288_048
     engine.dispose()
 
 
