@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+from datetime import UTC, datetime
+from urllib.parse import unquote
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from control_plane.app import create_app
+from control_plane.models import Command, InboundInstance
+from control_plane.subscription_presentation import (
+    SubscriptionEntry,
+    happ_headers,
+    render_happ_contents,
+)
+
+from .helpers import seeded_service
+
+
+def test_happ_labels_are_stable_and_connection_parameters_are_unchanged() -> None:
+    entries = [
+        SubscriptionEntry(
+            content="vless://uuid@node.example:9443?type=grpc#technical-grpc",
+            node_name="canary-ru-01",
+            instance_id="canary-grpc",
+            profile="grpc",
+        ),
+        SubscriptionEntry(
+            content="vless://uuid@cdn.example:443?type=xhttp#dura",
+            node_name="canary-ru-01",
+            instance_id="canary-xhttp-cdn",
+            profile="xhttp-cdn",
+        ),
+        SubscriptionEntry(
+            content="vless://uuid@node.example:10443?type=tcp#technical-tcp",
+            node_name="canary-ru-01",
+            instance_id="canary-vless-tcp",
+            profile="vless-tcp",
+        ),
+    ]
+
+    rendered = render_happ_contents(
+        entries,
+        country_flag="🇳🇱",
+        country_name="Нидерланды",
+        whitelist_profiles=frozenset({"xhttp-cdn"}),
+    )
+
+    assert [unquote(item.rpartition("#")[2]) for item in rendered] == [
+        "🇳🇱 Нидерланды-1",
+        "🇳🇱 Белые списки",
+        "🇳🇱 Нидерланды-2",
+    ]
+    assert [item.partition("#")[0] for item in rendered] == [
+        item.partition("#")[0] for item in (entry.content for entry in entries)
+    ]
+
+
+def test_happ_headers_include_card_metadata_and_exact_expiry() -> None:
+    expiry = datetime(2026, 9, 5, 12, 0, tzinfo=UTC)
+    headers = happ_headers(
+        status="active",
+        expires_at=expiry,
+        profile_title="BALAGAN VPN",
+        update_interval_hours=1,
+        support_url="https://t.me/balagan_vpn_bot",
+        web_page_url="https://t.me/balagan_vpn_bot",
+        announcement="⚡ Управление подпиской: @balagan_vpn_bot",
+    )
+
+    assert headers["profile-title"] == "BALAGAN VPN"
+    assert headers["profile-update-interval"] == "1"
+    assert headers["support-url"] == "https://t.me/balagan_vpn_bot"
+    assert headers["profile-web-page-url"] == "https://t.me/balagan_vpn_bot"
+    assert headers["subscription-userinfo"] == (
+        f"upload=0; download=0; total=0; expire={int(expiry.timestamp())}"
+    )
+    assert base64.b64decode(headers["announce"].removeprefix("base64:")).decode() == (
+        "⚡ Управление подпиской: @balagan_vpn_bot"
+    )
+
+
+def test_non_ascii_profile_title_is_safe_for_http_headers() -> None:
+    headers = happ_headers(
+        status="active",
+        expires_at=None,
+        profile_title="БАЛАГАН",
+        update_interval_hours=1,
+        support_url=None,
+        web_page_url=None,
+        announcement=None,
+    )
+
+    encoded = headers["profile-title"].removeprefix("base64:")
+    assert base64.b64decode(encoded).decode("utf-8") == "БАЛАГАН"
+
+
+def test_subscription_endpoint_returns_happ_card_and_friendly_names(
+    session_factory, settings, engine
+) -> None:
+    service, node_id, session = seeded_service(
+        session_factory, "nl-grpc", "nl-xhttp-cdn"
+    )
+    expiry = datetime(2026, 9, 5, 12, 0, tzinfo=UTC)
+    user, raw_token = service.create_user(expires_at=expiry)
+    cdn_inbound = session.scalar(
+        select(InboundInstance).where(InboundInstance.instance_id == "nl-xhttp-cdn")
+    )
+    assert cdn_inbound is not None
+    cdn_inbound.profile = "xhttp-cdn"
+    session.commit()
+    command = session.scalar(select(Command).where(Command.user_id == user.id))
+    assert command is not None
+    uris = {
+        "nl-grpc": "vless://uuid@node.example:9443?type=grpc#nl-grpc",
+        "nl-xhttp-cdn": "vless://uuid@cdn.example:443?type=xhttp#dura",
+    }
+    configs = []
+    effects = []
+    for instance_id, uri in uris.items():
+        effects.append({"inbound_instance_id": instance_id, "status": "applied"})
+        configs.append(
+            {
+                "inbound_instance_id": instance_id,
+                "config_type": "uri",
+                "media_type": "text/uri-list",
+                "content": uri,
+                "content_hash": f"sha256:{hashlib.sha256(uri.encode()).hexdigest()}",
+            }
+        )
+    service.apply_command_result(
+        node_id,
+        {
+            "command_id": command.id,
+            "status": "succeeded",
+            "desired_revision": command.desired_revision,
+            "applied_revision": command.desired_revision,
+            "started_at": "2026-08-19T00:00:00Z",
+            "finished_at": "2026-08-19T00:00:01Z",
+            "effects": effects,
+            "client_configs": configs,
+            "error": None,
+        },
+    )
+
+    app = create_app(settings, engine=engine)
+    with TestClient(app) as client:
+        response = client.get(f"/subscriptions/{raw_token}")
+
+    assert response.status_code == 200
+    assert response.headers["profile-title"] == "BALAGAN VPN"
+    assert response.headers["profile-update-interval"] == "1"
+    assert response.headers["support-url"] == "https://t.me/balagan_vpn_bot"
+    assert f"expire={int(expiry.timestamp())}" in response.headers[
+        "subscription-userinfo"
+    ]
+    labels = [
+        unquote(line.rpartition("#")[2])
+        for line in response.text.splitlines()
+        if line
+    ]
+    assert labels == ["🇳🇱 Нидерланды-1", "🇳🇱 Белые списки"]

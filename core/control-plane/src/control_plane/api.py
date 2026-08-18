@@ -37,6 +37,7 @@ from .schemas import (
     UserResponse,
 )
 from .services import CoreService, InvalidTransition, NotFound
+from .subscription_presentation import happ_headers, render_happ_contents
 
 
 def build_router(
@@ -186,18 +187,34 @@ def build_router(
         raw_token: str, session: Session = Depends(get_session)
     ) -> Response:
         try:
-            user, contents = service(session).subscription_contents(raw_token)
+            user, entries = service(session).subscription_entries(raw_token)
         except InvalidTransition as exc:
             raise HTTPException(status_code=410, detail=str(exc)) from exc
         except NotFound as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        whitelist_profiles = frozenset(
+            value.strip()
+            for value in settings.subscription_whitelist_profiles.split(",")
+            if value.strip()
+        )
+        contents = render_happ_contents(
+            entries,
+            country_flag=settings.subscription_country_flag,
+            country_name=settings.subscription_country_name,
+            whitelist_profiles=whitelist_profiles,
+        )
         return Response(
             content="\n".join(contents) + ("\n" if contents else ""),
             media_type="text/plain; charset=utf-8",
-            headers={
-                "Cache-Control": "no-store",
-                "X-Balagan-Subscription-Status": user.status,
-            },
+            headers=happ_headers(
+                status=user.status,
+                expires_at=user.expires_at,
+                profile_title=settings.subscription_profile_title,
+                update_interval_hours=settings.subscription_update_interval_hours,
+                support_url=settings.subscription_support_url,
+                web_page_url=settings.subscription_web_page_url,
+                announcement=settings.subscription_announcement,
+            ),
         )
 
     @router.get("/control/v1/nodes/{node_id}/desired-state")

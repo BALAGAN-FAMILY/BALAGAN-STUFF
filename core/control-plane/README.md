@@ -4,6 +4,11 @@ FastAPI Core для MVP: PostgreSQL desired state, transactional command outbox,
 node-initiated WebSocket gateway, enrollment, reconciliation и стабильные
 subscription URL.
 
+Subscription endpoint добавляет стандартное оформление Happ без Provider ID:
+название карточки, срок действия, Telegram-ссылки и читаемые имена серверов.
+Параметры задаются через `BALAGAN_CORE_SUBSCRIPTION_*`; формат и ограничения
+описаны в `docs/subscription.md`.
+
 ## Entitlement lifecycle
 
 Core хранит абсолютный `users.expires_at`. Создание пользователя принимает

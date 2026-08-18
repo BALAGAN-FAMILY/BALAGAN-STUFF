@@ -27,6 +27,7 @@ from .models import (
     UserAssignment,
     utcnow,
 )
+from .subscription_presentation import SubscriptionEntry
 
 TERMINAL_COMMAND_STATES = frozenset({"succeeded", "failed", "expired"})
 SUCCESS_EFFECTS = frozenset(
@@ -501,6 +502,12 @@ class CoreService:
         return command
 
     def subscription_contents(self, raw_token: str) -> tuple[User, list[str]]:
+        user, entries = self.subscription_entries(raw_token)
+        return user, [entry.content for entry in entries]
+
+    def subscription_entries(
+        self, raw_token: str
+    ) -> tuple[User, list[SubscriptionEntry]]:
         subscription = self.session.scalar(
             select(Subscription).where(Subscription.token_hash == token_hash(raw_token))
         )
@@ -509,17 +516,35 @@ class CoreService:
         user = self._user(subscription.user_id)
         if subscription.revoked_at is not None or user.status == "deleted":
             raise InvalidTransition("subscription gone")
-        contents = self.session.scalars(
-            select(ClientConfig.content)
+        rows = self.session.execute(
+            select(
+                ClientConfig.content,
+                Node.name,
+                InboundInstance.instance_id,
+                InboundInstance.profile,
+            )
             .join(UserAssignment, ClientConfig.assignment_id == UserAssignment.id)
+            .join(
+                InboundInstance,
+                UserAssignment.inbound_instance_id == InboundInstance.id,
+            )
+            .join(Node, InboundInstance.node_id == Node.id)
             .where(
                 UserAssignment.user_id == user.id,
                 UserAssignment.user_generation == user.generation,
                 ClientConfig.published.is_(True),
             )
-            .order_by(ClientConfig.id)
+            .order_by(Node.name, InboundInstance.instance_id, ClientConfig.id)
         ).all()
-        return user, [self.config_cipher.decrypt(content) for content in contents]
+        return user, [
+            SubscriptionEntry(
+                content=self.config_cipher.decrypt(content),
+                node_name=node_name,
+                instance_id=instance_id,
+                profile=profile,
+            )
+            for content, node_name, instance_id, profile in rows
+        ]
 
     def desired_state(self, node_id: str) -> dict[str, Any]:
         node = self._node(node_id)

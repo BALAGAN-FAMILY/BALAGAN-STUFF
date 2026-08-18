@@ -16,6 +16,16 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://balagan@127.0.0.1/balagan"
     public_url: str = "https://core.example"
+    subscription_profile_title: str = Field(default="BALAGAN VPN", max_length=25)
+    subscription_country_flag: str = "🇳🇱"
+    subscription_country_name: str = "Нидерланды"
+    subscription_whitelist_profiles: str = "xhttp-cdn"
+    subscription_update_interval_hours: int = Field(default=1, ge=1)
+    subscription_support_url: str | None = "https://t.me/balagan_vpn_bot"
+    subscription_web_page_url: str | None = "https://t.me/balagan_vpn_bot"
+    subscription_announcement: str | None = Field(
+        default="⚡ Управление подпиской: @balagan_vpn_bot", max_length=200
+    )
     admin_api_key: SecretStr | None = None
     trusted_node_header: str = "x-balagan-node-id"
     heartbeat_interval_seconds: int = Field(default=20, ge=5)

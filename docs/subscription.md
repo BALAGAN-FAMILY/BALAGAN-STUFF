@@ -1,134 +1,70 @@
-# Subscription Hub BALAGAN
+# Subscription API BALAGAN
 
-Stateless HTTP-сервис. Выдаёт subscription-ссылки пользователям.  
-Порт: `2097` (открыт наружу).
+Актуальный endpoint подписки находится в `core/control-plane`:
 
----
-
-## Структура
-
-```
-sub_hub/
-├── app/
-│   ├── main.py           ← FastAPI, один роутер
-│   ├── config.py         ← Settings (BACKEND_INTERNAL_URL)
-│   ├── router.py         ← GET /sub/{token}
-│   ├── backend_client.py ← GET /internal/v1/subscription-bundle/{token}
-│   └── uri_builder.py    ← build_vless_uri(node_data, xray_uuid) → str
-├── tests/
-├── Dockerfile
-└── pyproject.toml
+```http
+GET /subscriptions/{stable_token}
 ```
 
----
+Core читает только опубликованные `client_configs`, расшифровывает opaque URI
+непосредственно перед ответом и возвращает обычный `text/plain` список. VPN
+параметры создаёт Node Agent через локальные inbound adapters; Core их не
+изменяет и не строит заново.
 
-## Endpoint
+## Оформление Happ без Provider ID
 
-```
-GET /sub/{token}
-```
+В ответ добавляются только стандартные параметры Happ:
 
-### Логика
+| Заголовок | Назначение |
+|---|---|
+| `profile-title` | Название карточки `BALAGAN VPN` |
+| `profile-update-interval` | Обновление списка раз в час |
+| `subscription-userinfo` | Точный срок действия из `users.expires_at` |
+| `support-url` | Telegram-кнопка поддержки |
+| `profile-web-page-url` | Кнопка управления подпиской |
+| `announce` | Короткое сообщение под карточкой |
 
-```
-1. backend_client.get_bundle(token)
-   → если 404: return 404 (токен не существует)
-   → если нет активной подписки: return 403
+Трафик помечен как безлимитный (`total=0`). Технические параметры `Provider
+ID`, `subscription-autoconnect` и `hide-settings` намеренно не отправляются:
+они относятся к управляемым функциям Happ и не должны имитироваться без
+действующего Provider ID.
 
-2. Для каждой ноды в bundle:
-   uri = uri_builder.build_vless_uri(node, xray_uuid)
+Happ самостоятельно показывает `Автоматический выбор`, когда в подписке есть
+несколько доступных конфигураций. Core не создаёт под этим названием копию
+одного сервера: такая копия не была бы балансировщиком.
 
-3. content = "\n".join(uris)
-4. body = base64.b64encode(content.encode()).decode()
+## Пользовательские названия
 
-5. return Response(
-     body,
-     media_type="text/plain; charset=utf-8",
-     headers={
-       "profile-title": "BALAGAN VPN",
-       "subscription-userinfo": f"upload=0; download=0; total=0; expire={unix_ts}",
-       "profile-update-interval": "4",
-     }
-   )
-```
+Перед выдачей Core заменяет только URI fragment после `#`; authority, UUID,
+port, query string и параметры подключения остаются байт-в-байт прежними.
 
-### Формат VLESS URI
+- обычные профили: `🇳🇱 Нидерланды-1`, `🇳🇱 Нидерланды-2`, ...;
+- профиль `xhttp-cdn`: `🇳🇱 Белые списки`;
+- при нескольких CDN-профилях: `Белые списки-1`, `Белые списки-2`, ...;
+- нумерация детерминирована сортировкой по node name и instance ID.
 
-```
-vless://{xray_uuid}@{host}:{xray_port}
-  ?security=reality
-  &sni={reality_sni}
-  &pbk={reality_pbk}
-  &sid={reality_sid}
-  &fp={reality_fp}
-  &flow={flow}
-  &type=tcp
-  #{display_name}
-```
+Параметры оформления конфигурируются переменными
+`BALAGAN_CORE_SUBSCRIPTION_*`. Добавление новой страны не требует изменения
+URI builder или VPN-настроек.
 
-Пример с плейсхолдерами:
-```
-vless://{xray_uuid}@{node_host}:{node_port}?security=reality
-  &sni={reality_sni}&pbk={reality_pbk}&sid={reality_sid}
-  &fp=chrome&flow=xtls-rprx-vision&type=tcp#{display_name}
-```
+## Lifecycle и коды ответа
 
----
+- `active`: список опубликованных конфигураций и актуальный срок;
+- `suspended`: стабильная ссылка продолжает возвращать прежние URI, но
+  credentials на нодах отключены;
+- отозванный token или окончательно удалённый пользователь: `410 Gone`;
+- неизвестный token: `404 Not Found`;
+- частичная готовность допустима: выдаются все уже опубликованные варианты.
 
-## Backend Internal API (для Sub Hub)
+Ответ запрещено кешировать (`Cache-Control: no-store`). Client configs в
+PostgreSQL хранятся как Fernet ciphertext.
 
-```
-GET /internal/v1/subscription-bundle/{token}
-```
+## Проверка перед production
 
-Логика в Backend:
-```
-1. SELECT token WHERE token = {token} AND is_active = TRUE
-   → если нет: 404
-2. SELECT subscription WHERE user_id = token.user_id AND status = 'active'
-   → если нет: 403
-3. SELECT vpn_clients JOIN vpn_nodes
-   WHERE vpn_clients.user_id = user_id
-     AND vpn_nodes.is_active = TRUE
-     AND vpn_clients.is_enabled = TRUE
-4. Вернуть:
-   {
-     user_id,
-     expires_at,
-     nodes: [{
-       display_name, host, xray_port,
-       reality_pbk, reality_sid, reality_sni,
-       reality_fp, flow,
-       xray_uuid
-     }]
-   }
-```
+Автоматические тесты проверяют заголовки, timestamp окончания подписки,
+стабильный порядок, percent-encoding названий и неизменность параметров VLESS.
 
----
-
-## Токены
-
-Токен — UUID, хранится в `subscription_tokens.token`.  
-Генерируется при первой регистрации пользователя (`POST /api/v1/users`).
-
-**Ревокация токена** (пользователь хочет новую ссылку):
-```
-UPDATE subscription_tokens SET is_active=FALSE, revoked_at=now()
-  WHERE user_id = X AND is_active = TRUE
-INSERT subscription_tokens { user_id, token=new_UUID(), is_active=TRUE }
-```
-
-Partial unique index `WHERE is_active = TRUE` гарантирует:
-- один активный токен на пользователя
-- история старых токенов сохраняется
-
----
-
-## Правила
-
-- Sub Hub не хранит данные. Все данные — от Backend.
-- Sub Hub не знает о 3x-ui и VPN-нодах напрямую.
-- При недоступности Backend → 503 (Sub Hub не кеширует).
-- Sub Hub stateless: при рестарте немедленно готов к работе.
-- Subscription-ссылка стабильна: пользователь импортирует один раз.
-  При ревокации токена — нужно переимпортировать новую ссылку.
+`HAPP_IMPORT_NOT_VERIFIED`: внешний вид карточки, появление встроенной строки
+`Автоматический выбор`, обновление существующей подписки и подключение каждого
+профиля необходимо один раз проверить в актуальных iOS/Android версиях Happ
+после deployment на canary. Эта проверка не заменяется unit-тестами.
