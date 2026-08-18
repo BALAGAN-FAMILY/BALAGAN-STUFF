@@ -95,6 +95,14 @@ def test_create_is_idempotent_and_private_key_is_not_returned() -> None:
     assert resolved[0]["inbound"]["id"] == 101
     assert "private_key" not in resolved[0]["inbound"]["reality"]
     assert state["instances"]["node-xhttp-direct"]["private_key"] == "private-key"
+    stream = MODULE._as_object(api.inbounds[0]["streamSettings"])
+    metadata = stream["realitySettings"]["settings"]
+    assert metadata == {
+        "publicKey": "public-key",
+        "fingerprint": "chrome",
+        "serverName": "target.example",
+        "spiderX": "/",
+    }
 
     changed, second, _ = _run(api, desired, state)
     assert changed is False

@@ -213,7 +213,12 @@ def _build_stream(
             "serverNames": [sni],
             "privateKey": material["private_key"],
             "shortIds": [material["short_id"]],
-            "settings": {"fingerprint": str(reality.get("fingerprint", "chrome"))},
+            "settings": {
+                "publicKey": material["public_key"],
+                "fingerprint": str(reality.get("fingerprint", "chrome")),
+                "serverName": sni,
+                "spiderX": "/",
+            },
         }
         resolved.update(material)
     elif security == "tls":
@@ -276,7 +281,10 @@ def _managed_signature(inbound: dict[str, Any]) -> dict[str, Any]:
             "serverNames": settings.get("serverNames") or [],
             "privateKey": settings.get("privateKey"),
             "shortIds": settings.get("shortIds") or [],
+            "publicKey": (settings.get("settings") or {}).get("publicKey"),
             "fingerprint": (settings.get("settings") or {}).get("fingerprint"),
+            "serverName": (settings.get("settings") or {}).get("serverName"),
+            "spiderX": (settings.get("settings") or {}).get("spiderX"),
         }
     elif security == "tls":
         settings = stream.get("tlsSettings") or {}
