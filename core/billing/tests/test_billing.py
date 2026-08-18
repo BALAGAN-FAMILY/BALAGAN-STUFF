@@ -375,7 +375,20 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         },
     )
     assert grant.status_code == 200
+    repeated_grant = client.post(
+        "/internal/v1/admin/grants",
+        headers=headers,
+        json={
+            "actor_telegram_id": 123_456_789,
+            "telegram_id": 7_500_000_001,
+            "plan_code": "m1",
+            "idempotency_key": "admin-panel-grant-1",
+        },
+    )
+    assert repeated_grant.status_code == 200
+    assert repeated_grant.json()["order_id"] == grant.json()["order_id"]
     assert process_one_job(sessions, core) is True
+    assert process_one_job(sessions, core) is False
 
     stats = client.get("/internal/v1/admin/stats", headers=headers)
     assert stats.status_code == 200
@@ -393,6 +406,10 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
     assert found.status_code == 200
     assert found.json()["telegram_id"] == 7_500_000_001
     assert "subscription_url" not in found.json()
+
+    audit = client.get("/internal/v1/admin/actions", headers=headers)
+    assert audit.status_code == 200
+    assert [item["action"] for item in audit.json()] == ["entitlement.grant"]
 
     suspended = client.post(
         "/internal/v1/admin/customers/7500000001/suspend",
@@ -433,4 +450,46 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
             "entitlement.grant",
         ]
         assert all(item.actor_telegram_id == 123_456_789 for item in actions)
+    engine.dispose()
+
+
+def test_admin_grant_creates_unknown_numeric_customer_automatically() -> None:
+    engine, sessions, _ = setup_billing()
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://core.example/billing",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        test_payer_ids=[],
+        core_admin_key="core-key",
+    )
+    core = FakeCore()
+    client = TestClient(create_app(settings, engine=engine, core_client=core))
+    headers = {"X-Service-Key": "service-key"}
+
+    grant = client.post(
+        "/internal/v1/admin/grants",
+        headers=headers,
+        json={
+            "actor_telegram_id": 123_456_789,
+            "telegram_id": 7_500_000_002,
+            "plan_code": "m1",
+            "idempotency_key": "admin-new-customer-1",
+        },
+    )
+    assert grant.status_code == 200
+    assert grant.json()["status"] == "paid"
+    assert process_one_job(sessions, core) is True
+
+    found = client.get(
+        "/internal/v1/admin/customers",
+        headers=headers,
+        params={"query": "7500000002"},
+    )
+    assert found.status_code == 200
+    assert found.json()["entitlement_status"] == "active"
+    assert found.json()["has_subscription"] is True
+    assert len(core.creates) == 1
     engine.dispose()

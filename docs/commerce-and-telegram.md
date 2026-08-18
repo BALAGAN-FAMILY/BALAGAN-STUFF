@@ -102,6 +102,8 @@ active -> refunded
 - Worker при restart подбирает `paid`, `provisioning` и `retry_wait` jobs.
 - Telegram notification помечается отправленным только после успешного API
   ответа Telegram.
+- Ошибка доставки одному Telegram ID не останавливает обработку следующих
+  notification. Недоставленное уведомление остаётся pending и повторяется.
 - Ошибка после оплаты не теряет деньги и не требует ручной выдачи: job остаётся
   в retry и видна администратору.
 
@@ -167,7 +169,16 @@ inline-меню, поиска пользователя и пошагового �
 - карточку customer со статусом и сроком, но без вывода полной
   персональной subscription URL;
 - служебную выдачу `m1`, `m3` и `m12` через обычный durable order;
-- suspend entitlement через Billing и Core с записью admin action.
+- suspend entitlement через Billing и Core с записью admin action;
+- статус конкретной выдачи и последние записи журнала admin actions.
+
+Для уже известного customer получателя можно указать Telegram ID или username.
+Нового customer панель создаёт автоматически по числовому Telegram ID; Telegram
+Bot API не позволяет надёжно найти произвольного пользователя по username.
+Каждый экран выбора тарифа получает одноразовый idempotency token, поэтому
+повторный callback одного экрана возвращает прежний order и не продлевает доступ
+дважды. После создания order администратор может обновлять его фактический
+статус до `active` или увидеть автоматический `retry_wait`.
 
 Баланс, ручное списание и StuffNET-specific device operations не
 переносятся: таких доменных сущностей нет в текущем Billing BALAGAN.

@@ -67,6 +67,7 @@ def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
         "admin:search",
         "admin:grant",
         "admin:suspend",
+        "admin:audit",
     }
 
 

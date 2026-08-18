@@ -39,10 +39,7 @@ async def _customer(billing: BillingClient, telegram_id: int) -> dict | None:
 
 
 async def _admin_customer(billing: BillingClient, query: str) -> dict | None:
-    try:
-        return await billing.admin_customer(query)
-    except BillingError:
-        return None
+    return await billing.admin_customer(query)
 
 
 @router.message(CommandStart())
@@ -421,6 +418,32 @@ async def admin_stats(
     await call.answer()
 
 
+@router.callback_query(F.data == "admin:audit")
+async def admin_audit(
+    call: CallbackQuery,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not _admin(call.from_user.id, settings):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    try:
+        items = await billing.admin_actions()
+    except BillingError:
+        await call.answer(texts.error_unavailable(), show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.admin_audit(items),
+        keyboards.admin_panel(),
+    )
+    await call.answer()
+
+
 async def _start_admin_input(
     call: CallbackQuery,
     settings: Settings,
@@ -473,7 +496,13 @@ async def admin_search_finish(
     if not _admin(user.id, settings):
         await dashboard.show_from_message(message, user.id, "⛔ Доступ запрещён.")
         return
-    customer = await _admin_customer(billing, query)
+    try:
+        customer = await _admin_customer(billing, query)
+    except BillingError:
+        await dashboard.show_from_message(
+            message, user.id, texts.error_unavailable(), keyboards.admin_panel()
+        )
+        return
     if customer is None:
         await dashboard.show_from_message(
             message, user.id, "⚠️ Пользователь не найден.", keyboards.admin_panel()
@@ -516,15 +545,27 @@ async def admin_grant_target(
     if not _admin(user.id, settings):
         await dashboard.show_from_message(message, user.id, "⛔ Доступ запрещён.")
         return
-    customer = await _admin_customer(billing, query)
-    if customer is None:
+    try:
+        customer = await _admin_customer(billing, query)
+    except BillingError:
         await dashboard.show_from_message(
-            message, user.id, "⚠️ Пользователь не найден.", keyboards.admin_panel()
+            message, user.id, texts.error_unavailable(), keyboards.admin_panel()
         )
         return
-    await _show_admin_plans(
-        message, user.id, customer["telegram_id"], billing, dashboard
-    )
+    if customer is not None:
+        telegram_id = customer["telegram_id"]
+    else:
+        telegram_id = _telegram_id(query)
+        if telegram_id is None:
+            await dashboard.show_from_message(
+                message,
+                user.id,
+                "⚠️ Username не найден. Для нового пользователя отправьте его "
+                "числовой Telegram ID.",
+                keyboards.admin_panel(),
+            )
+            return
+    await _show_admin_plans(message, user.id, telegram_id, billing, dashboard)
 
 
 @router.callback_query(F.data.startswith("admin:grant_to:"))
@@ -539,7 +580,10 @@ async def admin_grant_to(
     if not _admin(call.from_user.id, settings):
         await call.answer("Недостаточно прав", show_alert=True)
         return
-    telegram_id = int((call.data or "").rsplit(":", 1)[1])
+    telegram_id = _telegram_id((call.data or "").rsplit(":", 1)[1])
+    if telegram_id is None:
+        await call.answer("Некорректный Telegram ID", show_alert=True)
+        return
     try:
         items = await billing.plans()
     except BillingError:
@@ -549,7 +593,7 @@ async def admin_grant_to(
         call.message,
         call.from_user.id,
         "🎫 <b>Выберите тариф для служебной выдачи</b>",
-        keyboards.admin_plans(telegram_id, items),
+        keyboards.admin_plans(telegram_id, items, uuid.uuid4().hex[:12]),
     )
     await call.answer()
 
@@ -566,14 +610,22 @@ async def admin_grant_plan(
     if not _admin(call.from_user.id, settings):
         await call.answer("Недостаточно прав", show_alert=True)
         return
-    _, _, telegram_id_raw, plan_code = (call.data or "").split(":", 3)
-    telegram_id = int(telegram_id_raw)
+    parts = (call.data or "").split(":")
+    if len(parts) not in {4, 5}:
+        await call.answer("Некорректная команда выдачи", show_alert=True)
+        return
+    _, _, telegram_id_raw, plan_code, *token_parts = parts
+    telegram_id = _telegram_id(telegram_id_raw)
+    if telegram_id is None:
+        await call.answer("Некорректный Telegram ID", show_alert=True)
+        return
+    grant_token = token_parts[0] if token_parts else f"legacy-{call.id}"
     try:
         order = await billing.admin_grant(
             call.from_user.id,
             telegram_id,
             plan_code,
-            f"admin:{call.from_user.id}:{telegram_id}:{uuid.uuid4()}",
+            f"admin:{call.from_user.id}:{telegram_id}:{grant_token}",
         )
     except BillingError:
         await call.answer("Не удалось запустить выдачу", show_alert=True)
@@ -581,13 +633,37 @@ async def admin_grant_plan(
     await dashboard.show_from_callback(
         call.message,
         call.from_user.id,
-        "✅ <b>Служебная выдача принята</b>\n\n"
-        "Billing сам доведёт её до Core и отправит "
-        "пользователю готовую подписку.\n"
-        f"Order: <code>{order['order_id']}</code>",
-        keyboards.admin_panel(),
+        texts.admin_grant_result(order),
+        keyboards.admin_grant_status(order["order_id"]),
     )
     await call.answer("Выдача принята")
+
+
+@router.callback_query(F.data.startswith("admin:order:"))
+async def admin_grant_status(
+    call: CallbackQuery,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not _admin(call.from_user.id, settings):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    order_id = (call.data or "").split(":", 2)[2]
+    try:
+        order = await billing.order(order_id)
+    except BillingError:
+        await call.answer("Не удалось получить статус выдачи", show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.admin_grant_result(order),
+        keyboards.admin_grant_status(order_id),
+    )
+    await call.answer("Статус обновлён")
 
 
 @router.callback_query(F.data == "admin:suspend")
@@ -624,7 +700,13 @@ async def admin_suspend_target(
     if not _admin(user.id, settings):
         await dashboard.show_from_message(message, user.id, "⛔ Доступ запрещён.")
         return
-    customer = await _admin_customer(billing, query)
+    try:
+        customer = await _admin_customer(billing, query)
+    except BillingError:
+        await dashboard.show_from_message(
+            message, user.id, texts.error_unavailable(), keyboards.admin_panel()
+        )
+        return
     if customer is None:
         await dashboard.show_from_message(
             message, user.id, "⚠️ Пользователь не найден.", keyboards.admin_panel()
@@ -651,8 +733,15 @@ async def admin_suspend_confirm(
     if not _admin(call.from_user.id, settings):
         await call.answer("Недостаточно прав", show_alert=True)
         return
-    telegram_id = int((call.data or "").rsplit(":", 1)[1])
-    customer = await _admin_customer(billing, str(telegram_id))
+    telegram_id = _telegram_id((call.data or "").rsplit(":", 1)[1])
+    if telegram_id is None:
+        await call.answer("Некорректный Telegram ID", show_alert=True)
+        return
+    try:
+        customer = await _admin_customer(billing, str(telegram_id))
+    except BillingError:
+        await call.answer(texts.error_unavailable(), show_alert=True)
+        return
     if customer is None:
         await call.answer("Пользователь не найден", show_alert=True)
         return
@@ -678,7 +767,10 @@ async def admin_suspend_do(
     if not _admin(call.from_user.id, settings):
         await call.answer("Недостаточно прав", show_alert=True)
         return
-    telegram_id = int((call.data or "").rsplit(":", 1)[1])
+    telegram_id = _telegram_id((call.data or "").rsplit(":", 1)[1])
+    if telegram_id is None:
+        await call.answer("Некорректный Telegram ID", show_alert=True)
+        return
     try:
         customer = await billing.admin_suspend(call.from_user.id, telegram_id)
     except BillingError:
@@ -711,11 +803,10 @@ async def admin_grant_command(
             message, user.id, "Использование: /grant telegram_id m1|m3|m12"
         )
         return
-    try:
-        telegram_id = int(parts[1])
-    except ValueError:
+    telegram_id = _telegram_id(parts[1])
+    if telegram_id is None:
         await dashboard.show_from_message(
-            message, user.id, "telegram_id должен быть числом"
+            message, user.id, "Некорректный Telegram ID"
         )
         return
     plan_code = parts[2]
@@ -727,7 +818,7 @@ async def admin_grant_command(
             user.id,
             telegram_id,
             plan_code,
-            f"admin:{user.id}:{telegram_id}:{uuid.uuid4()}",
+            f"admin-command:{user.id}:{message.chat.id}:{message.message_id}",
         )
     except BillingError:
         await dashboard.show_from_message(
@@ -737,9 +828,8 @@ async def admin_grant_command(
     await dashboard.show_from_message(
         message,
         user.id,
-        "✅ Служебная выдача принята автоматическим pipeline.\n"
-        f"Order: <code>{order['order_id']}</code>",
-        keyboards.admin_panel(),
+        texts.admin_grant_result(order),
+        keyboards.admin_grant_status(order["order_id"]),
     )
 
 
@@ -759,7 +849,7 @@ async def _show_admin_plans(
         message,
         actor_id,
         "🎫 <b>Выберите тариф для служебной выдачи</b>",
-        keyboards.admin_plans(telegram_id, items),
+        keyboards.admin_plans(telegram_id, items, uuid.uuid4().hex[:12]),
     )
 
 
@@ -784,3 +874,13 @@ def _date(raw: str | None) -> str:
     if not raw:
         return "—"
     return datetime.fromisoformat(raw.replace("Z", "+00:00")).strftime("%d.%m.%Y")
+
+
+def _telegram_id(raw: str) -> int | None:
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return None
+    if value <= 0 or value > 9_007_199_254_740_991:
+        return None
+    return value

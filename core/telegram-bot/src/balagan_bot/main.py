@@ -27,35 +27,55 @@ async def notification_worker(
 ) -> None:
     while not stop.is_set():
         try:
-            for item in await billing.notifications():
-                payload = item["payload"]
-                if item["kind"] == "entitlement.active":
-                    url = payload["subscription_url"]
-                    telegram_id = item["telegram_id"]
-                    await dashboard.show(
-                        bot,
-                        telegram_id,
-                        telegram_id,
-                        subscription_ready(payload.get("expires_at")),
-                        subscription_button(url),
-                        welcome_text=WELCOME,
-                        welcome_markup=main_menu(
-                            is_admin=telegram_id in settings.admin_ids
-                        ),
-                    )
-                await billing.acknowledge(item["notification_id"])
+            items = await billing.notifications()
         except (
             BillingError,
-            TelegramAPIError,
             OSError,
-            KeyError,
             json.JSONDecodeError,
         ):
-            logging.getLogger(__name__).exception("notification delivery retry")
+            logging.getLogger(__name__).exception("notification poll retry")
+            items = []
+        for item in items:
+            try:
+                await deliver_notification(bot, billing, dashboard, settings, item)
+            except (
+                BillingError,
+                TelegramAPIError,
+                OSError,
+                KeyError,
+                json.JSONDecodeError,
+            ):
+                logging.getLogger(__name__).exception(
+                    "notification delivery retry",
+                    extra={"notification_id": item.get("notification_id")},
+                )
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except TimeoutError:
             pass
+
+
+async def deliver_notification(
+    bot: Bot,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    settings: Settings,
+    item: dict,
+) -> None:
+    payload = item["payload"]
+    if item["kind"] == "entitlement.active":
+        url = payload["subscription_url"]
+        telegram_id = item["telegram_id"]
+        await dashboard.show(
+            bot,
+            telegram_id,
+            telegram_id,
+            subscription_ready(payload.get("expires_at")),
+            subscription_button(url),
+            welcome_text=WELCOME,
+            welcome_markup=main_menu(is_admin=telegram_id in settings.admin_ids),
+        )
+    await billing.acknowledge(item["notification_id"])
 
 
 async def sync_profile(bot: Bot) -> None:

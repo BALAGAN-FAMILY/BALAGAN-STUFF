@@ -6,7 +6,9 @@ import httpx
 
 
 class BillingError(RuntimeError):
-    pass
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,9 @@ class BillingClient:
             "GET", f"/api/v1/customers/{telegram_id}", allow_not_found=True
         )
 
+    async def order(self, order_id: str) -> dict:
+        return await self._request("GET", f"/api/v1/orders/{order_id}")
+
     async def notifications(self) -> list[dict]:
         return await self._request("GET", "/internal/v1/notifications")
 
@@ -94,6 +99,9 @@ class BillingClient:
 
     async def admin_stats(self) -> dict:
         return await self._request("GET", "/internal/v1/admin/stats")
+
+    async def admin_actions(self) -> list[dict]:
+        return await self._request("GET", "/internal/v1/admin/actions")
 
     async def admin_customer(self, query: str) -> dict | None:
         return await self._request(
@@ -129,7 +137,12 @@ class BillingClient:
         if allow_not_found and response.status_code == 404:
             return None
         if response.status_code >= 400:
-            raise BillingError(f"billing returned {response.status_code}")
+            try:
+                detail = response.json().get("detail")
+            except (ValueError, AttributeError):
+                detail = None
+            message = str(detail or f"billing returned {response.status_code}")
+            raise BillingError(message, status_code=response.status_code)
         return response.json()
 
     async def close(self) -> None:

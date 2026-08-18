@@ -8,8 +8,10 @@ from aiogram.types import Chat, Message, User
 from balagan_bot.billing_client import Plan
 from balagan_bot.config import Settings
 from balagan_bot.handlers import (
+    admin_audit,
     admin_grant_command,
     admin_grant_plan,
+    admin_grant_status,
     admin_grant_target,
     admin_menu_message,
     admin_search_finish,
@@ -107,10 +109,26 @@ class FakeBilling:
             "retry_wait": 0,
         }
 
+    async def admin_actions(self) -> list[dict]:
+        return [
+            {
+                "actor_telegram_id": 123_456_789,
+                "target_telegram_id": 7_500_000_001,
+                "action": "entitlement.grant",
+                "created_at": datetime.now(UTC).isoformat(),
+            }
+        ]
+
     async def admin_grant(self, *args) -> dict:
         _ = args
         self.grants += 1
-        return {"order_id": "00000000-0000-4000-8000-000000000010"}
+        return {
+            "order_id": "00000000-0000-4000-8000-000000000010",
+            "status": "paid",
+        }
+
+    async def order(self, order_id: str) -> dict:
+        return {"order_id": order_id, "status": "active"}
 
     async def admin_suspend(self, *args) -> dict:
         _ = args
@@ -123,6 +141,7 @@ class FakeCall:
         self.message = message
         self.data = data
         self.from_user = message.from_user
+        self.id = "synthetic-callback"
         self.answers: list[tuple[str | None, bool]] = []
 
     async def answer(self, text: str | None = None, show_alert: bool = False) -> None:
@@ -141,6 +160,7 @@ def _settings(*, admin: bool = True) -> Settings:
 
 def _message(text: str = "menu"):
     return SimpleNamespace(
+        message_id=1,
         chat=SimpleNamespace(id=123_456_789, type="private"),
         from_user=SimpleNamespace(
             id=123_456_789,
@@ -230,19 +250,60 @@ async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:
     callback_message = _callback_message()
     stats_call = FakeCall(callback_message, "admin:stats")
     await admin_stats(stats_call, billing, settings, dashboard)
+    audit_call = FakeCall(callback_message, "admin:audit")
+    await admin_audit(audit_call, billing, settings, dashboard)
     grant_call = FakeCall(
-        callback_message, "admin:grant_plan:123456789:m1"
+        callback_message, "admin:grant_plan:123456789:m1:intent1"
     )
     await admin_grant_plan(grant_call, billing, settings, dashboard)
+    status_call = FakeCall(
+        callback_message,
+        "admin:order:00000000-0000-4000-8000-000000000010",
+    )
+    await admin_grant_status(status_call, billing, settings, dashboard)
     suspend_call = FakeCall(callback_message, "admin:suspend_do:123456789")
     await admin_suspend_do(suspend_call, billing, settings, dashboard)
 
     assert billing.grants == 2
     assert billing.suspensions == 1
-    assert len(dashboard.messages) == 8
+    assert len(dashboard.messages) == 10
 
     denied = FakeDashboard()
     await admin_menu_message(
         _message("/admin"), _settings(admin=False), denied, FakeState()
     )
     assert denied.messages == [("message", "⛔ Доступ запрещён.")]
+
+
+async def test_admin_can_grant_to_new_numeric_telegram_id() -> None:
+    class UnknownBilling(FakeBilling):
+        async def admin_customer(self, query: str) -> None:
+            _ = query
+            return None
+
+    dashboard = FakeDashboard()
+    await admin_grant_target(
+        _message("7500000001"),
+        UnknownBilling(),
+        _settings(),
+        dashboard,
+        FakeState(),
+    )
+    assert "Выберите тариф" in dashboard.messages[-1][1]
+
+
+async def test_admin_unknown_username_explains_numeric_id_requirement() -> None:
+    class UnknownBilling(FakeBilling):
+        async def admin_customer(self, query: str) -> None:
+            _ = query
+            return None
+
+    dashboard = FakeDashboard()
+    await admin_grant_target(
+        _message("@not_registered"),
+        UnknownBilling(),
+        _settings(),
+        dashboard,
+        FakeState(),
+    )
+    assert "числовой Telegram ID" in dashboard.messages[-1][1]

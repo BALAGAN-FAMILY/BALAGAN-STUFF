@@ -193,7 +193,17 @@ class BillingService:
         action: str,
         reference_id: str | None = None,
         details: str | None = None,
+        once: bool = False,
     ) -> None:
+        if once and reference_id is not None:
+            previous = self.session.scalar(
+                select(AdminAction).where(
+                    AdminAction.action == action,
+                    AdminAction.reference_id == reference_id,
+                )
+            )
+            if previous is not None:
+                return
         self.session.add(
             AdminAction(
                 actor_telegram_id=actor_telegram_id,
@@ -204,6 +214,15 @@ class BillingService:
             )
         )
         self.session.commit()
+
+    def list_admin_actions(self, limit: int = 10) -> list[AdminAction]:
+        return list(
+            self.session.scalars(
+                select(AdminAction)
+                .order_by(AdminAction.created_at.desc())
+                .limit(limit)
+            )
+        )
 
     def suspend_customer(
         self, customer: Customer, core: CoreClient, *, actor_telegram_id: int

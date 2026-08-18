@@ -169,12 +169,28 @@ def create_app(
             action="entitlement.grant",
             reference_id=order.id,
             details=request.plan_code,
+            once=True,
         )
         return _order(order)
 
     @app.get("/internal/v1/admin/stats", dependencies=[Depends(auth)])
     def admin_stats(db: Session = Depends(session)) -> dict:
         return BillingService(db, provider).admin_stats()
+
+    @app.get("/internal/v1/admin/actions", dependencies=[Depends(auth)])
+    def admin_actions(db: Session = Depends(session)) -> list[dict]:
+        return [
+            {
+                "action_id": item.id,
+                "actor_telegram_id": item.actor_telegram_id,
+                "target_telegram_id": item.target_telegram_id,
+                "action": item.action,
+                "reference_id": item.reference_id,
+                "details": item.details,
+                "created_at": item.created_at.isoformat(),
+            }
+            for item in BillingService(db, provider).list_admin_actions()
+        ]
 
     @app.get("/internal/v1/admin/customers", dependencies=[Depends(auth)])
     def admin_customer_search(

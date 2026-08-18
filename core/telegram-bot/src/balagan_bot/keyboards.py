@@ -44,6 +44,11 @@ def admin_panel() -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton(
+                    text="🧾 Журнал действий", callback_data="admin:audit"
+                )
+            ],
+            [
+                InlineKeyboardButton(
                     text="🎫 Выдать подписку", callback_data="admin:grant"
                 ),
                 InlineKeyboardButton(
@@ -76,12 +81,16 @@ def admin_customer(telegram_id: int) -> InlineKeyboardMarkup:
     )
 
 
-def admin_plans(telegram_id: int, plans: list[Plan]) -> InlineKeyboardMarkup:
+def admin_plans(
+    telegram_id: int, plans: list[Plan], grant_token: str
+) -> InlineKeyboardMarkup:
     rows = [
         [
             InlineKeyboardButton(
                 text=f"{plan.display_name} · {plan.price_rubles} ₽",
-                callback_data=f"admin:grant_plan:{telegram_id}:{plan.code}",
+                callback_data=(
+                    f"admin:grant_plan:{telegram_id}:{plan.code}:{grant_token}"
+                ),
             )
         ]
         for plan in sorted(plans, key=lambda item: item.duration_days)
@@ -90,6 +99,24 @@ def admin_plans(telegram_id: int, plans: list[Plan]) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="🛠 Админ-панель", callback_data="admin:menu")]
     )
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_grant_status(order_id: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🔄 Проверить выполнение",
+                    callback_data=f"admin:order:{order_id}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🛠 Админ-панель", callback_data="admin:menu"
+                )
+            ],
+        ]
+    )
 
 
 def admin_suspend_confirmation(telegram_id: int) -> InlineKeyboardMarkup:

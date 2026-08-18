@@ -40,7 +40,10 @@ provisioning retry и notification outbox. Он обращается к Core т�
 поиск customer, служебную выдачу и suspend. Выдача создаёт обычный order и
 provisioning job, suspend вызывает Core API; обе операции пишутся в
 `admin_actions` с actor Telegram ID. Полная subscription URL не возвращается
-поисковому admin endpoint.
+поисковому admin endpoint. Выдача по новому числовому Telegram ID автоматически
+создаёт customer, а повтор одного idempotency key не создаёт второй job или
+вторую запись аудита. Панель читает фактический order status и последние
+`admin_actions` через закрытые service-key endpoints.
 
 Тарифы: 30 дней — 200 ₽, 90 дней — 450 ₽, 365 дней — 1500 ₽.
 Telegram identifiers хранятся как PostgreSQL `BIGINT`: современные user/chat ID

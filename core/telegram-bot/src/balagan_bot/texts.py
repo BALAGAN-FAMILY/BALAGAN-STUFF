@@ -155,6 +155,45 @@ def admin_stats(data: dict) -> str:
     )
 
 
+def admin_audit(items: list[dict]) -> str:
+    if not items:
+        return "🧾 <b>Журнал действий</b>\n\nДействий пока нет."
+    labels = {
+        "entitlement.grant": "выдача",
+        "entitlement.suspend": "остановка",
+    }
+    lines = ["🧾 <b>Последние действия</b>", ""]
+    for item in items:
+        label = labels.get(item.get("action"), item.get("action") or "—")
+        created = _format_datetime(item.get("created_at"))
+        lines.append(
+            f"{created} · {html.escape(str(label))}\n"
+            f"Админ <code>{item['actor_telegram_id']}</code> → "
+            f"<code>{item['target_telegram_id']}</code>"
+        )
+    return "\n\n".join(lines)
+
+
+def admin_grant_result(order: dict) -> str:
+    status = order.get("status")
+    if status == "active":
+        heading = "✅ <b>Подписка выдана</b>"
+        detail = "Core подтвердил доступ. Пользователь получит подписку автоматически."
+    elif status == "retry_wait":
+        heading = "⚠️ <b>Выдача ожидает повтора</b>"
+        detail = "Billing повторит запрос к Core автоматически."
+    elif status in {"paid", "provisioning"}:
+        heading = "⏳ <b>Выдача выполняется</b>"
+        detail = "Платёж подтверждён, Billing доводит доступ до Core."
+    else:
+        heading = "⚠️ <b>Неожиданный статус выдачи</b>"
+        detail = f"Статус: <code>{html.escape(str(status or '—'))}</code>"
+    return (
+        f"{heading}\n\n{detail}\n"
+        f"Order: <code>{html.escape(str(order['order_id']))}</code>"
+    )
+
+
 def admin_customer(data: dict) -> str:
     username = f"@{html.escape(data['username'])}" if data.get("username") else "—"
     name = html.escape(data.get("full_name") or "—")
@@ -211,3 +250,11 @@ def _format_date(raw: str | None) -> str:
     if not raw:
         return "—"
     return datetime.fromisoformat(raw.replace("Z", "+00:00")).strftime("%d.%m.%Y")
+
+
+def _format_datetime(raw: str | None) -> str:
+    if not raw:
+        return "—"
+    return datetime.fromisoformat(raw.replace("Z", "+00:00")).strftime(
+        "%d.%m %H:%M"
+    )
