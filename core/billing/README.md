@@ -17,6 +17,9 @@ provisioning retry и notification outbox. Он обращается к Core т�
 5. После успешного provisioning notification становится доступен боту.
 6. Bot отправляет subscription URL и подтверждает notification.
 
+Служебный `/grant` Telegram-администратора создаёт admin order и использует тот
+же provisioning pipeline; прямого обхода Billing и Core lifecycle нет.
+
 Тарифы: 30 дней — 200 ₽, 90 дней — 450 ₽, 365 дней — 1500 ₽.
 
 ## Локальная проверка

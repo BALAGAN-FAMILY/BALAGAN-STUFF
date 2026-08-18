@@ -142,11 +142,12 @@ pinned wheel-артефакты и последовательно выполня
 
 - XHTTP CDN: нужны параметры CDN/reverse proxy, origin protection и отдельная
   проверка URI в Happ.
-- Telegram-бот: root-каталог `telegram_bot` относится к прежнему Backend API и
-  несовместим с новым Core без адаптера. На сервере бот не установлен и не
-  запущен; его token не запрашивался и не сохранялся.
-- Billing, тарифы и платежи: новый Core MVP пока предоставляет только VPN
-  lifecycle и subscriptions.
+- Telegram/Billing: новые независимые компоненты реализованы в
+  `core/telegram-bot` и `core/billing`, но на сервере ещё не установлены и не
+  запущены. Root-каталог `telegram_bot` остаётся историческим.
+- Платежи: автономный test pipeline готов локально; production adapter ЮKassa
+  или Robokassa ещё не выбран и fail-closed. Реальные merchant credentials и
+  публичный webhook отсутствуют.
 - Разделение внутренних частей FastAPI Core на отдельные процессы не начато.
   Текущий Core — один application service; PostgreSQL, Nginx, backup и
   healthcheck уже независимы на уровне systemd.
@@ -154,6 +155,7 @@ pinned wheel-артефакты и последовательно выполня
   observation window и расширение fleet.
 - Выбор устойчивого production REALITY target вместо текущей технической цели.
 
-Следующее продолжение должно начинаться с выбора контракта Bot/Billing ↔ Core,
-а не с запуска старого бота. До этого текущий canary можно оставить работать в
+Следующее продолжение должно начинаться с выбора ЮKassa или Robokassa,
+реализации подписанного production webhook и отдельного тестового deployment
+новых Billing/Bot сервисов. Текущий VPN canary можно оставить работать в
 зафиксированном состоянии.

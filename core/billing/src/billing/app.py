@@ -18,7 +18,7 @@ from .database import Base, create_database_engine, create_session_factory
 from .models import Customer, Order, Plan
 from .plans import seed_plans
 from .provider import TestProvider
-from .schemas import AckRequest, CustomerRequest, OrderRequest
+from .schemas import AckRequest, AdminGrantRequest, CustomerRequest, OrderRequest
 from .service import BillingError, BillingService, process_one_job
 
 
@@ -146,6 +146,16 @@ def create_app(
     def acknowledge(request: AckRequest, db: Session = Depends(session)) -> dict:
         BillingService(db, provider).acknowledge_notification(request.notification_id)
         return {"status": "ok"}
+
+    @app.post("/internal/v1/admin/grants", dependencies=[Depends(auth)])
+    def admin_grant(request: AdminGrantRequest, db: Session = Depends(session)) -> dict:
+        service = BillingService(db, provider)
+        service.upsert_customer(request.telegram_id, None, None)
+        order, _ = service.create_order(
+            request.telegram_id, request.plan_code, request.idempotency_key
+        )
+        service.confirm_test_payment(order.id, provider.token(order.id))
+        return _order(order)
 
     @app.get("/test-pay/{order_id}", response_class=HTMLResponse)
     def test_checkout(order_id: str, token: str) -> str:

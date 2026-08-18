@@ -22,6 +22,13 @@ class AckRequest(BaseModel):
     notification_id: str
 
 
+class AdminGrantRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    telegram_id: int = Field(gt=0)
+    plan_code: str
+    idempotency_key: str = Field(min_length=8, max_length=128)
+
+
 class PlanResponse(BaseModel):
     code: str
     display_name: str

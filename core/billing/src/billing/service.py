@@ -38,8 +38,10 @@ class BillingService:
         if customer is None:
             customer = Customer(telegram_id=telegram_id)
             self.session.add(customer)
-        customer.username = username
-        customer.full_name = full_name
+        if username is not None:
+            customer.username = username
+        if full_name is not None:
+            customer.full_name = full_name
         self.session.commit()
         return customer
 

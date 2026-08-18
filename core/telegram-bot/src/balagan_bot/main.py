@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramAPIError
+
+from .billing_client import BillingClient, BillingError
+from .config import get_settings
+from .handlers import router
+from .keyboards import subscription_button
+
+
+async def notification_worker(
+    bot: Bot, billing: BillingClient, stop: asyncio.Event, interval: float
+) -> None:
+    while not stop.is_set():
+        try:
+            for item in await billing.notifications():
+                payload = item["payload"]
+                if item["kind"] == "entitlement.active":
+                    url = payload["subscription_url"]
+                    await bot.send_message(
+                        item["telegram_id"],
+                        "Оплата подтверждена. VPN-доступ готов.",
+                        reply_markup=subscription_button(url),
+                    )
+                await billing.acknowledge(item["notification_id"])
+        except (
+            BillingError,
+            TelegramAPIError,
+            OSError,
+            KeyError,
+            json.JSONDecodeError,
+        ):
+            logging.getLogger(__name__).exception("notification delivery retry")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=interval)
+        except TimeoutError:
+            pass
+
+
+async def main() -> None:
+    settings = get_settings()
+    logging.basicConfig(level=logging.INFO)
+    billing = BillingClient(
+        settings.billing_url, settings.billing_service_key.get_secret_value()
+    )
+    bot = Bot(
+        settings.token.get_secret_value(),
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+    dispatcher = Dispatcher()
+    dispatcher["billing"] = billing
+    dispatcher["settings"] = settings
+    dispatcher.include_router(router)
+    stop = asyncio.Event()
+    notifications = asyncio.create_task(
+        notification_worker(
+            bot, billing, stop, settings.notification_poll_seconds
+        )
+    )
+    try:
+        await dispatcher.start_polling(bot)
+    finally:
+        stop.set()
+        await notifications
+        await billing.close()
+        await bot.session.close()
+
+
+def run() -> None:
+    asyncio.run(main())

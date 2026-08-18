@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import httpx
+
+
+class BillingError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Plan:
+    code: str
+    display_name: str
+    duration_days: int
+    price_kopecks: int
+
+    @property
+    def price_rubles(self) -> int:
+        return self.price_kopecks // 100
+
+
+class BillingClient:
+    def __init__(self, base_url: str, service_key: str) -> None:
+        self.http = httpx.AsyncClient(
+            base_url=base_url,
+            headers={"X-Service-Key": service_key},
+            timeout=10,
+        )
+
+    async def register(
+        self, telegram_id: int, username: str | None, full_name: str | None
+    ) -> None:
+        await self._request(
+            "POST",
+            "/api/v1/customers",
+            json={
+                "telegram_id": telegram_id,
+                "username": username,
+                "full_name": full_name,
+            },
+        )
+
+    async def plans(self) -> list[Plan]:
+        data = await self._request("GET", "/api/v1/plans")
+        return [Plan(**item) for item in data]
+
+    async def create_order(
+        self, telegram_id: int, plan_code: str, idempotency_key: str
+    ) -> dict:
+        return await self._request(
+            "POST",
+            "/api/v1/orders",
+            json={
+                "telegram_id": telegram_id,
+                "plan_code": plan_code,
+                "idempotency_key": idempotency_key,
+            },
+        )
+
+    async def customer(self, telegram_id: int) -> dict | None:
+        return await self._request(
+            "GET", f"/api/v1/customers/{telegram_id}", allow_not_found=True
+        )
+
+    async def notifications(self) -> list[dict]:
+        return await self._request("GET", "/internal/v1/notifications")
+
+    async def acknowledge(self, notification_id: str) -> None:
+        await self._request(
+            "POST",
+            "/internal/v1/notifications/ack",
+            json={"notification_id": notification_id},
+        )
+
+    async def admin_grant(
+        self, telegram_id: int, plan_code: str, idempotency_key: str
+    ) -> dict:
+        return await self._request(
+            "POST",
+            "/internal/v1/admin/grants",
+            json={
+                "telegram_id": telegram_id,
+                "plan_code": plan_code,
+                "idempotency_key": idempotency_key,
+            },
+        )
+
+    async def _request(
+        self, method: str, path: str, *, allow_not_found: bool = False, **kwargs
+    ):
+        try:
+            response = await self.http.request(method, path, **kwargs)
+        except httpx.RequestError as exc:
+            raise BillingError("billing unavailable") from exc
+        if allow_not_found and response.status_code == 404:
+            return None
+        if response.status_code >= 400:
+            raise BillingError(f"billing returned {response.status_code}")
+        return response.json()
+
+    async def close(self) -> None:
+        await self.http.aclose()

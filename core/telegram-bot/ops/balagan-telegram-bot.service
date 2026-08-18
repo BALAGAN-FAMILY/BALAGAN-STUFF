@@ -1,0 +1,28 @@
+[Unit]
+Description=BALAGAN Telegram Bot
+After=network-online.target balagan-billing.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=balagan-telegram-bot
+Group=balagan-telegram-bot
+EnvironmentFile=/etc/balagan/telegram-bot/bot.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/balagan/telegram-bot/current
+ExecStart=/opt/balagan/telegram-bot/venv/bin/balagan-telegram-bot
+Restart=on-failure
+RestartSec=3s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
