@@ -72,6 +72,7 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
         "xhttp-direct": "xhttp-direct.json",
         "xhttp-cdn": "xhttp-cdn.json",
         "grpc": "grpc.json",
+        "vless-tcp": "vless-tcp.json",
     }
     token_file = tmp_path / "secrets/node_agent_token"
     token_file.parent.mkdir(parents=True)
@@ -143,6 +144,9 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
             )
         if agent["profile"] == "xhttp-cdn":
             assert inbound_document["inbound"]["client"]["allowInsecure"] is False
+        if agent["profile"] == "vless-tcp":
+            assert inbound_document["inbound"]["listen"]["port"] == 10443
+            assert query["flow"] == ["xtls-rprx-vision"]
 
 
 def test_grpc_tls_template_contains_sni() -> None:

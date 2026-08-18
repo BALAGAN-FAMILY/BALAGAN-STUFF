@@ -98,6 +98,14 @@ def test_add_client_sends_expected_payload(client, requests_mock):
     assert sent["clients"][0]["enable"] is True
 
 
+def test_add_client_passes_vision_flow(client, requests_mock):
+    requests_mock.post(_url("/panel/api/inbounds/addClient"), json={"success": True})
+    client.add_client(5, "uuid-1", flow="xtls-rprx-vision")
+
+    sent = json.loads(requests_mock.last_request.json()["settings"])
+    assert sent["clients"][0]["flow"] == "xtls-rprx-vision"
+
+
 def test_add_client_falls_back_to_global_clients_api(client, requests_mock):
     requests_mock.post(_url("/panel/api/inbounds/addClient"), status_code=404)
     requests_mock.post(_url("/panel/api/clients/add"), json={"success": True})

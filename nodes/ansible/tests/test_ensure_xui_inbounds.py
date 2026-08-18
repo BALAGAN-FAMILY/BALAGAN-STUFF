@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+from typing import Any
+
+MODULE_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "roles/xui_inbounds/files/ensure_xui_inbounds.py"
+)
+SPEC = importlib.util.spec_from_file_location("ensure_xui_inbounds", MODULE_PATH)
+assert SPEC is not None and SPEC.loader is not None
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class FakeApi:
+    def __init__(self, inbounds: list[dict[str, Any]] | None = None) -> None:
+        self.inbounds = inbounds or []
+        self.updates = 0
+        self.adds = 0
+
+    def list_inbounds(self) -> list[dict[str, Any]]:
+        return self.inbounds
+
+    def add(self, payload: dict[str, Any]) -> None:
+        self.adds += 1
+        self.inbounds.append({"id": 100 + self.adds, **payload})
+
+    def update(self, inbound_id: int, payload: dict[str, Any]) -> None:
+        self.updates += 1
+        index = next(i for i, item in enumerate(self.inbounds) if item["id"] == inbound_id)
+        self.inbounds[index] = {"id": inbound_id, **payload}
+
+
+def _xhttp_instance(port: int) -> dict[str, Any]:
+    return {
+        "enabled": True,
+        "instance_id": "node-xhttp-direct",
+        "profile": "xhttp-direct",
+        "api_port": 9101,
+        "inbound_template": "inbound-xhttp.yml.j2",
+        "inbound": {
+            "id": 0,
+            "protocol": "vless",
+            "listen": {"host": "0.0.0.0", "port": port},
+            "public": {"host": "node.example", "port": port},
+            "network": "xhttp",
+            "security": "reality",
+            "xhttp": {"path": "/connect", "host": "node.example", "mode": "auto"},
+            "reality": {
+                "sni": "target.example",
+                "fingerprint": "chrome",
+                "private_key": "private-key",
+                "public_key": "public-key",
+                "short_id": "0123456789abcdef",
+            },
+        },
+    }
+
+
+def _run(api: FakeApi, desired: dict[str, Any], state: dict[str, Any] | None = None):
+    return MODULE.ensure(
+        api,
+        desired,
+        state or {},
+        xray_binary="/unused/xray",
+        tls_certificate="/cert.pem",
+        tls_private_key="/key.pem",
+    )
+
+
+def test_parse_x25519_supports_current_xray_labels() -> None:
+    private_key, public_key = MODULE.parse_x25519_output(
+        "PrivateKey: private-value\nPassword: public-value\nHash32: ignored\n"
+    )
+    assert private_key == "private-value"
+    assert public_key == "public-value"
+
+
+def test_parse_x25519_public_key_supports_derived_key_output() -> None:
+    assert MODULE.parse_x25519_public_key("Password: public-value\n") == "public-value"
+
+
+def test_create_is_idempotent_and_private_key_is_not_returned() -> None:
+    api = FakeApi()
+    desired = {"instances": [_xhttp_instance(8443)]}
+    changed, resolved, state = _run(api, desired)
+    assert changed is True
+    assert api.adds == 1
+    assert resolved[0]["inbound"]["id"] == 101
+    assert "private_key" not in resolved[0]["inbound"]["reality"]
+    assert state["instances"]["node-xhttp-direct"]["private_key"] == "private-key"
+
+    changed, second, _ = _run(api, desired, state)
+    assert changed is False
+    assert api.adds == 1
+    assert second[0]["inbound"]["id"] == 101
+
+
+def test_port_migration_preserves_existing_clients() -> None:
+    desired = {"instances": [_xhttp_instance(8443)]}
+    api = FakeApi()
+    _run(api, {"instances": [_xhttp_instance(443)]})
+    api.inbounds[0]["settings"] = '{"clients":[{"id":"existing-user"}]}'
+
+    changed, resolved, _ = _run(api, desired)
+    assert changed is True
+    assert api.updates == 1
+    assert api.inbounds[0]["port"] == 8443
+    assert "existing-user" in api.inbounds[0]["settings"]
+    assert resolved[0]["inbound"]["public"]["port"] == 8443
+
+
+def test_disabled_declaration_disables_existing_inbound_without_deleting_it() -> None:
+    api = FakeApi()
+    instance = _xhttp_instance(8443)
+    _run(api, {"instances": [instance]})
+
+    instance["enabled"] = False
+    changed, resolved, state = _run(api, {"instances": [instance]})
+
+    assert changed is True
+    assert api.updates == 1
+    assert api.inbounds[0]["enable"] is False
+    assert resolved == []
+    assert state == {"instances": {}}

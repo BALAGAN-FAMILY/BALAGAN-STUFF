@@ -5,6 +5,7 @@ vpn_agent_wheel_sha256: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
 vpn_agent_instances:
   - instance_id: test-xhttp-direct
+    enabled: true
     profile: xhttp-direct
     api_port: 9101
     inbound_template: inbound-xhttp.yml.j2
@@ -12,12 +13,12 @@ vpn_agent_instances:
       id: 101
       protocol: vless
       listen: {host: 0.0.0.0, port: 8443}
-      public: {host: direct.example, port: 443}
+      public: {host: node.example, port: 8443}
       network: xhttp
       security: reality
       xhttp:
         path: "/api/v1/connect test"
-        host: direct.example
+        host: node.example
         mode: auto
         scMaxBufferedPosts: 30
         scMaxEachPostBytes: 1000000
@@ -44,6 +45,7 @@ vpn_agent_instances:
         short_id: 0123456789abcdef
 
   - instance_id: test-xhttp-cdn
+    enabled: false
     profile: xhttp-cdn
     api_port: 9102
     inbound_template: inbound-cdn.yml.j2
@@ -65,6 +67,7 @@ vpn_agent_instances:
         allowInsecure: false
 
   - instance_id: test-grpc
+    enabled: true
     profile: grpc
     api_port: 9103
     inbound_template: inbound-grpc.yml.j2
@@ -82,6 +85,27 @@ vpn_agent_instances:
         multi_mode: false
       client:
         alpn: h2
+        fingerprint: chrome
+
+  - instance_id: test-vless-tcp
+    enabled: true
+    profile: vless-tcp
+    api_port: 9104
+    inbound_template: inbound-vless.yml.j2
+    inbound:
+      id: 104
+      protocol: vless
+      listen: {host: 0.0.0.0, port: 10443}
+      public: {host: node.example, port: 10443}
+      network: tcp
+      security: reality
+      reality:
+        sni: sni.example
+        fingerprint: chrome
+        public_key: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+        short_id: fedcba9876543210
+      client:
+        flow: xtls-rprx-vision
         fingerprint: chrome
 
 xhttp_proxy_domain: cdn.example

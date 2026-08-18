@@ -1,12 +1,20 @@
 ---
+- name: Select enabled vpn-agent instances
+  ansible.builtin.set_fact:
+    vpn_agent_active_instances: >-
+      {{ (vpn_agent_instances | rejectattr('enabled', 'defined') | list)
+         + (vpn_agent_instances | selectattr('enabled', 'defined') | selectattr('enabled', 'equalto', true) | list) }}
+    vpn_agent_inactive_instances: >-
+      {{ vpn_agent_instances | selectattr('enabled', 'defined') | rejectattr('enabled', 'equalto', true) | list }}
+
 - name: Validate vpn-agent instance declarations
   ansible.builtin.assert:
     that:
-      - vpn_agent_instances | length > 0
-      - vpn_agent_instances | map(attribute='instance_id') | list | unique | length == vpn_agent_instances | length
-      - vpn_agent_instances | map(attribute='api_port') | list | unique | length == vpn_agent_instances | length
-      - vpn_agent_instances | map(attribute='api_port') | min >= 1024
-      - vpn_agent_instances | map(attribute='api_port') | max <= 65535
+      - vpn_agent_active_instances | length > 0
+      - vpn_agent_active_instances | map(attribute='instance_id') | list | unique | length == vpn_agent_active_instances | length
+      - vpn_agent_active_instances | map(attribute='api_port') | list | unique | length == vpn_agent_active_instances | length
+      - vpn_agent_active_instances | map(attribute='api_port') | min >= 1024
+      - vpn_agent_active_instances | map(attribute='api_port') | max <= 65535
       - vpn_agent_wheel_sha256 is match('^sha256:[a-f0-9]{64}$')
     fail_msg: Instance IDs/API ports must be unique and artifact digest must be pinned.
 
@@ -74,7 +82,7 @@
     owner: root
     group: "{{ vpn_agent_group }}"
     mode: "0750"
-  loop: "{{ vpn_agent_instances }}"
+  loop: "{{ vpn_agent_active_instances }}"
 
 - name: Render agent configuration
   ansible.builtin.template:
@@ -85,7 +93,7 @@
     mode: "0640"
   vars:
     agent: "{{ item }}"
-  loop: "{{ vpn_agent_instances }}"
+  loop: "{{ vpn_agent_active_instances }}"
   notify: Restart vpn-agent instances
 
 - name: Render inbound configuration
@@ -97,7 +105,7 @@
     mode: "0640"
   vars:
     agent: "{{ item }}"
-  loop: "{{ vpn_agent_instances }}"
+  loop: "{{ vpn_agent_active_instances }}"
   notify: Restart vpn-agent instances
 
 - name: Render Node Agent descriptors
@@ -109,7 +117,7 @@
     mode: "0640"
   vars:
     agent: "{{ item }}"
-  loop: "{{ vpn_agent_instances }}"
+  loop: "{{ vpn_agent_active_instances }}"
 
 - name: Install systemd template
   ansible.builtin.template:
@@ -157,4 +165,24 @@
     enabled: true
     state: started
     daemon_reload: true
-  loop: "{{ vpn_agent_instances }}"
+  loop: "{{ vpn_agent_active_instances }}"
+
+- name: Disable vpn-agent instances excluded from desired state
+  ansible.builtin.systemd:
+    name: "vpn-agent@{{ item.instance_id }}"
+    enabled: false
+    state: stopped
+    daemon_reload: true
+  loop: "{{ vpn_agent_inactive_instances }}"
+
+- name: Remove descriptors for disabled vpn-agent instances
+  ansible.builtin.file:
+    path: "{{ vpn_agent_descriptor_dir }}/{{ item.instance_id }}.yml"
+    state: absent
+  loop: "{{ vpn_agent_inactive_instances }}"
+
+- name: Remove configuration for disabled vpn-agent instances
+  ansible.builtin.file:
+    path: "{{ vpn_agent_base_dir }}/{{ item.instance_id }}"
+    state: absent
+  loop: "{{ vpn_agent_inactive_instances }}"

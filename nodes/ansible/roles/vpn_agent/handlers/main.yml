@@ -4,4 +4,4 @@
     name: "vpn-agent@{{ item.instance_id }}"
     state: restarted
     daemon_reload: true
-  loop: "{{ vpn_agent_instances }}"
+  loop: "{{ vpn_agent_active_instances }}"

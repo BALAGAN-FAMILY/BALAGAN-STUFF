@@ -1,0 +1,90 @@
+---
+- name: Validate automatic inbound declaration
+  ansible.builtin.assert:
+    that:
+      - xui_inbound_instances | length > 0
+      - xui_inbound_instances | map(attribute='instance_id') | list | unique | length == xui_inbound_instances | length
+      - node_domain is match('^[a-z0-9][a-z0-9.-]{2,252}$')
+    fail_msg: Automatic inbound provisioning requires unique instances and a node domain.
+
+- name: Create inbound automation directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /usr/local/libexec, mode: "0755"}
+    - {path: /etc/balagan/x-ui, mode: "0700"}
+
+- name: Remember disabled declarations for local service cleanup
+  ansible.builtin.set_fact:
+    xui_disabled_inbound_instances: >-
+      {{ xui_inbound_instances | selectattr('enabled', 'defined') | rejectattr('enabled', 'equalto', true) | list }}
+
+- name: Install tested x-ui inbound reconciler
+  ansible.builtin.copy:
+    src: ensure_xui_inbounds.py
+    dest: "{{ xui_ensure_script_path }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Reconcile declared x-ui inbounds
+  block:
+    - name: Stage desired inbound declarations in volatile storage
+      ansible.builtin.copy:
+        content: "{{ {'instances': xui_inbound_instances} | to_nice_json }}"
+        dest: "{{ xui_inbound_desired_path }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Find create or update each declared inbound through x-ui API
+      ansible.builtin.command:
+        argv:
+          - "{{ xui_ensure_script_path }}"
+          - --xui-config
+          - "{{ xui_api_config_path }}"
+          - --desired
+          - "{{ xui_inbound_desired_path }}"
+          - --state
+          - "{{ xui_inbound_state_path }}"
+          - --xray-binary
+          - "{{ xui_xray_binary }}"
+          - --tls-certificate
+          - "{{ xui_tls_certificate }}"
+          - --tls-private-key
+          - "{{ xui_tls_private_key }}"
+      register: xui_inbound_reconcile
+      no_log: true
+      changed_when: (xui_inbound_reconcile.stdout | from_json).changed
+
+    - name: Publish resolved inbound IDs and client-safe generated values
+      ansible.builtin.set_fact:
+        vpn_agent_instances: >-
+          {{ (xui_inbound_reconcile.stdout | from_json).instances + xui_disabled_inbound_instances }}
+      no_log: true
+  always:
+    - name: Remove volatile desired inbound declarations
+      ansible.builtin.file:
+        path: "{{ xui_inbound_desired_path }}"
+        state: absent
+
+- name: Restart x-ui only when inbound state changed
+  ansible.builtin.systemd:
+    name: x-ui
+    state: restarted
+  when: xui_inbound_reconcile.changed
+
+- name: Validate generated Xray configuration
+  ansible.builtin.command:
+    argv:
+      - "{{ xui_xray_binary }}"
+      - run
+      - -test
+      - -config
+      - /usr/local/x-ui/bin/config.json
+  changed_when: false

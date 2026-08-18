@@ -114,7 +114,7 @@ def test_create_user_new_client(client, xui_mock):
     assert body["success"] is True
     assert body["uuid"] == UUID
     assert body["config"].startswith("vless://")
-    xui_mock.add_client.assert_called_once_with(14, UUID)
+    xui_mock.add_client.assert_called_once_with(14, UUID, flow=None)
 
 
 def test_create_user_is_idempotent(client, xui_mock):

@@ -159,14 +159,19 @@ class XUIClient:
     # -- client CRUD ----------------------------------------------------------
 
     def add_client(
-        self, inbound_id: int, uuid: str, email: str | None = None
+        self,
+        inbound_id: int,
+        uuid: str,
+        email: str | None = None,
+        flow: str | None = None,
     ) -> dict[str, Any]:
         email = email or uuid
+        client = {"id": uuid, "email": email, "enable": True}
+        if flow:
+            client["flow"] = flow
         payload = {
             "id": inbound_id,
-            "settings": json.dumps(
-                {"clients": [{"id": uuid, "email": email, "enable": True}]}
-            ),
+            "settings": json.dumps({"clients": [client]}),
         }
         logger.info("adding client %s to inbound %s", uuid, inbound_id)
         try:
@@ -181,7 +186,7 @@ class XUIClient:
                     "client": {
                         "id": uuid,
                         "security": "auto",
-                        "flow": "",
+                        "flow": flow or "",
                         "email": email,
                         "limitIp": 0,
                         "totalGB": 0,

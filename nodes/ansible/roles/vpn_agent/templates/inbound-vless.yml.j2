@@ -1,0 +1,27 @@
+{{ ansible_managed | comment }}
+inbound:
+  id: {{ agent.inbound.id }}
+  protocol: {{ agent.inbound.protocol | to_json }}
+  listen:
+    host: {{ agent.inbound.listen.host | to_json }}
+    port: {{ agent.inbound.listen.port }}
+  public:
+    host: {{ agent.inbound.public.host | to_json }}
+    port: {{ agent.inbound.public.port }}
+  network: "tcp"
+  security: {{ agent.inbound.security | to_json }}
+  reality:
+    sni: {{ agent.inbound.reality.sni | to_json }}
+    fingerprint: {{ agent.inbound.reality.fingerprint | to_json }}
+    public_key: {{ agent.inbound.reality.public_key | to_json }}
+    short_id: {{ agent.inbound.reality.short_id | to_json }}
+{% if agent.inbound.client is defined %}
+  client:
+{% if agent.inbound.client.flow is defined %}
+    flow: {{ agent.inbound.client.flow | to_json }}
+{% endif %}
+{% if agent.inbound.client.fingerprint is defined %}
+    fingerprint: {{ agent.inbound.client.fingerprint | to_json }}
+{% endif %}
+{% endif %}
+

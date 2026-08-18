@@ -175,7 +175,13 @@ def create_app(settings: Settings, xui: XUIClient) -> FastAPI:
         try:
             existing = await asyncio.to_thread(xui.find_client, inbound.id, req.uuid)
             if existing is None:
-                await asyncio.to_thread(xui.add_client, inbound.id, req.uuid)
+                flow = inbound.client.flow if inbound.client is not None else None
+                await asyncio.to_thread(
+                    xui.add_client,
+                    inbound.id,
+                    req.uuid,
+                    flow=flow,
+                )
             # POST /users идемпотентен (раздел 15 ТЗ): если клиент уже
             # существовал, второго не создаём, просто отдаём его конфиг.
         except XUIConnectionError as exc:

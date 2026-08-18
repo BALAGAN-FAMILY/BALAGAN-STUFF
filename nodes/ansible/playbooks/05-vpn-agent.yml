@@ -1,0 +1,16 @@
+---
+- name: 5. Create inbounds and deploy one local adapter per inbound
+  hosts: vpn_nodes
+  become: true
+  gather_facts: false
+  serial: 1
+  max_fail_percentage: 0
+  any_errors_fatal: true
+  tasks:
+    - name: Ensure x-ui inbound state
+      ansible.builtin.include_tasks: tasks/ensure_inbound.yml
+
+    - name: Deploy resolved vpn-agent instances
+      ansible.builtin.include_role:
+        name: vpn_agent
+

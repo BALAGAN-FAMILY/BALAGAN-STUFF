@@ -1,0 +1,5 @@
+---
+- name: Reconcile x-ui inbounds before deploying local adapters
+  ansible.builtin.include_role:
+    name: xui_inbounds
+
