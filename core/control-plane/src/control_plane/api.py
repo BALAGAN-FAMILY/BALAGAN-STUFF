@@ -37,7 +37,11 @@ from .schemas import (
     UserResponse,
 )
 from .services import CoreService, InvalidTransition, NotFound
-from .subscription_presentation import happ_headers, render_happ_contents
+from .subscription_presentation import (
+    build_happ_routing_link,
+    happ_headers,
+    render_happ_contents,
+)
 
 
 def build_router(
@@ -203,6 +207,13 @@ def build_router(
             country_name=settings.subscription_country_name,
             whitelist_profiles=whitelist_profiles,
         )
+        routing_link = None
+        if settings.subscription_routing_enabled:
+            routing_link = build_happ_routing_link(
+                profile_name=settings.subscription_routing_profile_name,
+                geoip_url=settings.subscription_geoip_url,
+                geosite_url=settings.subscription_geosite_url,
+            )
         return Response(
             content="\n".join(contents) + ("\n" if contents else ""),
             media_type="text/plain; charset=utf-8",
@@ -214,6 +225,7 @@ def build_router(
                 support_url=settings.subscription_support_url,
                 web_page_url=settings.subscription_web_page_url,
                 announcement=settings.subscription_announcement,
+                routing_link=routing_link,
             ),
         )
 

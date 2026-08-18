@@ -26,6 +26,16 @@ class Settings(BaseSettings):
     subscription_announcement: str | None = Field(
         default="⚡ Управление подпиской: @balagan_vpn_bot", max_length=200
     )
+    subscription_routing_enabled: bool = True
+    subscription_routing_profile_name: str = "BALAGAN · РФ напрямую"
+    subscription_geoip_url: str = (
+        "https://github.com/Loyalsoldier/v2ray-rules-dat/"
+        "releases/latest/download/geoip.dat"
+    )
+    subscription_geosite_url: str = (
+        "https://github.com/Loyalsoldier/v2ray-rules-dat/"
+        "releases/latest/download/geosite.dat"
+    )
     admin_api_key: SecretStr | None = None
     trusted_node_header: str = "x-balagan-node-id"
     heartbeat_interval_seconds: int = Field(default=20, ge=5)

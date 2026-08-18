@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 from datetime import UTC, datetime
 from urllib.parse import unquote
 
@@ -12,6 +13,7 @@ from control_plane.app import create_app
 from control_plane.models import Command, InboundInstance
 from control_plane.subscription_presentation import (
     SubscriptionEntry,
+    build_happ_routing_link,
     happ_headers,
     render_happ_contents,
 )
@@ -97,6 +99,35 @@ def test_non_ascii_profile_title_is_safe_for_http_headers() -> None:
     assert base64.b64decode(encoded).decode("utf-8") == "БАЛАГАН"
 
 
+def test_happ_routing_profile_directs_only_requested_ru_categories() -> None:
+    link = build_happ_routing_link(
+        profile_name="BALAGAN · РФ напрямую",
+        geoip_url="https://assets.example/geoip.dat",
+        geosite_url="https://assets.example/geosite.dat",
+    )
+
+    prefix = "happ://routing/onadd/"
+    assert link.startswith(prefix)
+    profile = json.loads(base64.b64decode(link.removeprefix(prefix)))
+    assert profile["Name"] == "BALAGAN · РФ напрямую"
+    assert profile["GlobalProxy"] == "true"
+    assert profile["DirectSites"] == [
+        "geosite:category-bank-ru",
+        "geosite:category-gov-ru",
+        "geosite:vk",
+    ]
+    assert "geoip:ru" not in profile["DirectIp"]
+    assert "geosite:category-ru" not in profile["DirectSites"]
+    assert profile["ProxySites"] == []
+    assert profile["RemoteDNSDomain"] == (
+        "https://cloudflare-dns.com/dns-query"
+    )
+    assert profile["DomesticDNSDomain"] == (
+        "https://common.dot.dns.yandex.net/dns-query"
+    )
+    assert len(link) < 4_096
+
+
 def test_subscription_endpoint_returns_happ_card_and_friendly_names(
     session_factory, settings, engine
 ) -> None:
@@ -153,6 +184,15 @@ def test_subscription_endpoint_returns_happ_card_and_friendly_names(
     assert response.headers["profile-title"] == "BALAGAN VPN"
     assert response.headers["profile-update-interval"] == "1"
     assert response.headers["support-url"] == "https://t.me/balagan_vpn_bot"
+    routing_link = response.headers["routing"]
+    routing_profile = json.loads(
+        base64.b64decode(routing_link.removeprefix("happ://routing/onadd/"))
+    )
+    assert routing_profile["DirectSites"] == [
+        "geosite:category-bank-ru",
+        "geosite:category-gov-ru",
+        "geosite:vk",
+    ]
     assert f"expire={int(expiry.timestamp())}" in response.headers[
         "subscription-userinfo"
     ]

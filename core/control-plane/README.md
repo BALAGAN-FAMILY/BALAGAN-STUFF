@@ -5,7 +5,8 @@ node-initiated WebSocket gateway, enrollment, reconciliation и стабильн
 subscription URL.
 
 Subscription endpoint добавляет стандартное оформление Happ без Provider ID:
-название карточки, срок действия, Telegram-ссылки и читаемые имена серверов.
+название карточки, срок действия, Telegram-ссылки, читаемые имена серверов и
+автоматический split routing банков/VK/госсервисов РФ напрямую.
 Параметры задаются через `BALAGAN_CORE_SUBSCRIPTION_*`; формат и ограничения
 описаны в `docs/subscription.md`.
 

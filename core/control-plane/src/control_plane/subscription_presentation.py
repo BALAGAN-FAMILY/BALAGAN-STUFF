@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import quote
@@ -12,6 +13,22 @@ class SubscriptionEntry:
     node_name: str
     instance_id: str
     profile: str
+
+
+DIRECT_RU_GEOSITES = (
+    "geosite:category-bank-ru",
+    "geosite:category-gov-ru",
+    "geosite:vk",
+)
+
+PRIVATE_NETWORKS = (
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "169.254.0.0/16",
+    "224.0.0.0/4",
+    "255.255.255.255",
+)
 
 
 def render_happ_contents(
@@ -50,6 +67,7 @@ def happ_headers(
     support_url: str | None,
     web_page_url: str | None,
     announcement: str | None,
+    routing_link: str | None = None,
 ) -> dict[str, str]:
     headers = {
         "Cache-Control": "no-store",
@@ -73,7 +91,48 @@ def happ_headers(
     if announcement:
         encoded = base64.b64encode(announcement.encode("utf-8")).decode("ascii")
         headers["announce"] = f"base64:{encoded}"
+    if routing_link:
+        headers["routing"] = routing_link
     return headers
+
+
+def build_happ_routing_link(
+    *,
+    profile_name: str,
+    geoip_url: str,
+    geosite_url: str,
+) -> str:
+    """Build an auto-activating Happ profile with a narrow RU direct scope."""
+
+    profile = {
+        "Name": profile_name,
+        "GlobalProxy": "true",
+        "RemoteDNSType": "DoH",
+        "RemoteDNSDomain": "https://cloudflare-dns.com/dns-query",
+        "RemoteDNSIP": "1.1.1.1",
+        "DomesticDNSType": "DoH",
+        "DomesticDNSDomain": "https://common.dot.dns.yandex.net/dns-query",
+        "DomesticDNSIP": "77.88.8.8",
+        "Geoipurl": geoip_url,
+        "Geositeurl": geosite_url,
+        "DnsHosts": {
+            "cloudflare-dns.com": "1.1.1.1",
+            "common.dot.dns.yandex.net": "77.88.8.8",
+        },
+        "DirectSites": list(DIRECT_RU_GEOSITES),
+        "DirectIp": list(PRIVATE_NETWORKS),
+        "ProxySites": [],
+        "ProxyIp": [],
+        "BlockSites": [],
+        "BlockIp": [],
+        "DomainStrategy": "IPIfNonMatch",
+        "FakeDNS": "false",
+    }
+    payload = json.dumps(
+        profile, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    encoded = base64.b64encode(payload.encode("utf-8")).decode("ascii")
+    return f"happ://routing/onadd/{encoded}"
 
 
 def _replace_uri_label(content: str, label: str) -> str:

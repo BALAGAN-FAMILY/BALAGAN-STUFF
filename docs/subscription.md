@@ -23,11 +23,38 @@ Core читает только опубликованные `client_configs`, р
 | `support-url` | Telegram-кнопка поддержки |
 | `profile-web-page-url` | Кнопка управления подпиской |
 | `announce` | Короткое сообщение под карточкой |
+| `routing` | Автоматически активируемый split-routing профиль Happ |
 
 Трафик помечен как безлимитный (`total=0`). Технические параметры `Provider
 ID`, `subscription-autoconnect` и `hide-settings` намеренно не отправляются:
 они относятся к управляемым функциям Happ и не должны имитироваться без
 действующего Provider ID.
+
+## Маршрутизация банков, VK и государственных сервисов
+
+Core формирует стандартный `happ://routing/onadd/{base64}` и передаёт его в
+заголовке `routing`. Happ связывает профиль `BALAGAN · РФ напрямую` с конкретной
+подпиской и автоматически активирует его после успешной загрузки GeoSite/GeoIP.
+После изменения профиля требуется reconnect.
+
+Политика намеренно узкая:
+
+- `geosite:category-bank-ru` → direct;
+- `geosite:category-gov-ru` → direct;
+- `geosite:vk` → direct;
+- private/link-local/multicast сети → direct;
+- всё остальное благодаря `GlobalProxy=true` → выбранный VPN-профиль.
+
+В `DirectIp` намеренно нет `geoip:ru`, а в `DirectSites` нет всей категории
+`category-ru`: остальные российские ресурсы не обходят VPN. Для tunnel DNS
+используется Cloudflare DoH, для direct-категорий — Yandex DoH. Geo-файлы
+загружаются Happ из заданных `BALAGAN_CORE_SUBSCRIPTION_GEOIP_URL` и
+`BALAGAN_CORE_SUBSCRIPTION_GEOSITE_URL`; доступность этих URL является частью
+клиентского smoke-теста.
+
+Routing применяется ко всей подписке, а не к отдельному inbound. При выборе
+XHTTP CDN direct-категории обходят и VPN, и CDN; остальной трафик продолжает идти
+через CDN transport.
 
 Happ самостоятельно показывает `Автоматический выбор`, когда в подписке есть
 несколько доступных конфигураций. Core не создаёт под этим названием копию
@@ -68,3 +95,7 @@ PostgreSQL хранятся как Fernet ciphertext.
 `Автоматический выбор`, обновление существующей подписки и подключение каждого
 профиля необходимо один раз проверить в актуальных iOS/Android версиях Happ
 после deployment на canary. Эта проверка не заменяется unit-тестами.
+
+`HAPP_ROUTING_NOT_VERIFIED`: необходимо подтвердить в актуальном Happ появление
+и активацию профиля `BALAGAN · РФ напрямую`, затем проверить direct-маршрут для
+банка/VK/Госуслуг и VPN-маршрут для контрольного зарубежного адреса.
