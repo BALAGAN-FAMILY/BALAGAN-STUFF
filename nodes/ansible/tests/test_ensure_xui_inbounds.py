@@ -102,6 +102,46 @@ def test_create_is_idempotent_and_private_key_is_not_returned() -> None:
     assert second[0]["inbound"]["id"] == 101
 
 
+def test_reality_fingerprint_change_updates_managed_inbound() -> None:
+    api = FakeApi()
+    initial = _xhttp_instance(8443)
+    _run(api, {"instances": [initial]})
+
+    desired = _xhttp_instance(8443)
+    desired["inbound"]["reality"]["fingerprint"] = "firefox"
+    changed, _, _ = _run(api, {"instances": [desired]})
+
+    assert changed is True
+    assert api.updates == 1
+    stream = MODULE._as_object(api.inbounds[0]["streamSettings"])
+    assert stream["realitySettings"]["settings"]["fingerprint"] == "firefox"
+
+
+def test_tls_metadata_uses_declared_client_fingerprint() -> None:
+    instance = {
+        "instance_id": "node-grpc",
+        "inbound": {
+            "network": "grpc",
+            "security": "tls",
+            "public": {"host": "node.example", "port": 9443},
+            "tls": {"sni": "node.example"},
+            "grpc": {"service_name": "balagan-grpc", "multi_mode": False},
+            "client": {"fingerprint": "firefox"},
+        },
+    }
+
+    stream, _ = MODULE._build_stream(
+        instance,
+        {},
+        {},
+        "/unused/xray",
+        "/cert.pem",
+        "/key.pem",
+    )
+
+    assert stream["tlsSettings"]["settings"]["fingerprint"] == "firefox"
+
+
 def test_port_migration_preserves_existing_clients() -> None:
     desired = {"instances": [_xhttp_instance(8443)]}
     api = FakeApi()

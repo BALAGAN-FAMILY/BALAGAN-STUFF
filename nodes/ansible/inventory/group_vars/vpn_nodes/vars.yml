@@ -40,7 +40,7 @@ vpn_agent_instances:
         uplinkChunkSize: 65536
       reality:
         sni: sni.example
-        fingerprint: chrome
+        fingerprint: firefox
         public_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
         short_id: 0123456789abcdef
 
@@ -63,7 +63,7 @@ vpn_agent_instances:
       client:
         security: tls
         alpn: "h2,http/1.1"
-        fingerprint: chrome
+        fingerprint: firefox
         allowInsecure: false
 
   - instance_id: test-grpc
@@ -85,7 +85,7 @@ vpn_agent_instances:
         multi_mode: false
       client:
         alpn: h2
-        fingerprint: chrome
+        fingerprint: firefox
 
   - instance_id: test-vless-tcp
     enabled: true
@@ -101,12 +101,12 @@ vpn_agent_instances:
       security: reality
       reality:
         sni: sni.example
-        fingerprint: chrome
+        fingerprint: firefox
         public_key: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
         short_id: fedcba9876543210
       client:
         flow: xtls-rprx-vision
-        fingerprint: chrome
+        fingerprint: firefox
 
 xhttp_proxy_domain: cdn.example
 xhttp_proxy_instances:

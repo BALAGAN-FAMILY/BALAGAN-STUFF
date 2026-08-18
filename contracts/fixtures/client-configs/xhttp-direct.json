@@ -2,7 +2,7 @@
   "verification_status": "HAPP_IMPORT_NOT_VERIFIED",
   "profile": "xhttp-direct",
   "uuid": "00000000-0000-4000-8000-000000000001",
-  "uri": "vless://00000000-0000-4000-8000-000000000001@node.example:8443?type=xhttp&security=reality&encryption=none&path=%2Fapi%2Fv1%2Fconnect%20test&mode=auto&host=node.example&sni=sni.example&fp=chrome&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=0123456789abcdef#BALAGAN%20XHTTP%20Direct",
+  "uri": "vless://00000000-0000-4000-8000-000000000001@node.example:8443?type=xhttp&security=reality&encryption=none&path=%2Fapi%2Fv1%2Fconnect%20test&mode=auto&host=node.example&sni=sni.example&fp=firefox&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=0123456789abcdef#BALAGAN%20XHTTP%20Direct",
   "expected": {
     "scheme": "vless",
     "hostname": "node.example",
@@ -16,7 +16,7 @@
       "mode": "auto",
       "host": "node.example",
       "sni": "sni.example",
-      "fp": "chrome",
+      "fp": "firefox",
       "pbk": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       "sid": "0123456789abcdef"
     }

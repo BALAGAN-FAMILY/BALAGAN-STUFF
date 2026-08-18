@@ -5,8 +5,9 @@ contract/unit tests.
 
 ## Обязательные блокеры
 
-- [x] Импортировать реальные XHTTP direct, gRPC TLS и VLESS TCP + REALITY URI
-  canary-ноды в Happ и подтвердить подключение новым клиентом.
+- [ ] `HAPP_IMPORT_NOT_VERIFIED`: повторно импортировать реальные XHTTP direct,
+  gRPC TLS и VLESS TCP + REALITY URI canary-ноды после переключения на
+  `fp=firefox` и подтвердить подключение актуальной версией Happ.
 - [ ] После возврата к отложенному XHTTP CDN отдельно проверить его URI в Happ.
 - [x] Сверить фактическую сборку x-ui `v3.6.0` и схему Bearer-аутентификации с
   frozen legacy API contract.

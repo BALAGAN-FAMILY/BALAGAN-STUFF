@@ -26,7 +26,7 @@ vpn_agent_instances:
         mode: auto
       reality:
         sni: replace-with-allowed-reality-target.example
-        fingerprint: chrome
+        fingerprint: firefox
 
   - instance_id: grpc
     service_id: grpc
@@ -45,7 +45,7 @@ vpn_agent_instances:
       tls:
         sni: vpn-node.example
       grpc: {multi_mode: false}
-      client: {alpn: h2, fingerprint: chrome}
+      client: {alpn: h2, fingerprint: firefox}
 
   - instance_id: vless-tcp
     service_id: vless-tcp
@@ -63,8 +63,8 @@ vpn_agent_instances:
       security: reality
       reality:
         sni: replace-with-allowed-reality-target.example
-        fingerprint: chrome
-      client: {flow: xtls-rprx-vision, fingerprint: chrome}
+        fingerprint: firefox
+      client: {flow: xtls-rprx-vision, fingerprint: firefox}
 
   - instance_id: xhttp-cdn
     service_id: xhttp-cdn

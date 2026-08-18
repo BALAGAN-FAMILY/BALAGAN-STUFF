@@ -218,6 +218,9 @@ def _build_stream(
         resolved.update(material)
     elif security == "tls":
         sni = str((inbound.get("tls") or {}).get("sni") or inbound["public"]["host"])
+        client_fingerprint = str(
+            (inbound.get("client") or {}).get("fingerprint") or "chrome"
+        )
         stream["tlsSettings"] = {
             "serverName": sni,
             "minVersion": "1.2",
@@ -234,7 +237,7 @@ def _build_stream(
                 }
             ],
             "alpn": ["h2"] if network == "grpc" else ["h2", "http/1.1"],
-            "settings": {"fingerprint": "chrome"},
+            "settings": {"fingerprint": client_fingerprint},
         }
     elif security != "none":
         raise EnsureError(f"unsupported security: {security}")
@@ -273,6 +276,7 @@ def _managed_signature(inbound: dict[str, Any]) -> dict[str, Any]:
             "serverNames": settings.get("serverNames") or [],
             "privateKey": settings.get("privateKey"),
             "shortIds": settings.get("shortIds") or [],
+            "fingerprint": (settings.get("settings") or {}).get("fingerprint"),
         }
     elif security == "tls":
         settings = stream.get("tlsSettings") or {}
@@ -282,6 +286,7 @@ def _managed_signature(inbound: dict[str, Any]) -> dict[str, Any]:
             "certificateFile": certificates[0].get("certificateFile"),
             "keyFile": certificates[0].get("keyFile"),
             "alpn": settings.get("alpn") or [],
+            "fingerprint": (settings.get("settings") or {}).get("fingerprint"),
         }
     return signature
 
