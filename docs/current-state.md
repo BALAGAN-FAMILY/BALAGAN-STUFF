@@ -71,6 +71,12 @@ announcement и пользовательские названия `🇳🇱 Ни
 после `#`. Перед обновлением создан проверенный PostgreSQL dump, а wheel
 предыдущего release сохранён для rollback.
 
+Следующий Core release `75e3620` добавил subscription-level routing Happ без
+Provider ID. Профиль `BALAGAN · РФ напрямую` автоматически активируется через
+`happ://routing/onadd`: `category-bank-ru`, `category-gov-ru`, `vk` и private
+сети идут direct, всё остальное остаётся за VPN благодаря `GlobalProxy=true`.
+Весь `geoip:ru` и общая `category-ru` намеренно не включены.
+
 ## Публичные порты canary-ноды
 
 | Порт | Назначение | Статус |
@@ -164,6 +170,11 @@ report.
   названиями, повторное подключение Node Agent по WSS и зелёный штатный
   healthcheck. Фактическое отображение после refresh в приложении Happ остаётся
   отдельной клиентской проверкой.
+- Production smoke Core release `75e3620` подтвердил корректный `routing` header,
+  декодирование точного набора direct-категорий, сохранение четырёх опубликованных
+  VPN-конфигураций, доступность GeoSite URL и зелёные healthchecks всех Core
+  сервисов. Клиенту остаётся обновить подписку, переподключиться и подтвердить
+  маршруты в актуальной версии Happ.
 - Ранее оператор подтвердил импорт всех трёх URI в Happ. Последняя повторная
   проверка показывает работу только gRPC; серверный Xray E2E для XHTTP direct и
   VLESS TCP при этом проходит. Текущая гипотеза — Reality compatibility gate
