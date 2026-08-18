@@ -13,6 +13,8 @@ loopback ports и создаёт descriptors для единого Node Agent.
 - inbound создаются и обновляются идемпотентно через локальный x-ui API;
 - каждый REALITY target до изменения inbound проверяется через `xray tls ping`
   на TLS 1.3 и через OpenSSL на ALPN `h2`;
+- target с подтверждённым отказом полноценного REALITY handshake блокируется
+  denylist даже тогда, когда обычные TLS/H2-проверки проходят;
 - playbook не исполняет remote shell из Core.
 
 Одна нода использует одно DNS-имя. Сайт занимает `443/tcp`, публичная панель

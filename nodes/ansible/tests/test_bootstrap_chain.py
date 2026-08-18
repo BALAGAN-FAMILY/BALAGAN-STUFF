@@ -128,10 +128,16 @@ def test_resolved_inbound_values_are_passed_to_agent_and_smoke_roles() -> None:
 
 def test_reality_targets_are_probed_before_inbound_reconcile() -> None:
     tasks = (ANSIBLE / "roles/xui_inbounds/tasks/main.yml").read_text(encoding="utf-8")
+    defaults = yaml.safe_load(
+        (ANSIBLE / "roles/xui_inbounds/defaults/main.yml").read_text(encoding="utf-8")
+    )
+    rejected = tasks.index("Reject REALITY targets with known handshake failures")
     tls_probe = tasks.index("Verify declared REALITY targets with Xray TLS probe")
     alpn_probe = tasks.index("Verify declared REALITY targets negotiate HTTP/2")
     reconcile = tasks.index("Reconcile declared x-ui inbounds")
+    assert rejected < reconcile
     assert tls_probe < reconcile
     assert alpn_probe < reconcile
+    assert defaults["xui_reality_rejected_targets"] == ["www.microsoft.com"]
     assert "tls\n      - ping" in tasks
     assert "ALPN protocol: h2" in tasks

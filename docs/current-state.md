@@ -176,7 +176,8 @@ pinned wheel-артефакты и последовательно выполня
 - Offsite backup, внешний канал алертов, production secret store/rotation,
   observation window и расширение fleet.
 - Наблюдение за стабильностью выбранного `vkvideo.ru` как REALITY target;
-  автоматический preflight теперь блокирует rollout при потере TLS 1.3 или H2.
+  автоматический preflight блокирует rollout при потере TLS 1.3/H2, а известный
+  отказавший `www.microsoft.com` внесён в denylist.
 
 Следующее продолжение после проверки Telegram lifecycle должно начинаться с
 выбора ЮKassa или Robokassa и реализации production webhook. Текущий VPN canary

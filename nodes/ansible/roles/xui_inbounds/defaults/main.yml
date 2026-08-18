@@ -7,4 +7,5 @@ xui_ensure_script_path: /usr/local/libexec/balagan-ensure-xui-inbounds
 xui_xray_binary: /usr/local/x-ui/bin/xray-linux-amd64
 xui_tls_certificate: "/etc/letsencrypt/live/{{ node_domain }}/fullchain.pem"
 xui_tls_private_key: "/etc/letsencrypt/live/{{ node_domain }}/privkey.pem"
-
+xui_reality_rejected_targets:
+  - www.microsoft.com

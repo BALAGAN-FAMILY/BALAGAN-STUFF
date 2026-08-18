@@ -31,6 +31,20 @@
     group: root
     mode: "0755"
 
+- name: Reject REALITY targets with known handshake failures
+  ansible.builtin.assert:
+    that:
+      - item.inbound.reality.sni not in xui_reality_rejected_targets
+    fail_msg: >-
+      REALITY target {{ item.inbound.reality.sni }} is blocked because it passed
+      ordinary TLS checks but failed a full Xray REALITY handshake.
+  loop: "{{ xui_inbound_instances }}"
+  loop_control:
+    label: "{{ item.instance_id }}"
+  when:
+    - item.enabled | default(true) | bool
+    - item.inbound.security == 'reality'
+
 - name: Verify declared REALITY targets with Xray TLS probe
   ansible.builtin.command:
     argv:
