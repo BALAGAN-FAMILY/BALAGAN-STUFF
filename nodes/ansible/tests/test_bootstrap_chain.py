@@ -91,6 +91,8 @@ def test_xui_is_pinned_and_published_only_through_nginx() -> None:
     assert "install.sh" not in tasks
     assert "no_log: true" in tasks
     assert "subEnable" in tasks
+    assert "ON CONFLICT" not in tasks
+    assert "WHERE NOT EXISTS" in tasks
 
 
 def test_site_runs_clean_install_in_numbered_order() -> None:

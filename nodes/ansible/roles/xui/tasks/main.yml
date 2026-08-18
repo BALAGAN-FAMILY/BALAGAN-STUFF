@@ -216,8 +216,10 @@
       - sqlite3
       - "{{ xui_database_path }}"
       - >-
-        INSERT INTO settings(key,value) VALUES('subEnable','false')
-        ON CONFLICT(key) DO UPDATE SET value='false';
+        UPDATE settings SET value='false' WHERE key='subEnable';
+        INSERT INTO settings(key,value)
+        SELECT 'subEnable','false'
+        WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key='subEnable');
   changed_when: false
 
 - name: Enable pinned x-ui service
@@ -243,4 +245,3 @@
   retries: 20
   delay: 1
   until: xui_api_health.status == 200
-
