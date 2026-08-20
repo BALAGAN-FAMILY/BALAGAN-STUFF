@@ -5,8 +5,9 @@ contract/unit tests.
 
 ## Обязательные блокеры
 
-- [ ] `HAPP_IMPORT_NOT_VERIFIED`: повторно проверить в актуальной версии Happ
-  реальные XHTTP direct и VLESS TCP + REALITY URI canary-ноды с `fp=firefox`.
+- [ ] `HAPP_IMPORT_NOT_VERIFIED`: в актуальной версии Happ проверить новые
+  XHTTP direct/CDN URI с keepalive и переход Wi-Fi -> LTE -> Wi-Fi без ручного
+  переподключения. Серверный Xray E2E всех четырёх профилей уже зелёный.
 - [x] Реальная XHTTP CDN URI импортирована оператором в Happ и подключение
   подтверждено после production deployment.
 - [x] Для XHTTP CDN опубликован edge DNS, подтверждены edge/origin TLS,
@@ -15,8 +16,8 @@ contract/unit tests.
   cache/WAF policy как production-конфигурацию.
 - [x] Сверить фактическую сборку x-ui `v3.6.0` и схему Bearer-аутентификации с
   frozen legacy API contract.
-- [x] Проверить типы и полный набор XHTTP padding/session fields на Xray
-  `26.7.28`.
+- [x] Проверить типы и полный набор XHTTP padding/session/xmux fields на
+  client-matched Xray `26.6.27`.
 - [x] Провести canary и rollback rehearsal на отдельной тестовой ноде после
   явного разрешения оператора.
 - [x] Проверить публичный DNS/TLS и отдельный gRPC inbound на `9443` с ALPN `h2`.

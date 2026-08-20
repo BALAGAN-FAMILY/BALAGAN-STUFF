@@ -1,13 +1,13 @@
 # Canary deployment report
 
-Дата проверки: 18 августа 2026 года.
+Дата последней проверки: 20 августа 2026 года.
 
 ## Развёрнутые компоненты
 
 | Host role | Компоненты | Сетевой контур |
 |---|---|---|
 | Core | Nginx, BALAGAN Core, PostgreSQL 16 | `core.balaganet.site:80/443`; application и DB loopback-only |
-| VPN canary | Node Agent, три vpn-agent, 3x-ui `v3.6.0`, Xray `26.7.28`, Nginx | `neth1.balaganet.site:443` сайт; `:2053` панель; `:8443` XHTTP direct; `:9443` gRPC; `:10443` VLESS TCP; local management API loopback-only |
+| VPN canary | Node Agent, четыре vpn-agent, 3x-ui `v3.6.0`, Xray `26.6.27`, Nginx | `neth1.balaganet.site:443` сайт/CDN origin; `:2053` панель; `:8443` XHTTP direct; `:9443` gRPC; `:10443` VLESS TCP; local management API loopback-only |
 
 Публичный Core ingress использует сертификат Let's Encrypt. Node control
 endpoints дополнительно защищены mTLS: внешний `X-Balagan-Node-Id` удаляется на
@@ -46,24 +46,39 @@ deploy hooks перезагружают только соответствующ�
   успешный HTTP health check. Serial rollout после отката был остановлен.
 - На обоих host включены пятиминутные локальные health timers; первые ручные
   запуски и systemd unit verification завершились успешно.
-- Новый реальный клиент импортировал в Happ все три активные конфигурации и
-  подтвердил рабочее подключение. CDN в эту проверку не входит и остаётся
-  отключённым.
+- 18 августа новый реальный клиент импортировал в Happ три прямых конфигурации
+  и подтвердил рабочее подключение; CDN был включён и подтверждён отдельным
+  последующим тестом.
+- 20 августа Xray отдельно от панели закреплён на client-matched версии
+  `26.6.27`. XHTTP direct переведён из `auto` в наиболее совместимый
+  `packet-up`; direct и CDN получили HTTP/2 keepalive 15 секунд и ограниченное
+  переиспользование соединений. Предыдущий бинарник, база x-ui и конфиги
+  сохранены в timestamped rollback backup.
+- После rollout штатный healthcheck проверяет все четыре vpn-agent и четыре
+  data-plane listener. Bulk refresh Core успешно переиздал конфиги семи активным
+  пользователям: 7/7 команд `succeeded`, 28/28 assignment `active`.
+- Внешний Xray `26.6.27` E2E дал HTTP `204` для XHTTP direct, gRPC и VLESS TCP
+  с Core host; XHTTP CDN дал HTTP `204` с рабочей станции, где CDN edge доступен.
+  С Core host CDN edge недоступен ещё на TCP connect, поэтому эта точка не
+  используется как CDN synthetic probe.
 
 ## Артефакты canary
 
 | Артефакт | SHA-256 |
 |---|---|
 | 3x-ui `v3.6.0` AMD64 release | `3c6b72f216ca6acc6c0b99b1f90b629579a483824b6cf744b23aeba28ebf3bd3` |
+| Xray `v26.6.27` Linux AMD64 release | `b3e5902d06d6282fe53cfa2fc426058b9aeaa429b2c812e20887cd47f26d08bf` |
 | Node Agent wheel | `165419955649b0674ee3da4bf011ab5f5d099f276adcfc1857aed9d47c11c1bf` |
-| vpn-agent wheel | `65b9d129564af2a2bd1f42ece87fb5291b3243957400c90c1a15dd92a14739a6` |
+| vpn-agent wheel rollout 20 августа | `5c3e0b8d0d9dcebd3ee8bfccdadd736d6e09bdc7ecc981604f719ccba8934d38` |
 
 Фактические server-side конфиги, приватные ключи и credentials не являются
 release artifacts и не копируются в Git.
 
 ## Незакрытый объём
 
-Canary подтверждает XHTTP direct, gRPC, VLESS TCP и control plane с публичным
-DNS/TLS; реальные URI трёх активных профилей проверены в Happ. XHTTP CDN
-отложен по решению оператора. Offsite backup/monitoring и production secret
-management остаются обязательными gates в `production-gates.md`.
+Canary и синтетический E2E подтверждают все четыре профиля. Обязательный
+оставшийся клиентский gate — проверить в актуальном Happ переход
+Wi-Fi -> LTE -> Wi-Fi без ручного переподключения. Серверный keepalive ускоряет
+обнаружение мёртвого transport, но не может принудительно перезапустить TUN
+внутри приложения. Offsite backup/monitoring и production secret management
+остаются обязательными gates в `production-gates.md`.

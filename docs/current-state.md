@@ -175,10 +175,12 @@ report.
   VPN-конфигураций, доступность GeoSite URL и зелёные healthchecks всех Core
   сервисов. Клиенту остаётся обновить подписку, переподключиться и подтвердить
   маршруты в актуальной версии Happ.
-- Ранее оператор подтвердил импорт всех трёх URI в Happ. Последняя повторная
-  проверка показывает работу только gRPC; серверный Xray E2E для XHTTP direct и
-  VLESS TCP при этом проходит. Текущая гипотеза — Reality compatibility gate
-  Xray `26.7.28` для клиентов со встроенным core старее `26.3.27`.
+- 20 августа Xray закреплён независимо от 3x-ui на client-matched версии
+  `26.6.27`. XHTTP direct переведён из `auto` в `packet-up`, а XHTTP direct/CDN
+  получили POST до 1 МБ, HTTP/2 keepalive 15 секунд и ограниченное повторное
+  использование соединений для более быстрого восстановления после смены сети.
+  Все четыре опубликованных профиля прошли внешний Xray E2E с HTTP `204`;
+  обязательной остаётся ручная проверка Wi-Fi/LTE handoff в актуальном Happ.
 - После отказа `www.microsoft.com` из-за несовместимого REALITY handshake оба
   REALITY inbound переведены на `vkvideo.ru:443`. Цель подтверждена через
   `xray tls ping`, TLS 1.3, ALPN `h2`, изолированный REALITY probe и полный
@@ -203,6 +205,10 @@ report.
   vpn-agent -> x-ui -> Subscription Hub -> Xray` завершён для всех четырёх
   опубликованных профилей. gRPC, XHTTP direct и VLESS TCP дали HTTP `204` с
   внешнего Core host; XHTTP CDN дал HTTP `204` через реальный CDN edge.
+- После stability-rollout Core release `a1ea00a` bulk-refresh переиздал ссылки
+  семи активным пользователям без смены UUID и subscription URL. Все 7 команд
+  завершились `succeeded`; опубликованы 28 актуальных конфигов, по семь на
+  каждый из четырёх профилей.
 
 Обезличенные fixtures из `contracts/fixtures` по-прежнему имеют отметку
 `HAPP_IMPORT_NOT_VERIFIED`: проверка реального клиента относится только к URI,
