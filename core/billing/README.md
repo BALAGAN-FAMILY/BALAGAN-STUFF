@@ -47,6 +47,13 @@ URL webhook: `https://core.balaganet.site/billing/webhooks/yookassa`. Для
 Поэтому retry или иной порядок jobs не может сократить доступ или потерять одно
 из оплаченных продлений.
 
+При продлении Core намеренно возвращает URL с маркером
+`<stable-token-redacted>`, поскольку raw subscription token хранится только в
+момент создания пользователя. Billing игнорирует этот маркер и сохраняет
+исходную стабильную subscription URL. Перед notification worker дополнительно
+отклоняет пустой или redacted URL и оставляет job в retry вместо выдачи битой
+ссылки.
+
 Версия Billing с продлением требует Core с endpoint
 `PUT /api/v1/users/{user_id}/entitlement` и применёнными Core migrations
 `0002`/`0003`. Обновление этих компонентов выполняется как единый release gate.

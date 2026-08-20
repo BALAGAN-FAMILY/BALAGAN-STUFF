@@ -466,12 +466,15 @@ def process_one_job(
                 customer.core_user_id = core_user.user_id
                 customer.subscription_url = core_user.subscription_url
             else:
-                core_user = core.set_entitlement(
+                core.set_entitlement(
                     user_id=customer.core_user_id,
                     order_id=order.id,
                     expires_at=target,
                 )
-                customer.subscription_url = core_user.subscription_url
+            if not customer.subscription_url or "<stable-token-redacted>" in (
+                customer.subscription_url
+            ):
+                raise BillingError("customer subscription URL is unavailable")
             customer.entitlement_expires_at = target
             customer.entitlement_status = "active"
             order.status = "active"

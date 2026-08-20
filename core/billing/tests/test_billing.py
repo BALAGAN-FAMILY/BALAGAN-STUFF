@@ -164,6 +164,9 @@ def test_multiple_paid_orders_reserve_cumulative_expiry_before_worker() -> None:
         )
         assert customer is not None
         assert customer.entitlement_expires_at is not None
+        assert customer.subscription_url == (
+            "https://core.example/subscriptions/synthetic-token"
+        )
         final_expiry = customer.entitlement_expires_at.replace(
             tzinfo=targets[2].tzinfo  # type: ignore[union-attr]
         )
@@ -191,7 +194,14 @@ def test_retrying_older_order_extends_current_entitlement() -> None:
     assert core.renewals[0]["expires_at"] == expected_expiry
     with sessions() as session:
         stored = session.get(Order, order.id)
+        customer = session.scalar(
+            select(Customer).where(Customer.telegram_id == 123456789)
+        )
         assert stored is not None
+        assert customer is not None
+        assert customer.subscription_url == (
+            "https://core.example/subscriptions/stable"
+        )
         assert stored.target_expires_at is not None
         assert stored.target_expires_at.replace(tzinfo=current_expiry.tzinfo) == (
             expected_expiry
@@ -217,6 +227,29 @@ def test_provisioning_retries_without_losing_paid_order() -> None:
     assert len(core.creates) == 1
     with sessions() as session:
         assert session.get(Order, order.id).status == "active"  # type: ignore[union-attr]
+    engine.dispose()
+
+
+def test_redacted_core_url_is_never_sent_as_subscription() -> None:
+    engine, sessions, provider = setup_billing()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        customer = service.upsert_customer(123, None, "Broken URL User")
+        customer.core_user_id = "00000000-0000-4000-8000-000000000001"
+        customer.subscription_url = (
+            "https://core.example/subscriptions/<stable-token-redacted>"
+        )
+        customer.entitlement_expires_at = now_utc() + timedelta(days=30)
+        order, _ = service.create_order(123, "m1", "redacted-url-retry")
+        service.confirm_test_payment(order.id, provider.token(order.id))
+
+    assert process_one_job(sessions, FakeCore()) is True
+    with sessions() as session:
+        stored = session.get(Order, order.id)
+        job = session.get(ProvisionJob, order.id)
+        assert stored is not None and stored.status == "retry_wait"
+        assert job is not None and job.status == "retry_wait"
+        assert list(session.scalars(select(Notification))) == []
     engine.dispose()
 
 
