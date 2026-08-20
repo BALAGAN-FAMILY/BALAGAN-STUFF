@@ -31,8 +31,11 @@ contract/unit tests.
   фактического Xray data-plane HTTP `204`; проверить replay идемпотентность.
 - [ ] Настроить offsite backup, внешний alert channel и ротацию production
   secrets.
-- [ ] Выбрать ЮKassa или Robokassa, реализовать проверку production webhook,
-  проверить чеки/возвраты и только затем включить реальные платежи.
+- [x] Выбрать ЮKassa, реализовать redirect checkout, provider idempotency,
+  проверку webhook обратным GET payment и фоновый reconciliation.
+- [ ] Указать `https://core.balaganet.site/billing/webhooks/yookassa` в личном
+  кабинете ЮKassa и провести одно контролируемое реальное списание/продление.
+- [ ] Зафиксировать применимый сценарий чеков/54-ФЗ, оферту и процесс возврата.
 - [ ] Перевыпустить ранее раскрытый Telegram token; test deployment Billing/Bot
   уже работает, а test payment adapter не должен запускаться в production.
 

@@ -18,15 +18,24 @@ from .models import (
     ProvisionJob,
     now_utc,
 )
-from .provider import TestProvider
+from .provider import (
+    PaymentProvider,
+    PaymentProviderError,
+    PaymentSnapshot,
+    TestProvider,
+)
 
 
 class BillingError(RuntimeError):
     pass
 
 
+class PaymentProviderUnavailable(BillingError):
+    pass
+
+
 class BillingService:
-    def __init__(self, session: Session, provider: TestProvider) -> None:
+    def __init__(self, session: Session, provider: PaymentProvider) -> None:
         self.session = session
         self.provider = provider
 
@@ -48,7 +57,7 @@ class BillingService:
 
     def create_order(
         self, telegram_id: int, plan_code: str, idempotency_key: str
-    ) -> tuple[Order, str]:
+    ) -> tuple[Order, str | None]:
         customer = self.session.scalar(
             select(Customer).where(Customer.telegram_id == telegram_id)
         )
@@ -61,7 +70,7 @@ class BillingService:
             )
         )
         if previous is not None:
-            return previous, self.provider.checkout_url(previous.id)
+            return previous, self._checkout(previous)
         plan = self.session.get(Plan, plan_code)
         if plan is None or not plan.active:
             raise BillingError("plan not found")
@@ -71,16 +80,117 @@ class BillingService:
             plan_code=plan.code,
             duration_days=plan.duration_days,
             amount_kopecks=plan.price_kopecks,
-            provider="test",
+            provider=self.provider.name,
             provider_payment_id=None,
         )
         self.session.add(order)
-        self.session.flush()
-        order.provider_payment_id = self.provider.payment_id(order.id)
         self.session.commit()
-        return order, self.provider.checkout_url(order.id)
+        return order, self._checkout(order)
+
+    def _checkout(self, order: Order) -> str | None:
+        if order.status != "pending":
+            return None
+        if order.provider != self.provider.name:
+            raise BillingError("order belongs to another payment provider")
+        try:
+            if order.provider_payment_id is None or isinstance(
+                self.provider, TestProvider
+            ):
+                payment = self.provider.create_payment(
+                    order_id=order.id,
+                    amount_kopecks=order.amount_kopecks,
+                    currency=order.currency,
+                    description=f"BALAGAN VPN: {order.duration_days} days",
+                )
+                self._validate_identity(order, payment)
+                order.provider_payment_id = payment.payment_id
+            else:
+                payment = self.provider.get_payment(order.provider_payment_id)
+                self._validate_identity(order, payment)
+            order.last_error = None
+            order.updated_at = now_utc()
+            self.session.commit()
+            return payment.checkout_url
+        except PaymentProviderError as exc:
+            self.session.rollback()
+            stored = self.session.get(Order, order.id)
+            if stored is not None:
+                stored.last_error = str(exc)
+                self.session.commit()
+            raise PaymentProviderUnavailable("payment provider unavailable") from exc
+
+    def reconcile_order(self, order_id: str) -> tuple[Order, str | None]:
+        order = self.session.get(Order, order_id)
+        if order is None:
+            raise BillingError("order not found")
+        if order.provider != self.provider.name:
+            return order, None
+        if order.status != "pending":
+            return order, None
+        checkout = self._checkout(order)
+        if order.provider_payment_id is None:
+            return order, checkout
+        try:
+            payment = self.provider.get_payment(order.provider_payment_id)
+        except PaymentProviderError as exc:
+            raise PaymentProviderUnavailable("payment provider unavailable") from exc
+        self._apply_payment(order, payment)
+        return order, checkout or payment.checkout_url
+
+    def reconcile_provider_payment(self, payment_id: str) -> Order | None:
+        order = self.session.scalar(
+            select(Order).where(
+                Order.provider == self.provider.name,
+                Order.provider_payment_id == payment_id,
+            )
+        )
+        if order is None:
+            return None
+        try:
+            payment = self.provider.get_payment(payment_id)
+        except PaymentProviderError as exc:
+            raise PaymentProviderUnavailable("payment provider unavailable") from exc
+        self._apply_payment(order, payment)
+        return order
+
+    def _apply_payment(self, order: Order, payment: PaymentSnapshot) -> None:
+        self._validate_identity(order, payment)
+        if payment.status == "succeeded" and payment.paid:
+            self._mark_paid(
+                order,
+                provider_event_id=f"{payment.payment_id}:succeeded",
+                event_type="payment.succeeded",
+            )
+            return
+        if payment.status == "canceled":
+            if order.status == "pending":
+                order.status = "canceled"
+                self._record_event(
+                    order,
+                    provider_event_id=f"{payment.payment_id}:canceled",
+                    event_type="payment.canceled",
+                )
+                self.session.commit()
+            return
+        order.last_error = None
+        order.updated_at = now_utc()
+        self.session.commit()
+
+    def _validate_identity(self, order: Order, payment: PaymentSnapshot) -> None:
+        if order.provider_payment_id not in {None, payment.payment_id}:
+            raise BillingError("provider payment id mismatch")
+        if payment.order_id != order.id:
+            raise BillingError("provider order id mismatch")
+        if payment.amount_kopecks != order.amount_kopecks:
+            raise BillingError("provider payment amount mismatch")
+        if payment.currency != order.currency:
+            raise BillingError("provider payment currency mismatch")
+        if self.provider.name == "yookassa" and payment.test:
+            raise BillingError("test YooKassa payment is forbidden")
 
     def confirm_test_payment(self, order_id: str, token: str) -> Order:
+        if not isinstance(self.provider, TestProvider):
+            raise BillingError("test payment provider is disabled")
         if not self.provider.verify(order_id, token):
             raise BillingError("invalid payment signature")
         order = self.session.get(Order, order_id)
@@ -88,6 +198,59 @@ class BillingService:
             raise BillingError("order not found")
         if order.status in {"paid", "provisioning", "retry_wait", "active"}:
             return order
+        self._mark_paid(
+            order,
+            provider_event_id=f"test:{order.id}:succeeded",
+            event_type="payment.succeeded",
+        )
+        return order
+
+    def create_admin_grant_order(
+        self, telegram_id: int, plan_code: str, idempotency_key: str
+    ) -> Order:
+        customer = self.session.scalar(
+            select(Customer).where(Customer.telegram_id == telegram_id)
+        )
+        if customer is None:
+            raise BillingError("customer not found")
+        previous = self.session.scalar(
+            select(Order).where(
+                Order.customer_id == customer.id,
+                Order.idempotency_key == idempotency_key,
+            )
+        )
+        if previous is not None:
+            return previous
+        plan = self.session.get(Plan, plan_code)
+        if plan is None or not plan.active:
+            raise BillingError("plan not found")
+        order = Order(
+            customer_id=customer.id,
+            idempotency_key=idempotency_key,
+            plan_code=plan.code,
+            duration_days=plan.duration_days,
+            amount_kopecks=plan.price_kopecks,
+            provider="admin",
+            provider_payment_id=None,
+        )
+        self.session.add(order)
+        self.session.flush()
+        self._mark_paid(
+            order,
+            provider_event_id=f"admin:{order.id}:granted",
+            event_type="admin.granted",
+        )
+        return order
+
+    def _mark_paid(
+        self,
+        order: Order,
+        *,
+        provider_event_id: str,
+        event_type: str,
+    ) -> None:
+        if order.status in {"paid", "provisioning", "retry_wait", "active"}:
+            return
         customer = self.session.scalar(
             select(Customer)
             .where(Customer.id == order.customer_id)
@@ -95,14 +258,11 @@ class BillingService:
         )
         if customer is None:
             raise BillingError("customer not found")
-        event_id = f"test:{order.id}:succeeded"
-        event = PaymentEvent(
-            order_id=order.id,
-            provider="test",
-            provider_event_id=event_id,
-            event_type="payment.succeeded",
+        self._record_event(
+            order,
+            provider_event_id=provider_event_id,
+            event_type=event_type,
         )
-        self.session.add(event)
         moment = now_utc()
         reserved = _aware(
             self.session.scalar(
@@ -127,8 +287,23 @@ class BillingService:
             self.session.commit()
         except IntegrityError:
             self.session.rollback()
-            return self.session.get(Order, order_id)  # type: ignore[return-value]
-        return order
+            self.session.get(Order, order.id)
+
+    def _record_event(
+        self,
+        order: Order,
+        *,
+        provider_event_id: str,
+        event_type: str,
+    ) -> None:
+        self.session.add(
+            PaymentEvent(
+                order_id=order.id,
+                provider=order.provider,
+                provider_event_id=provider_event_id,
+                event_type=event_type,
+            )
+        )
 
     def list_notifications(self, limit: int = 50) -> list[Notification]:
         return list(
@@ -334,6 +509,42 @@ def process_one_job(
             order.status = "retry_wait"
             order.last_error = type(exc).__name__
             session.commit()
+        return True
+
+
+def process_one_pending_payment(
+    session_factory: sessionmaker[Session],
+    provider: PaymentProvider,
+    *,
+    poll_seconds: float,
+) -> bool:
+    if provider.name == "test":
+        return False
+    with session_factory() as session:
+        cutoff = now_utc() - timedelta(seconds=poll_seconds)
+        order = session.scalar(
+            select(Order)
+            .where(
+                Order.provider == provider.name,
+                Order.status == "pending",
+                Order.provider_payment_id.is_not(None),
+                Order.updated_at <= cutoff,
+            )
+            .order_by(Order.updated_at)
+        )
+        if order is None or order.provider_payment_id is None:
+            return False
+        try:
+            BillingService(session, provider).reconcile_provider_payment(
+                order.provider_payment_id
+            )
+        except BillingError as exc:
+            session.rollback()
+            stored = session.get(Order, order.id)
+            if stored is not None:
+                stored.last_error = str(exc)
+                stored.updated_at = now_utc()
+                session.commit()
         return True
 
 

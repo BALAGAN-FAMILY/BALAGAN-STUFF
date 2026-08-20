@@ -18,7 +18,7 @@ from .core_client import CoreClient
 from .database import Base, create_database_engine, create_session_factory
 from .models import Customer, Order, Plan
 from .plans import seed_plans
-from .provider import TestProvider
+from .provider import PaymentProvider, TestProvider, YooKassaProvider
 from .schemas import (
     AckRequest,
     AdminGrantRequest,
@@ -27,7 +27,13 @@ from .schemas import (
     OrderRequest,
     TestPaymentRequest,
 )
-from .service import BillingError, BillingService, process_one_job
+from .service import (
+    BillingError,
+    BillingService,
+    PaymentProviderUnavailable,
+    process_one_job,
+    process_one_pending_payment,
+)
 
 
 def create_app(
@@ -36,6 +42,7 @@ def create_app(
     engine: Engine | None = None,
     create_schema: bool = False,
     core_client: CoreClient | None = None,
+    payment_provider: PaymentProvider | None = None,
 ) -> FastAPI:
     config = settings or get_settings()
     database_engine = engine or create_database_engine(config.database_url)
@@ -44,9 +51,7 @@ def create_app(
     sessions = create_session_factory(database_engine)
     with sessions() as session:
         seed_plans(session)
-    provider = TestProvider(
-        config.public_url, config.test_signing_key.get_secret_value()  # type: ignore[union-attr]
-    )
+    provider = payment_provider or _build_provider(config)
     core = core_client or CoreClient(
         config.core_url, config.core_admin_key.get_secret_value()
     )
@@ -57,6 +62,12 @@ def create_app(
 
         async def worker() -> None:
             while not stop.is_set():
+                await asyncio.to_thread(
+                    process_one_pending_payment,
+                    sessions,
+                    provider,
+                    poll_seconds=config.payment_poll_seconds,
+                )
                 await asyncio.to_thread(process_one_job, sessions, core)
                 try:
                     await asyncio.wait_for(
@@ -70,6 +81,7 @@ def create_app(
         stop.set()
         await task
         core.close()
+        provider.close()
 
     app = FastAPI(title="BALAGAN Billing", version="0.1.0", lifespan=lifespan)
 
@@ -120,6 +132,8 @@ def create_app(
             order, checkout = BillingService(db, provider).create_order(
                 request.telegram_id, request.plan_code, request.idempotency_key
             )
+        except PaymentProviderUnavailable as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
         except BillingError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return _order(order, checkout)
@@ -133,10 +147,34 @@ def create_app(
 
     @app.get("/api/v1/orders/{order_id}", dependencies=[Depends(auth)])
     def get_order(order_id: str, db: Session = Depends(session)) -> dict:
-        order = db.get(Order, order_id)
-        if order is None:
-            raise HTTPException(status_code=404, detail="order not found")
-        return _order(order)
+        try:
+            order, checkout = BillingService(db, provider).reconcile_order(order_id)
+        except PaymentProviderUnavailable as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except BillingError as exc:
+            status = 404 if str(exc) == "order not found" else 409
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+        return _order(order, checkout)
+
+    @app.post("/webhooks/yookassa")
+    def yookassa_webhook(payload: dict, db: Session = Depends(session)) -> dict:
+        if provider.name != "yookassa":
+            raise HTTPException(status_code=404, detail="webhook is disabled")
+        if payload.get("type") != "notification":
+            return {"status": "ignored"}
+        if payload.get("event") not in {"payment.succeeded", "payment.canceled"}:
+            return {"status": "ignored"}
+        payment = payload.get("object")
+        payment_id = payment.get("id") if isinstance(payment, dict) else None
+        if not isinstance(payment_id, str) or not payment_id:
+            return {"status": "ignored"}
+        try:
+            order = BillingService(db, provider).reconcile_provider_payment(payment_id)
+        except PaymentProviderUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except BillingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"status": "ok" if order is not None else "ignored"}
 
     @app.get("/internal/v1/notifications", dependencies=[Depends(auth)])
     def notifications(db: Session = Depends(session)) -> list[dict]:
@@ -159,10 +197,9 @@ def create_app(
     def admin_grant(request: AdminGrantRequest, db: Session = Depends(session)) -> dict:
         service = BillingService(db, provider)
         service.upsert_customer(request.telegram_id, None, None)
-        order, _ = service.create_order(
+        order = service.create_admin_grant_order(
             request.telegram_id, request.plan_code, request.idempotency_key
         )
-        service.confirm_test_payment(order.id, provider.token(order.id))
         service.record_admin_action(
             actor_telegram_id=request.actor_telegram_id,
             target_telegram_id=request.telegram_id,
@@ -233,15 +270,17 @@ def create_app(
         request: TestPaymentRequest,
         db: Session = Depends(session),
     ) -> dict:
+        test_provider = _test_provider(provider)
         order = _authorized_test_order(config, db, order_id, request.telegram_id)
         confirmed = BillingService(db, provider).confirm_test_payment(
-            order.id, provider.token(order.id)
+            order.id, test_provider.token(order.id)
         )
         return _order(confirmed)
 
     @app.get("/test-pay/{order_id}", response_class=HTMLResponse)
     def test_checkout(order_id: str, token: str) -> str:
-        if not provider.verify(order_id, token):
+        test_provider = _test_provider(provider)
+        if not test_provider.verify(order_id, token):
             raise HTTPException(status_code=403, detail="invalid payment signature")
         confirm_url = (
             f"{config.public_url.rstrip('/')}/test-pay/{order_id}/confirm"
@@ -256,6 +295,7 @@ def create_app(
 
     @app.post("/test-pay/{order_id}/confirm", response_class=HTMLResponse)
     def confirm(order_id: str, token: str, db: Session = Depends(session)) -> str:
+        _test_provider(provider)
         _authorized_test_order(config, db, order_id)
         try:
             BillingService(db, provider).confirm_test_payment(order_id, token)
@@ -267,6 +307,32 @@ def create_app(
         )
 
     return app
+
+
+def _build_provider(config: Settings) -> PaymentProvider:
+    if config.provider == "test":
+        signing_key = config.test_signing_key
+        if signing_key is None:
+            raise RuntimeError("test signing key is missing")
+        return TestProvider(config.public_url, signing_key.get_secret_value())
+    if config.provider == "yookassa":
+        secret_key = config.yookassa_secret_key
+        shop_id = config.yookassa_shop_id
+        if secret_key is None or shop_id is None:
+            raise RuntimeError("YooKassa credentials are missing")
+        return YooKassaProvider(
+            shop_id=shop_id,
+            secret_key=secret_key.get_secret_value(),
+            return_url=config.yookassa_return_url,
+            api_url=config.yookassa_api_url,
+        )
+    raise RuntimeError("payment provider is not implemented")
+
+
+def _test_provider(provider: PaymentProvider) -> TestProvider:
+    if not isinstance(provider, TestProvider):
+        raise HTTPException(status_code=404, detail="test payments are disabled")
+    return provider
 
 
 def _authorized_test_order(

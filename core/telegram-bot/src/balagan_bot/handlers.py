@@ -155,16 +155,9 @@ async def callback_plans(
 async def buy(
     call: CallbackQuery,
     billing: BillingClient,
-    settings: Settings,
     dashboard: Dashboard,
 ) -> None:
     if not isinstance(call.message, Message):
-        return
-    if not _admin(call.from_user.id, settings):
-        await dashboard.show_from_callback(
-            call.message, call.from_user.id, texts.public_payment_notice()
-        )
-        await call.answer("Оплата пока доступна только администратору")
         return
     plan_code = (call.data or "").split(":", 1)[1]
     try:
@@ -182,15 +175,47 @@ async def buy(
             f"telegram:{call.from_user.id}:{uuid.uuid4()}",
         )
     except BillingError:
-        await call.answer("Не удалось создать тестовый заказ", show_alert=True)
+        await call.answer("Не удалось создать платёж", show_alert=True)
+        return
+    checkout_url = order.get("checkout_url")
+    if not checkout_url:
+        await call.answer("Платёжная ссылка не получена", show_alert=True)
         return
     await dashboard.show_from_callback(
         call.message,
         call.from_user.id,
-        texts.test_payment(plan),
-        keyboards.test_payment(order["order_id"]),
+        texts.payment(plan),
+        keyboards.payment(order["order_id"], checkout_url),
     )
     await call.answer()
+
+
+@router.callback_query(F.data.startswith("paycheck:"))
+async def check_payment(
+    call: CallbackQuery,
+    billing: BillingClient,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    order_id = (call.data or "").split(":", 1)[1]
+    try:
+        order = await billing.order(order_id)
+    except BillingError:
+        await call.answer("Не удалось проверить платёж", show_alert=True)
+        return
+    status = order.get("status")
+    checkout_url = order.get("checkout_url")
+    markup = None
+    if status == "pending" and checkout_url:
+        markup = keyboards.payment(order_id, checkout_url)
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.payment_status(order),
+        markup,
+    )
+    await call.answer("Статус обновлён")
 
 
 @router.callback_query(F.data.startswith("testpay:"))

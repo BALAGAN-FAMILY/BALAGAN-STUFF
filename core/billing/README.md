@@ -4,20 +4,38 @@
 provisioning retry и notification outbox. Он обращается к Core только по HTTP и
 не импортирует его код.
 
-Сейчас реализован только `test` payment adapter. Он запускается исключительно с
-`BALAGAN_BILLING_APP_ENV=test`; production startup завершается ошибкой, пока не
-выбран и не настроен адаптер `yookassa` или `robokassa`.
+Реализованы `yookassa` и изолированный `test` payment adapter. Production
+запускается с `BALAGAN_BILLING_PROVIDER=yookassa`, shop ID и secret key из
+серверного env-файла. Секрет маскируется Pydantic и не хранится в Git. `test`
+adapter запускается исключительно с `BALAGAN_BILLING_APP_ENV=test`.
 
-В тестовом deployment Billing слушает только `127.0.0.1:8090`. Service-key API
-и тестовое подтверждение доступны только по loopback. Bot показывает кнопку
-тестовой оплаты только разрешённым Telegram ID, а Billing независимо проверяет
-тот же allowlist.
+Billing слушает `127.0.0.1:8090`. Service-key API доступен только по loopback,
+а Nginx публикует лишь checkout webhook path под `/billing/`.
 
-## Автоматический тестовый сценарий
+## ЮKassa
+
+Создание платежа использует HTTP Basic Auth, `capture=true`, redirect checkout,
+RUB и UUID order как `Idempotence-Key`. Сначала durable order коммитится в БД,
+а затем создаётся внешний payment: повтор после сетевой ошибки возвращает тот же
+payment у ЮKassa и не создаёт второе списание.
+
+Успех никогда не принимается из тела webhook на доверии. Billing запрашивает
+`GET /v3/payments/{payment_id}` и сверяет provider payment ID, внутренний
+`metadata.order_id`, точную сумму, валюту, `paid=true`, `status=succeeded` и
+production-флаг. После этого уникальный payment event создаёт ровно один job.
+Отмена сохраняется идемпотентно и не запускает provisioning.
+
+URL webhook: `https://core.balaganet.site/billing/webhooks/yookassa`. Для
+интеграции по shop ID + secret key ЮKassa разрешает настроить этот URL только в
+личном кабинете. Работоспособность не зависит от доставки webhook: Billing раз
+в несколько секунд сверяет pending orders с API, а кнопка бота «Проверить
+оплату» запускает немедленную сверку.
+
+## Автоматический сценарий
 
 1. Bot регистрирует customer и создаёт order через service-key API.
-2. Разрешённый администратор нажимает закрытый Telegram callback.
-3. Billing проверяет Telegram ID и сохраняет уникальный payment event и job.
+2. Пользователь переходит на checkout ЮKassa и оплачивает заказ.
+3. Webhook, фоновая сверка или кнопка проверки подтверждает payment через API.
 4. Worker с backoff вызывает идемпотентный Core API.
 5. После успешного provisioning notification становится доступен боту.
 6. Bot отправляет subscription URL и подтверждает notification.
@@ -33,8 +51,9 @@ provisioning retry и notification outbox. Он обращается к Core т�
 `PUT /api/v1/users/{user_id}/entitlement` и применёнными Core migrations
 `0002`/`0003`. Обновление этих компонентов выполняется как единый release gate.
 
-Служебный `/grant` Telegram-администратора создаёт admin order и использует тот
-же provisioning pipeline; прямого обхода Billing и Core lifecycle нет.
+Служебный `/grant` Telegram-администратора создаёт отдельный `admin` order и
+использует тот же provisioning pipeline, но никогда не создаёт внешний payment;
+прямого обхода Billing и Core lifecycle нет.
 
 Закрытые `/internal/v1/admin/*` endpoints дают Telegram admin panel сводку,
 поиск customer, служебную выдачу и suspend. Выдача создаёт обычный order и

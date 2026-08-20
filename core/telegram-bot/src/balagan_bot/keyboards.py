@@ -167,6 +167,25 @@ def test_payment(order_id: str) -> InlineKeyboardMarkup:
     )
 
 
+def payment(order_id: str, checkout_url: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="💳 Перейти к оплате",
+                    url=checkout_url,
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🔄 Проверить оплату",
+                    callback_data=f"paycheck:{order_id}",
+                )
+            ],
+        ]
+    )
+
+
 def my_vpn(subscription_url: str | None) -> InlineKeyboardMarkup | None:
     if not subscription_url:
         return None

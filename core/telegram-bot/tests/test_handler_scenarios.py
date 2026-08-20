@@ -18,12 +18,14 @@ from balagan_bot.handlers import (
     admin_stats,
     admin_suspend_do,
     admin_suspend_target,
+    buy,
     callback_faq,
     callback_instructions,
     callback_main,
     callback_my_vpn,
     callback_plans,
     callback_support,
+    check_payment,
     fallback,
     faq,
     instructions,
@@ -52,6 +54,7 @@ class FakeDashboard:
         self.deleted = 0
         self.resets: list[dict] = []
         self.messages: list[tuple[str, str]] = []
+        self.markups: list[object | None] = []
 
     async def delete_user_message(self, message) -> None:
         _ = message
@@ -64,10 +67,12 @@ class FakeDashboard:
     async def show_from_message(self, message, user_id, text, reply_markup=None):
         _ = message, user_id, reply_markup
         self.messages.append(("message", text))
+        self.markups.append(reply_markup)
 
     async def show_from_callback(self, message, user_id, text, reply_markup=None):
         _ = message, user_id, reply_markup
         self.messages.append(("callback", text))
+        self.markups.append(reply_markup)
 
 
 class FakeBilling:
@@ -86,6 +91,7 @@ class FakeBilling:
         self.plan_data = [Plan("m1", "1 месяц", 30, 20_000)]
         self.grants = 0
         self.suspensions = 0
+        self.orders = 0
 
     async def register(self, *args) -> None:
         _ = args
@@ -96,6 +102,15 @@ class FakeBilling:
 
     async def plans(self) -> list[Plan]:
         return self.plan_data
+
+    async def create_order(self, *args) -> dict:
+        _ = args
+        self.orders += 1
+        return {
+            "order_id": "00000000-0000-4000-8000-000000000020",
+            "status": "pending",
+            "checkout_url": "https://yookassa.example/checkout/20",
+        }
 
     async def admin_customer(self, query: str) -> dict:
         _ = query
@@ -225,6 +240,26 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
     assert len(dashboard.messages) == 6
     assert {kind for kind, _ in dashboard.messages} == {"callback"}
     assert len(call.answers) == 6
+
+
+async def test_live_payment_is_available_to_public_user_and_can_be_checked() -> None:
+    billing = FakeBilling()
+    dashboard = FakeDashboard()
+    call = FakeCall(_callback_message(), "buy:m1")
+
+    await buy(call, billing, dashboard)
+
+    assert billing.orders == 1
+    keyboard = dashboard.markups[-1]
+    assert keyboard.inline_keyboard[0][0].url.startswith("https://yookassa.example/")
+    assert keyboard.inline_keyboard[1][0].callback_data.startswith("paycheck:")
+
+    check = FakeCall(
+        _callback_message(),
+        "paycheck:00000000-0000-4000-8000-000000000020",
+    )
+    await check_payment(check, billing, dashboard)
+    assert "VPN-доступ активирован" in dashboard.messages[-1][1]
 
 
 async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:

@@ -9,8 +9,10 @@
 1. Пользователь выбирает тариф в Telegram-боте.
 2. Billing создаёт durable order и получает у платёжного адаптера checkout URL.
 3. Бот отправляет пользователю кнопку перехода к внешней оплате.
-4. Провайдер присылает подписанный webhook об успешном платеже.
-5. Billing проверяет подлинность, order, валюту и точную сумму, сохраняет событие
+4. Провайдер присылает webhook; независимо от него Billing сверяет pending
+   платежи фоном и по запросу бота.
+5. Billing повторно получает payment из API провайдера, проверяет order, валюту
+   и точную сумму, сохраняет событие
    идемпотентно и ставит provisioning job.
 6. Worker создаёт нового пользователя Core или продлевает существующего.
 7. Core распространяет entitlement на все готовые ноды и inbound instances.
@@ -30,7 +32,7 @@ flowchart LR
   Bot -->|"HTTP"| Billing["Billing API"]
   Billing --> Orders[("Billing DB")]
   Billing --> Provider["ЮKassa / Robokassa adapter"]
-  Provider -->|"signed webhook"| Billing
+  Provider -->|"webhook + status API"| Billing
   Billing -->|"admin HTTP API"| Core["BALAGAN Core"]
   Core --> CoreDB[("Core PostgreSQL")]
   Core --> Node["Node Agent and inbound adapters"]
@@ -81,13 +83,19 @@ active -> refunded
 Единый interface поддерживает:
 
 - создание checkout с idempotency key;
-- проверку и нормализацию webhook;
+- получение фактического статуса payment для проверки webhook и reconciliation;
 - получение provider payment ID и checkout URL;
 - проверку currency и amount;
 - дальнейшее добавление refund/status operations.
 
-До выбора merchant account реализуется `test` adapter. Он имитирует тот же
-подписанный webhook и весь дальнейший pipeline, но может быть включён только при
+`yookassa` adapter использует redirect checkout, provider idempotence key и
+обратный GET payment перед изменением order. Уведомления ЮKassa не содержат
+shared-secret подпись; их подлинность проверяется по актуальному объекту payment
+из API, как рекомендует провайдер. Для HTTP Basic Auth URL webhook задаётся в
+личном кабинете, поэтому polling pending orders является обязательным резервным
+каналом.
+
+`test` adapter имитирует тот же дальнейший pipeline, но может быть включён только при
 `APP_ENV=test`. Production-конфигурация с test adapter должна завершать startup
 ошибкой. В production выбирается ровно один реальный adapter: `yookassa` или
 `robokassa`.
@@ -187,9 +195,9 @@ Bot API не позволяет надёжно найти произвольно
 
 До реальных платежей обязательно:
 
-1. выбрать ЮKassa или Robokassa и получить test/production credentials;
-2. реализовать и проверить точную схему подписи выбранного webhook;
-3. настроить публичный HTTPS webhook route и rate limiting;
+1. получить production credentials ЮKassa;
+2. сверять webhook с объектом payment из API ЮKassa;
+3. настроить публичный HTTPS webhook route в личном кабинете и rate limiting;
 4. проверить успешный, отменённый, повторный и поддельный webhook;
 5. согласовать чеки, оферту, возвраты и требования 54-ФЗ;
 6. заменить ранее переданный Telegram token и хранить новый только на сервере;

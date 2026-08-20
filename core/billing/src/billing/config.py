@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     provider: str = "test"
     test_signing_key: SecretStr | None = None
     test_payer_ids: list[int] = Field(default_factory=list)
+    yookassa_shop_id: str | None = None
+    yookassa_secret_key: SecretStr | None = None
+    yookassa_return_url: str = "https://t.me/balagan_vpn_bot"
+    yookassa_api_url: str = "https://api.yookassa.ru/v3"
+    payment_poll_seconds: float = Field(default=10, ge=2, le=300)
     core_url: str = "http://127.0.0.1:8080"
     core_admin_key: SecretStr
     worker_interval_seconds: float = Field(default=1.0, ge=0.2, le=60)
@@ -29,8 +34,13 @@ class Settings(BaseSettings):
                 raise ValueError("test provider is forbidden outside APP_ENV=test")
             if self.test_signing_key is None:
                 raise ValueError("test signing key is required")
-        if self.provider != "test":
-            raise ValueError("selected production provider adapter is not configured")
+        if self.provider == "yookassa":
+            if not self.yookassa_shop_id or self.yookassa_secret_key is None:
+                raise ValueError("YooKassa credentials are required")
+            if not self.yookassa_shop_id.isdecimal():
+                raise ValueError("YooKassa shop id must be numeric")
+        if self.provider == "robokassa":
+            raise ValueError("Robokassa provider adapter is not configured")
         return self
 
 

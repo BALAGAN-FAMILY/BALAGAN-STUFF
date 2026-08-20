@@ -8,6 +8,7 @@ from balagan_bot.keyboards import (
     apps,
     main_menu,
     my_vpn,
+    payment,
     plan_buttons,
     subscription_button,
 )
@@ -88,6 +89,19 @@ def test_test_payment_uses_private_callback_instead_of_public_url() -> None:
     assert button.callback_data == "testpay:00000000-0000-4000-8000-000000000001"
     assert button.url is None
     assert "только администратору" in public_payment_notice()
+
+
+def test_live_payment_has_external_checkout_and_status_check() -> None:
+    keyboard = payment(
+        "00000000-0000-4000-8000-000000000001",
+        "https://yookassa.example/checkout/1",
+    )
+    assert keyboard.inline_keyboard[0][0].url == (
+        "https://yookassa.example/checkout/1"
+    )
+    assert keyboard.inline_keyboard[1][0].callback_data == (
+        "paycheck:00000000-0000-4000-8000-000000000001"
+    )
 
 
 def test_inline_keyboards_contain_only_unique_actions() -> None:
