@@ -1,7 +1,8 @@
 # Текущее состояние BALAGAN
 
-Срез состояния: 18 августа 2026 года. Это точка остановки после успешного
-canary-развёртывания и проверки клиентом Happ. Документ описывает фактически
+Срез состояния: 20 августа 2026 года. Это точка после успешного
+canary-развёртывания, проверки клиентом Happ и включения production adapter
+ЮKassa. Документ описывает фактически
 работающий новый runtime path; исторические `backend`, `sub_hub`,
 `telegram_bot` и `provisioner` в него не входят.
 
@@ -9,29 +10,43 @@ canary-развёртывания и проверки клиентом Happ. Д�
 
 | Контур | DNS | Компоненты | Состояние |
 | --- | --- | --- | --- |
-| Core | `core.balaganet.site` | Core, Billing test, Telegram Bot, PostgreSQL, Nginx, timers | Работает |
+| Core | `core.balaganet.site` | Core, Billing ЮKassa, Telegram Bot, PostgreSQL, Nginx, timers | Работает |
 | Node | `neth1.balaganet.site` | Xray, агенты, Nginx | Работает |
 
 Секреты, IP-адреса, приватные inventory, клиентские URI и пути панели в Git не
-записываются. Core application слушает `127.0.0.1:8080`, тестовый Billing —
+записываются. Core application слушает `127.0.0.1:8080`, Billing —
 `127.0.0.1:8090`, PostgreSQL — только loopback. Telegram Bot работает через
 long polling и не открывает входящий порт.
 
-## Тестовый Telegram/Billing контур
+## Production Telegram/Billing контур
 
 На Core независимо запущены `balagan-billing.service` и
 `balagan-telegram-bot.service`. Billing использует отдельную базу
-`balagan_billing`, service key для Bot API и встроенный payment adapter
-`test`. Billing API и подтверждение тестовой оплаты доступны лишь по loopback.
-Telegram-интерфейс публичен, но тестовый order и его подтверждение разрешены
-только ID из независимых allowlist Bot и Billing.
+`balagan_billing`, service key для Bot API и production payment adapter
+`yookassa`. Закрытые Billing API доступны лишь по loopback. Nginx публикует
+только exact endpoint
+`https://core.balaganet.site/billing/webhooks/yookassa` с rate limit; соседние
+`/billing/*` наружу не маршрутизируются.
 
-Разрешённый тестовый пользователь проходит тот же автоматический lifecycle, что
-и будущая реальная оплата: Bot создаёт order, закрытый Telegram callback через
-loopback API подтверждает payment event, worker вызывает идемпотентный Core API,
-а durable notification доставляет subscription URL пользователю. ЮKassa,
-Robokassa и реальные списания не подключены. Production payment adapter
-по-прежнему fail-closed.
+Telegram-интерфейс и покупка доступны всем пользователям. Bot создаёт durable
+order и показывает внешний redirect checkout ЮKassa. Billing не доверяет телу
+webhook: он повторно получает payment из API и сверяет provider ID,
+`metadata.order_id`, сумму, валюту, `paid`, `status` и production-флаг. Потеря
+webhook не требует ручной выдачи — pending orders сверяются фоном, а кнопка
+«Проверить оплату» запускает ту же проверку немедленно. После успеха worker
+вызывает идемпотентный Core API, а durable notification доставляет subscription
+URL пользователю.
+
+На Core развёрнут Billing/Bot release `d6c7418`. Credentials ЮKassa проверены
+read-only запросом API. Production smoke создал настоящий pending checkout на
+200 ₽ без списания; checkout получен на домене ЮKassa. Контролируемый поддельный
+`payment.succeeded` не изменил order: обратный GET вернул фактический `pending`,
+payment event и provisioning job не появились. Неподтверждённый smoke payment
+останется pending до автоматического истечения у провайдера.
+
+Для HTTP Basic Auth ЮKassa требует один раз указать webhook URL в личном
+кабинете; API-регистрация доступна только OAuth-интеграциям. До этой настройки
+автоматическая выдача работает через polling, но webhook не ускоряет её.
 
 Повторная тестовая покупка добавляет длительность тарифа к фактическому сроку,
 а несколько подтверждённых до завершения worker заказов резервируются
@@ -41,7 +56,7 @@ Robokassa и реальные списания не подключены. Produc
 Billing и Core разворачиваются совместно, чтобы entitlement API и worker не
 расходились по версиям.
 
-На Core развёрнут Telegram/Billing release `5356ed0` с автономной админ-панелью
+На Core сохранена автономная админ-панель
 для трёх существующих администраторов. Панель позволяет смотреть статистику,
 находить пользователя по Telegram ID или username, выдавать тариф, приостанавливать
 доступ и просматривать журнал действий. Все изменяющие операции проходят через
@@ -60,8 +75,10 @@ Bot синхронизирует публичное описание до зап
 и одно актуальное. При переходах меняется актуальное сообщение, а callback- и
 командные сообщения пользователя удаляются. После развёртывания сервисы Core,
 Billing и Telegram Bot остались активны; существующие customers и orders
-сохранены. Перед migration создан резервный дамп Billing и сохранены предыдущие
-systemd units. Реальные grant, suspend и payment при smoke-проверке не выполнялись.
+сохранены. Перед переключением создан проверенный dump Billing и сохранены
+предыдущие env, Nginx configuration и ссылки release в
+`/opt/balagan/backups/yookassa-20260820T134934Z`. Реальное списание при smoke не
+выполнялось.
 
 Core обновлён до release `3ebc676`: subscription endpoint добавляет стандартное
 оформление Happ без Provider ID. Live-smoke существующей активной подписки
@@ -275,9 +292,10 @@ pinned wheel-артефакты и последовательно выполня
   от прямого обхода CDN и фиксация provider policy.
 - Root-каталог `telegram_bot` остаётся историческим и не используется новым
   runtime.
-- Платежи: автономный test pipeline развёрнут; production adapter ЮKassa или
-  Robokassa ещё не выбран и fail-closed. Реальные merchant credentials и
-  публичный webhook отсутствуют.
+- Платежи: production adapter ЮKassa, публичный webhook route, polling и
+  пользовательский checkout развёрнуты. Остались регистрация webhook URL в
+  личном кабинете, одно контролируемое реальное списание/продление, фиксация
+  применимой схемы чеков/54-ФЗ, оферты и процесса возврата.
 - Разделение внутренних частей FastAPI Core на отдельные процессы не начато.
   Текущий Core — один application service; PostgreSQL, Nginx, backup и
   healthcheck уже независимы на уровне systemd.
@@ -288,6 +306,6 @@ pinned wheel-артефакты и последовательно выполня
   отказавший `www.microsoft.com` внесён в denylist.
 
 Следующие VPN gates — защита origin от обхода CDN и повторная проверка XHTTP
-direct/TCP в Happ. Product-разработка может параллельно продолжаться выбором
-ЮKassa или Robokassa и реализацией production webhook. Текущий VPN canary и
-тестовый Billing/Bot работают независимо.
+direct/TCP в Happ. Product-разработка может параллельно продолжаться закрытием
+production payment gates и наблюдением за первым реальным платежом. Текущий VPN
+canary и Billing/Bot работают независимо.
