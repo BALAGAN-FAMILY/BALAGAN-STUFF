@@ -143,6 +143,18 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
             assert xhttp.sc_max_buffered_posts == 30
             assert xhttp.no_sse_header is False
             assert xhttp.uplink_chunk_size == 65536
+            assert xhttp.mode == "packet-up"
+            assert settings.inbound.client is not None
+            assert settings.inbound.client.extra == {
+                "mode": "packet-up",
+                "scMaxBufferedPosts": 30,
+                "scMaxEachPostBytes": 1000000,
+                "scMinPostsIntervalMs": 30,
+                "xmux": {
+                    "hMaxReusableSecs": "300-600",
+                    "hKeepAlivePeriod": 15,
+                },
+            }
             assert isinstance(inbound_document["inbound"]["xhttp"]["noSSEHeader"], bool)
             assert isinstance(
                 inbound_document["inbound"]["xhttp"]["uplinkChunkSize"], int
@@ -153,6 +165,13 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
             assert inbound_document["inbound"]["xhttp"]["path"] == "/api-test"
             assert inbound_document["inbound"]["xhttp"]["xPaddingObfsMode"] is True
             assert inbound_document["inbound"]["client"]["fingerprint"] == "firefox"
+            assert inbound_document["inbound"]["sockopt"] == {
+                "trustedXForwardedFor": ["X-Forwarded-For"]
+            }
+            assert inbound_document["inbound"]["client"]["extra"]["xmux"] == {
+                "hMaxReusableSecs": "300-600",
+                "hKeepAlivePeriod": 15,
+            }
         if agent["profile"] == "vless-tcp":
             assert inbound_document["inbound"]["listen"]["port"] == 10443
             assert query["flow"] == ["xtls-rprx-vision"]

@@ -27,6 +27,7 @@ from .gateway import NodeGateway
 from .messages import envelope, timestamp
 from .models import Node, User
 from .schemas import (
+    BulkRefreshResponse,
     CreateNodeRequest,
     CreateUserRequest,
     EnrollmentRequest,
@@ -171,6 +172,16 @@ def build_router(
             )
         except Exception as exc:
             _raise_domain(exc)
+
+    @admin.post(
+        "/maintenance/refresh-active-configs",
+        response_model=BulkRefreshResponse,
+    )
+    def refresh_active_user_configs(
+        session: Session = Depends(get_session),
+    ) -> BulkRefreshResponse:
+        queued_users = service(session).refresh_active_user_configs()
+        return BulkRefreshResponse(queued_users=queued_users)
 
     @admin.put("/users/{user_id}/entitlement", response_model=UserResponse)
     def set_entitlement(

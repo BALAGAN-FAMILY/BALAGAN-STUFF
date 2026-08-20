@@ -37,6 +37,10 @@ class UserResponse(BaseModel):
     subscription_token: str | None = None
 
 
+class BulkRefreshResponse(BaseModel):
+    queued_users: int
+
+
 class SetEntitlementRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

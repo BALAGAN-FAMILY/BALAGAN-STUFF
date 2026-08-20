@@ -14,6 +14,9 @@ inbound:
 {% for key, value in agent.inbound.xhttp.items() if value is not none and value != '' %}
     {{ key }}: {{ value | to_json }}
 {% endfor %}
+{% if agent.inbound.sockopt is defined %}
+  sockopt: {{ agent.inbound.sockopt | to_json }}
+{% endif %}
   client:
 {% for key, value in agent.inbound.client.items() if value is not none %}
     {{ key }}: {{ value | to_json }}

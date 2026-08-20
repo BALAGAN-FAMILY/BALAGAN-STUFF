@@ -25,7 +25,17 @@ vpn_agent_instances:
       xhttp:
         path: /replace-with-random-xhttp-path
         host: vpn-node.example
-        mode: auto
+        mode: packet-up
+      client:
+        fingerprint: firefox
+        extra:
+          mode: packet-up
+          scMaxBufferedPosts: 30
+          scMaxEachPostBytes: 1000000
+          scMinPostsIntervalMs: 30
+          xmux:
+            hMaxReusableSecs: "300-600"
+            hKeepAlivePeriod: 15
       reality:
         sni: replace-with-allowed-reality-target.example
         fingerprint: firefox
@@ -93,6 +103,9 @@ vpn_agent_instances:
         xPaddingHeader: X-Cache
         xPaddingPlacement: queryInHeader
         xPaddingMethod: tokenish
+      sockopt:
+        trustedXForwardedFor:
+          - X-Forwarded-For
       client:
         flow: ""
         security: tls
@@ -113,6 +126,9 @@ vpn_agent_instances:
           xPaddingMethod: tokenish
           xPaddingObfsMode: true
           xPaddingPlacement: queryInHeader
+          xmux:
+            hMaxReusableSecs: "300-600"
+            hKeepAlivePeriod: 15
 
 xhttp_proxy_enabled: false
 xhttp_proxy_origin_alias_enabled: false

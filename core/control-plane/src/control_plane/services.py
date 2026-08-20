@@ -237,6 +237,36 @@ class CoreService:
         self.session.commit()
         return user
 
+    def refresh_active_user_configs(self) -> int:
+        users = self.session.scalars(
+            select(User).where(User.status == "active").order_by(User.id)
+        ).all()
+        for user in users:
+            self._fanout(
+                user,
+                command_type="user.upsert",
+                desired_status="active",
+                user_payload={
+                    "user_id": user.id,
+                    "user_generation": user.generation,
+                    "enabled": True,
+                    "expires_at": (
+                        timestamp(user.expires_at) if user.expires_at else None
+                    ),
+                    "labels": {},
+                },
+            )
+            self._audit(
+                "operator",
+                "user.refresh_configs",
+                "user",
+                user.id,
+                None,
+                {"status": user.status, "scope": "bulk-active"},
+            )
+        self.session.commit()
+        return len(users)
+
     def mark_due_users_deleting(self, now: datetime | None = None) -> int:
         moment = now or utcnow()
         users = self.session.scalars(

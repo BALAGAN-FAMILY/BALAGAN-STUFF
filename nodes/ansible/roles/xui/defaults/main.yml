@@ -2,8 +2,13 @@
 xui_version: 3.6.0
 xui_artifact_url: https://github.com/MHSanaei/3x-ui/releases/download/v3.6.0/x-ui-linux-amd64.tar.gz
 xui_artifact_sha256: sha256:3c6b72f216ca6acc6c0b99b1f90b629579a483824b6cf744b23aeba28ebf3bd3
+xray_version: 26.6.27
+xray_artifact_url: https://github.com/XTLS/Xray-core/releases/download/v26.6.27/Xray-linux-64.zip
+xray_artifact_sha256: sha256:b3e5902d06d6282fe53cfa2fc426058b9aeaa429b2c812e20887cd47f26d08bf
 xui_artifact_dir: /opt/balagan/x-ui/artifacts
 xui_install_dir: /usr/local/x-ui
+xray_binary_path: "{{ xui_install_dir }}/bin/xray-linux-amd64"
+xray_extract_dir: "{{ xui_artifact_dir }}/xray-v{{ xray_version }}"
 xui_database_path: /etc/x-ui/x-ui.db
 xui_panel_public_port: 2053
 xui_panel_internal_port: 2054
@@ -15,4 +20,3 @@ xui_api_config_path: /opt/xui_api_config.json
 xui_admin_env_path: /etc/balagan/x-ui/admin.env
 node_domain: ""
 vpn_agent_group: vpn-agent
-

@@ -226,6 +226,40 @@ def test_cdn_xhttp_settings_keep_supported_padding_and_omit_empty_values() -> No
     }
 
 
+def test_cdn_xhttp_trusts_forwarded_for_from_loopback_proxy_idempotently() -> None:
+    instance = _xhttp_instance(8003)
+    instance["instance_id"] = "node-xhttp-cdn"
+    instance["profile"] = "xhttp-cdn"
+    instance["inbound"]["listen"] = {"host": "127.0.0.1", "port": 8003}
+    instance["inbound"]["public"] = {"host": "cdn.example", "port": 443}
+    instance["inbound"]["security"] = "none"
+    instance["inbound"].pop("reality")
+    instance["inbound"]["sockopt"] = {
+        "trustedXForwardedFor": ["X-Forwarded-For"]
+    }
+    api = FakeApi()
+
+    changed, _, state = _run(api, {"instances": [instance]})
+    assert changed is True
+    stream = MODULE._as_object(api.inbounds[0]["streamSettings"])
+    assert stream["sockopt"] == {
+        "trustedXForwardedFor": ["X-Forwarded-For"]
+    }
+
+    changed, _, _ = _run(api, {"instances": [instance]}, state)
+    assert changed is False
+
+
+def test_invalid_forwarded_for_header_name_is_rejected() -> None:
+    instance = _xhttp_instance(8003)
+    instance["inbound"]["sockopt"] = {
+        "trustedXForwardedFor": ["X-Forwarded-For\r\nInjected"]
+    }
+
+    with pytest.raises(MODULE.EnsureError, match="valid HTTP header names"):
+        _run(FakeApi(), {"instances": [instance]})
+
+
 @pytest.mark.parametrize("profile", ["xhttp-direct", "xhttp-cdn"])
 def test_xhttp_padding_change_updates_existing_inbound(profile: str) -> None:
     api = FakeApi()

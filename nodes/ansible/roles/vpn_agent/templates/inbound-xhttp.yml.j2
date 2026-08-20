@@ -96,4 +96,19 @@ inbound:
 {% if agent.inbound.client.echfq is defined %}
     echfq: {{ agent.inbound.client.echfq | to_json }}
 {% endif %}
+{% if agent.inbound.client.extra is defined %}
+    extra: {{ agent.inbound.client.extra | to_json }}
+{% endif %}
+{% if agent.inbound.client.extraEncoding is defined %}
+    extraEncoding: {{ agent.inbound.client.extraEncoding | to_json }}
+{% endif %}
+{% if agent.inbound.client.includeEncryption is defined %}
+    includeEncryption: {{ agent.inbound.client.includeEncryption | to_json }}
+{% endif %}
+{% if agent.inbound.client.encodePath is defined %}
+    encodePath: {{ agent.inbound.client.encodePath | to_json }}
+{% endif %}
+{% if agent.inbound.client.label is defined %}
+    label: {{ agent.inbound.client.label | to_json }}
+{% endif %}
 {% endif %}

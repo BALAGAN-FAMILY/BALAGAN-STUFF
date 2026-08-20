@@ -24,6 +24,12 @@ UUID и subscription URL. Background worker каждые 30 секунд пер�
 `user.upsert`, сохраняет прежний UUID и заменяет опубликованные URI только после
 успешного ответа Node Agent.
 
+Для штатного rollout, затрагивающего все опубликованные профили, используется
+`POST /api/v1/maintenance/refresh-active-configs`. Endpoint ставит `user.upsert`
+только всем активным пользователям; suspended/deleting/deleted не затрагиваются.
+Вызов защищён тем же `X-Admin-Key`, что и остальной operator API, и безопасен
+для повтора благодаря идемпотентным локальным adapter-операциям.
+
 Перед запуском версии с entitlement необходимо применить migration `0002`:
 
 ```bash

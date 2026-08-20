@@ -109,6 +109,11 @@ def test_xui_is_pinned_and_published_only_through_nginx() -> None:
     tasks = (ANSIBLE / "roles/xui/tasks/main.yml").read_text(encoding="utf-8")
     assert defaults["xui_version"] == "3.6.0"
     assert defaults["xui_artifact_sha256"].startswith("sha256:")
+    assert defaults["xray_version"] == "26.6.27"
+    assert defaults["xray_artifact_url"].endswith("/Xray-linux-64.zip")
+    assert defaults["xray_artifact_sha256"] == (
+        "sha256:b3e5902d06d6282fe53cfa2fc426058b9aeaa429b2c812e20887cd47f26d08bf"
+    )
     assert defaults["xui_panel_public_port"] == 2053
     assert defaults["xui_panel_internal_port"] == 2054
     assert defaults["xui_panel_listen_ip"] == "127.0.0.1"
@@ -119,6 +124,8 @@ def test_xui_is_pinned_and_published_only_through_nginx() -> None:
     assert "ON CONFLICT" not in tasks
     assert "WHERE NOT EXISTS" in tasks
     assert "Probe the enforced loopback x-ui listener" in tasks
+    assert "Preserve current Xray binary before replacement" in tasks
+    assert "Verify the pinned Xray version after service startup" in tasks
 
 
 def test_site_runs_clean_install_in_numbered_order() -> None:

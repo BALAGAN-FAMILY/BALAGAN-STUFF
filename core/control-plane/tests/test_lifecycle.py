@@ -179,6 +179,39 @@ def test_refresh_configs_admin_api(settings, engine) -> None:
     assert rejected.status_code == 409
 
 
+def test_bulk_refresh_queues_only_active_users(session_factory) -> None:
+    service, _, session = seeded_service(session_factory, "test-xhttp")
+    active, _ = service.create_user()
+    suspended, _ = service.create_user()
+    service.suspend_user(suspended.id)
+    before = len(session.scalars(select(Command)).all())
+
+    queued_users = service.refresh_active_user_configs()
+
+    latest = session.scalars(
+        select(Command)
+        .where(Command.command_type == "user.upsert")
+        .order_by(Command.created_at.desc(), Command.id.desc())
+    ).first()
+    assert queued_users == 1
+    assert len(session.scalars(select(Command)).all()) == before + 1
+    assert latest is not None
+    assert latest.user_id == active.id
+
+
+def test_bulk_refresh_admin_api(settings, engine) -> None:
+    app = create_app(settings, engine=engine)
+    headers = {"X-Admin-Key": "synthetic-admin-key"}
+    with TestClient(app) as client:
+        client.post("/api/v1/users", headers=headers, json={"labels": {}})
+        response = client.post(
+            "/api/v1/maintenance/refresh-active-configs", headers=headers
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"queued_users": 1}
+
+
 def test_retention_delete_revokes_subscription_with_410(
     session_factory, settings, engine
 ) -> None:

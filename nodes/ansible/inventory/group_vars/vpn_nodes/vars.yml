@@ -19,7 +19,7 @@ vpn_agent_instances:
       xhttp:
         path: "/api/v1/connect test"
         host: node.example
-        mode: auto
+        mode: packet-up
         scMaxBufferedPosts: 30
         scMaxEachPostBytes: 1000000
         scStreamUpServerSecs: 20
@@ -43,6 +43,16 @@ vpn_agent_instances:
         fingerprint: firefox
         public_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
         short_id: 0123456789abcdef
+      client:
+        fingerprint: firefox
+        extra:
+          mode: packet-up
+          scMaxBufferedPosts: 30
+          scMaxEachPostBytes: 1000000
+          scMinPostsIntervalMs: 30
+          xmux:
+            hMaxReusableSecs: "300-600"
+            hKeepAlivePeriod: 15
 
   - instance_id: test-xhttp-cdn
     enabled: false
@@ -67,6 +77,9 @@ vpn_agent_instances:
         xPaddingHeader: X-Cache
         xPaddingPlacement: queryInHeader
         xPaddingMethod: tokenish
+      sockopt:
+        trustedXForwardedFor:
+          - X-Forwarded-For
       client:
         flow: ""
         security: tls
@@ -87,6 +100,9 @@ vpn_agent_instances:
           xPaddingMethod: tokenish
           xPaddingObfsMode: true
           xPaddingPlacement: queryInHeader
+          xmux:
+            hMaxReusableSecs: "300-600"
+            hKeepAlivePeriod: 15
 
   - instance_id: test-grpc
     enabled: true

@@ -31,6 +31,7 @@ XHTTP_MANAGED_SETTINGS = (
     "xPaddingPlacement",
     "xPaddingMethod",
 )
+HTTP_HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
 
 def _as_object(value: Any) -> dict[str, Any]:
@@ -209,6 +210,20 @@ def _build_stream(
     else:
         raise EnsureError(f"unsupported network: {network}")
 
+    declared_sockopt = inbound.get("sockopt") or {}
+    trusted_xff = declared_sockopt.get("trustedXForwardedFor") or []
+    if trusted_xff:
+        if not isinstance(trusted_xff, list) or not all(
+            isinstance(header, str) and HTTP_HEADER_NAME.fullmatch(header)
+            for header in trusted_xff
+        ):
+            raise EnsureError(
+                "sockopt.trustedXForwardedFor must contain valid HTTP header names"
+            )
+        stream["sockopt"] = {
+            "trustedXForwardedFor": list(dict.fromkeys(trusted_xff))
+        }
+
     if security == "reality":
         material = _reality_material(instance, existing_stream, saved, xray_binary)
         reality = inbound["reality"]
@@ -281,6 +296,10 @@ def _managed_signature(inbound: dict[str, Any]) -> dict[str, Any]:
         }
     elif network == "tcp":
         signature["transport"] = {"header": "none"}
+    sockopt = stream.get("sockopt") or {}
+    signature["sockopt"] = {
+        "trustedXForwardedFor": list(sockopt.get("trustedXForwardedFor") or [])
+    }
     if security == "reality":
         settings = stream.get("realitySettings") or {}
         signature["reality"] = {

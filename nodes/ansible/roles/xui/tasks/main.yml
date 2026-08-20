@@ -5,17 +5,21 @@
       - xui_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
       - xui_artifact_url is match('^https://github.com/MHSanaei/3x-ui/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/')
       - xui_artifact_sha256 is match('^sha256:[a-f0-9]{64}$')
+      - xray_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+      - xray_artifact_url is match('^https://github.com/XTLS/Xray-core/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/Xray-linux-64\.zip$')
+      - xray_artifact_sha256 is match('^sha256:[a-f0-9]{64}$')
       - xui_panel_public_port == 2053
       - xui_panel_internal_port == 2054
       - xui_panel_listen_ip == '127.0.0.1'
       - node_domain is match('^[a-z0-9][a-z0-9.-]{2,252}$')
-    fail_msg: x-ui must use the pinned release, public proxy 2053 and loopback listener 2054.
+    fail_msg: x-ui and Xray must use pinned releases, public proxy 2053 and loopback listener 2054.
 
 - name: Install x-ui runtime dependencies
   ansible.builtin.apt:
     name:
       - sqlite3
       - tar
+      - unzip
     state: present
 
 - name: Create x-ui artifact and backup directories
@@ -27,6 +31,7 @@
     mode: "0755"
   loop:
     - "{{ xui_artifact_dir }}"
+    - "{{ xray_extract_dir }}"
     - /var/backups/balagan/x-ui
     - /etc/balagan/x-ui
 
@@ -35,6 +40,15 @@
     url: "{{ xui_artifact_url }}"
     dest: "{{ xui_artifact_dir }}/x-ui-linux-amd64-v{{ xui_version }}.tar.gz"
     checksum: "{{ xui_artifact_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Download client-matched Xray artifact
+  ansible.builtin.get_url:
+    url: "{{ xray_artifact_url }}"
+    dest: "{{ xui_artifact_dir }}/Xray-linux-64-v{{ xray_version }}.zip"
+    checksum: "{{ xray_artifact_sha256 }}"
     owner: root
     group: root
     mode: "0644"
@@ -52,6 +66,21 @@
   ansible.builtin.set_fact:
     xui_install_required: "{{ xui_installed_version.rc != 0 or xui_version not in xui_installed_version.stdout }}"
 
+- name: Read installed Xray version
+  ansible.builtin.command:
+    argv:
+      - "{{ xray_binary_path }}"
+      - version
+  register: xray_installed_version
+  changed_when: false
+  failed_when: false
+
+- name: Decide whether Xray installation or downgrade is required
+  ansible.builtin.set_fact:
+    xray_install_required: >-
+      {{ xray_installed_version.rc != 0 or
+         ('Xray ' ~ xray_version ~ ' ') not in xray_installed_version.stdout }}
+
 - name: Check existing x-ui database
   ansible.builtin.stat:
     path: "{{ xui_database_path }}"
@@ -67,15 +96,33 @@
     mode: "0600"
     force: false
   when:
-    - xui_install_required
+    - xui_install_required or xray_install_required
     - xui_database.stat.exists
+
+- name: Check existing Xray binary
+  ansible.builtin.stat:
+    path: "{{ xray_binary_path }}"
+  register: xray_binary
+
+- name: Preserve current Xray binary before replacement
+  ansible.builtin.copy:
+    src: "{{ xray_binary_path }}"
+    dest: "/var/backups/balagan/x-ui/xray-linux-amd64.pre-v{{ xray_version }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+    force: false
+  when:
+    - xray_install_required
+    - xray_binary.stat.exists
 
 - name: Stop x-ui before replacing its binary
   ansible.builtin.systemd:
     name: x-ui
     state: stopped
   failed_when: false
-  when: xui_install_required
+  when: xui_install_required or xray_install_required
 
 - name: Extract pinned x-ui release
   ansible.builtin.unarchive:
@@ -85,6 +132,31 @@
     owner: root
     group: root
   when: xui_install_required
+
+- name: Extract client-matched Xray release
+  ansible.builtin.unarchive:
+    src: "{{ xui_artifact_dir }}/Xray-linux-64-v{{ xray_version }}.zip"
+    dest: "{{ xray_extract_dir }}"
+    remote_src: true
+  when: xray_install_required
+
+- name: Install client-matched Xray binary
+  ansible.builtin.copy:
+    src: "{{ xray_extract_dir }}/xray"
+    dest: "{{ xray_binary_path }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  when: xray_install_required
+
+- name: Start x-ui after an Xray-only binary replacement
+  ansible.builtin.systemd:
+    name: x-ui
+    state: started
+  when:
+    - xray_install_required
+    - not xui_install_required
 
 - name: Install x-ui systemd unit from pinned artifact
   ansible.builtin.copy:
@@ -245,6 +317,15 @@
 
 - name: Apply x-ui restart before API verification
   ansible.builtin.meta: flush_handlers
+
+- name: Verify the pinned Xray version after service startup
+  ansible.builtin.command:
+    argv:
+      - "{{ xray_binary_path }}"
+      - version
+  register: xray_verified_version
+  changed_when: false
+  failed_when: "('Xray ' ~ xray_version ~ ' ') not in xray_verified_version.stdout"
 
 - name: Verify x-ui API over its loopback-only listener
   ansible.builtin.uri:
