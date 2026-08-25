@@ -99,12 +99,14 @@ Billing и Telegram Bot остались активны; существующи�
 смешивать оплаченные права; её нужно оформлять после завершения текущего срока.
 Telegram Bot показывает один актуальный экран главного меню, выводит кнопку
 копирования уже имеющейся подписки и использует те же продуктовые ограничения,
-что Billing и Core.
+что Billing и Core. Экран оплаты сначала предлагает только два класса доступа;
+после выбора класса отдельный экран показывает три срока с актуальными ценами
+из Billing.
 
 Production release paths после rollout: Core
 `/opt/balagan/core/releases/20260825-tiers-traffic`, Billing
 `/opt/balagan/billing/releases/20260825-two-tiers`, Telegram Bot
-`/opt/balagan/telegram-bot/releases/20260825-one-card-two-tiers`. Core применил
+`/opt/balagan/telegram-bot/releases/20260825-two-step-tariffs-e827151`. Core применил
 migrations `0004` и `0005`, Billing — `billing_0004`. Перед переключением создан
 проверенный PostgreSQL dump. Реальная активная подписка ответила `200`, выдала
 четыре профиля, Happ routing и ненулевые upload/download; тестовый платёж при
