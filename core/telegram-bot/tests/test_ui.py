@@ -22,15 +22,21 @@ from balagan_bot.texts import (
 
 def test_tariff_buttons_use_billing_prices() -> None:
     plans = [
-        Plan("m1", "1 месяц", 30, 20_000),
-        Plan("m3", "3 месяца", 90, 45_000),
-        Plan("m12", "12 месяцев", 365, 150_000),
+        Plan("std_m1", "Обычный · 1 месяц", 30, 20_000, "standard"),
+        Plan("std_m3", "Обычный · 3 месяца", 90, 51_000, "standard"),
+        Plan("std_m12", "Обычный · 12 месяцев", 365, 192_000, "standard"),
+        Plan("reg_m1", "Регионы · 1 месяц", 30, 30_000, "regions"),
+        Plan("reg_m3", "Регионы · 3 месяца", 90, 76_500, "regions"),
+        Plan("reg_m12", "Регионы · 12 месяцев", 365, 288_000, "regions"),
     ]
-    labels = [row[0].text for row in plan_buttons(plans).inline_keyboard[:3]]
+    labels = [row[0].text for row in plan_buttons(plans).inline_keyboard[:6]]
     assert labels == [
-        "1 месяц · 200 ₽",
-        "3 месяца · 450 ₽ · −25%",
-        "12 месяцев · 1500 ₽ · −38%",
+        "Обычный · 1 месяц · 200 ₽",
+        "Обычный · 3 месяца · 510 ₽ · −15%",
+        "Обычный · 12 месяцев · 1920 ₽ · −20%",
+        "Регионы · 1 месяц · 300 ₽",
+        "Регионы · 3 месяца · 765 ₽ · −15%",
+        "Регионы · 12 месяцев · 2880 ₽ · −20%",
     ]
 
 
@@ -42,7 +48,9 @@ def test_subscription_is_copy_button_not_public_url_button() -> None:
 
 
 def test_main_menu_and_expiry_format() -> None:
-    labels = [button.text for row in main_menu().keyboard for button in row]
+    labels = [
+        button.text for row in main_menu().inline_keyboard for button in row
+    ]
     assert "💳 Оплата" in labels
     assert "🌐 Мой VPN" in labels
     assert "📱 Инструкция" in labels
@@ -52,9 +60,13 @@ def test_main_menu_and_expiry_format() -> None:
 
 
 def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
-    public_labels = [button.text for row in main_menu().keyboard for button in row]
+    public_labels = [
+        button.text for row in main_menu().inline_keyboard for button in row
+    ]
     admin_labels = [
-        button.text for row in main_menu(is_admin=True).keyboard for button in row
+        button.text
+        for row in main_menu(is_admin=True).inline_keyboard
+        for button in row
     ]
     assert "🛠 Админ" not in public_labels
     assert "🛠 Админ" in admin_labels
@@ -69,6 +81,7 @@ def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
         "admin:grant",
         "admin:suspend",
         "admin:audit",
+        "goto:main",
     }
 
 
@@ -106,14 +119,27 @@ def test_live_payment_has_external_checkout_and_status_check() -> None:
 
 def test_inline_keyboards_contain_only_unique_actions() -> None:
     app_labels = [button.text for row in apps().inline_keyboard for button in row]
-    assert app_labels == ["Happ · все платформы", "Hiddify · все платформы"]
-    assert my_vpn(None) is None
+    assert app_labels == [
+        "Happ · все платформы",
+        "Hiddify · все платформы",
+        "« Главное меню",
+    ]
+    assert my_vpn(None) is not None
     vpn_keyboard = my_vpn("https://core.example/subscriptions/secret")
     assert vpn_keyboard is not None
     vpn_labels = [
         button.text for row in vpn_keyboard.inline_keyboard for button in row
     ]
-    assert vpn_labels == ["📋 Скопировать подписку"]
+    assert vpn_labels == ["📋 Скопировать подписку", "« Главное меню"]
+
+
+def test_active_main_menu_contains_native_copy_button() -> None:
+    keyboard = main_menu(
+        subscription_url="https://core.example/subscriptions/secret"
+    )
+    button = keyboard.inline_keyboard[0][0]
+    assert button.text == "📋 Скопировать подписку"
+    assert button.copy_text is not None
 
 
 def test_suspended_or_expired_customer_has_no_copy_button() -> None:

@@ -68,6 +68,17 @@ class LegacyVpnAgentV0:
     async def info(self) -> dict[str, Any]:
         return await self._request("GET", "/info")
 
+    async def traffic(self) -> list[dict[str, Any]]:
+        body = await self._request("GET", "/traffic")
+        samples = body.get("samples")
+        if not isinstance(samples, list):
+            raise AdapterError(
+                "DEPENDENCY_UNAVAILABLE",
+                "legacy agent traffic response must contain a samples array",
+                retryable=True,
+            )
+        return [dict(item) for item in samples if isinstance(item, dict)]
+
     async def execute(self, command_type: str, user_id: str) -> AdapterResult:
         if command_type == "user.upsert":
             body = await self._request("POST", "/users", json={"uuid": user_id})

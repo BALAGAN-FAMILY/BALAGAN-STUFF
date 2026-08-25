@@ -3,22 +3,31 @@ from sqlalchemy.orm import Session
 from .models import Plan
 
 DEFAULT_PLANS = (
-    ("m1", "1 месяц", 30, 20_000, 1),
-    ("m3", "3 месяца", 90, 45_000, 2),
-    ("m12", "12 месяцев", 365, 150_000, 3),
+    ("std_m1", "Обычный · 1 месяц", "standard", 30, 20_000, 1),
+    ("std_m3", "Обычный · 3 месяца", "standard", 90, 51_000, 2),
+    ("std_m12", "Обычный · 12 месяцев", "standard", 365, 192_000, 3),
+    ("reg_m1", "Регионы · 1 месяц", "regions", 30, 30_000, 4),
+    ("reg_m3", "Регионы · 3 месяца", "regions", 90, 76_500, 5),
+    ("reg_m12", "Регионы · 12 месяцев", "regions", 365, 288_000, 6),
 )
+
+LEGACY_PLAN_CODES = frozenset({"m1", "m3", "m12"})
 
 
 def seed_plans(session: Session) -> None:
-    for code, name, days, price, order in DEFAULT_PLANS:
-        if session.get(Plan, code) is None:
-            session.add(
-                Plan(
-                    code=code,
-                    display_name=name,
-                    duration_days=days,
-                    price_kopecks=price,
-                    sort_order=order,
-                )
-            )
+    for code, name, tier, days, price, order in DEFAULT_PLANS:
+        plan = session.get(Plan, code)
+        if plan is None:
+            plan = Plan(code=code)
+            session.add(plan)
+        plan.display_name = name
+        plan.access_tier = tier
+        plan.duration_days = days
+        plan.price_kopecks = price
+        plan.sort_order = order
+        plan.active = True
+    for code in LEGACY_PLAN_CODES:
+        legacy = session.get(Plan, code)
+        if legacy is not None:
+            legacy.active = False
     session.commit()

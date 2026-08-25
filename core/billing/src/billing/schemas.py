@@ -43,6 +43,7 @@ class AdminSuspendRequest(BaseModel):
 class PlanResponse(BaseModel):
     code: str
     display_name: str
+    access_tier: str
     duration_days: int
     price_kopecks: int
 
@@ -51,6 +52,7 @@ class OrderResponse(BaseModel):
     order_id: str
     status: str
     plan_code: str
+    access_tier: str
     amount_kopecks: int
     currency: str
     checkout_url: str | None = None

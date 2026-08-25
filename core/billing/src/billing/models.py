@@ -39,6 +39,7 @@ class Plan(Base):
 
     code: Mapped[str] = mapped_column(String(16), primary_key=True)
     display_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    access_tier: Mapped[str] = mapped_column(String(16), nullable=False)
     duration_days: Mapped[int] = mapped_column(Integer, nullable=False)
     price_kopecks: Mapped[int] = mapped_column(Integer, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -62,6 +63,9 @@ class Customer(Timestamps, Base):
     entitlement_status: Mapped[str] = mapped_column(
         String(16), default="none", nullable=False
     )
+    access_tier: Mapped[str] = mapped_column(
+        String(16), default="regions", nullable=False
+    )
 
 
 class Order(Timestamps, Base):
@@ -74,6 +78,7 @@ class Order(Timestamps, Base):
     )
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
     plan_code: Mapped[str] = mapped_column(String(16), nullable=False)
+    access_tier: Mapped[str] = mapped_column(String(16), nullable=False)
     duration_days: Mapped[int] = mapped_column(Integer, nullable=False)
     amount_kopecks: Mapped[int] = mapped_column(Integer, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), default="RUB", nullable=False)

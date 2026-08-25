@@ -8,7 +8,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from control_plane.app import create_app
-from control_plane.models import ClientConfig, Command, User, UserAssignment, utcnow
+from control_plane.models import (
+    ClientConfig,
+    Command,
+    InboundInstance,
+    User,
+    UserAssignment,
+    utcnow,
+)
 from control_plane.services import InvalidTransition
 
 from .helpers import capability_payload, seeded_service, validate_control_message
@@ -82,6 +89,71 @@ def test_all_inbound_fanout_and_partial_subscription(session_factory) -> None:
     assert stored_config is not None
     assert stored_config.content.startswith("fernet:v1:")
     assert uri not in stored_config.content
+
+
+def test_standard_tier_never_provisions_or_publishes_cdn(session_factory) -> None:
+    service, _, session = seeded_service(
+        session_factory, "nl-xhttp-direct", "nl-xhttp-cdn"
+    )
+    inbounds = {
+        item.instance_id: item
+        for item in session.scalars(select(InboundInstance)).all()
+    }
+    inbounds["nl-xhttp-direct"].profile = "xhttp-direct"
+    inbounds["nl-xhttp-cdn"].profile = "xhttp-cdn"
+    session.commit()
+
+    user, _ = service.create_user(access_tier="standard")
+    command = session.scalar(select(Command).where(Command.user_id == user.id))
+    assignments = session.scalars(
+        select(UserAssignment).where(UserAssignment.user_id == user.id)
+    ).all()
+
+    assert command is not None
+    assert command.payload["payload"]["target_inbound_instance_ids"] == [
+        "nl-xhttp-direct"
+    ]
+    assert len(assignments) == 1
+
+
+def test_downgrade_removes_cdn_assignment_and_keeps_regular_profiles(
+    session_factory,
+) -> None:
+    service, _, session = seeded_service(
+        session_factory, "nl-xhttp-direct", "nl-xhttp-cdn"
+    )
+    inbounds = {
+        item.instance_id: item
+        for item in session.scalars(select(InboundInstance)).all()
+    }
+    inbounds["nl-xhttp-direct"].profile = "xhttp-direct"
+    inbounds["nl-xhttp-cdn"].profile = "xhttp-cdn"
+    session.commit()
+    user, _ = service.create_user(
+        expires_at=utcnow() + timedelta(days=30), access_tier="regions"
+    )
+
+    service.set_entitlement(
+        user.id,
+        expires_at=utcnow() + timedelta(days=60),
+        access_tier="standard",
+    )
+
+    commands = session.scalars(
+        select(Command)
+        .where(Command.user_id == user.id)
+        .order_by(Command.created_at.desc(), Command.id.desc())
+    ).all()
+    targeted = {
+        command.command_type: command.payload["payload"][
+            "target_inbound_instance_ids"
+        ]
+        for command in commands[:2]
+    }
+    assert targeted == {
+        "user.upsert": ["nl-xhttp-direct"],
+        "user.delete": ["nl-xhttp-cdn"],
+    }
 
 
 def test_suspend_keeps_stable_configs_and_enable_keeps_identity(

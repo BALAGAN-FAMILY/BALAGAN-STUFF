@@ -10,6 +10,7 @@ class CoreUser:
     status: str
     expires_at: datetime | None
     subscription_url: str
+    access_tier: str = "regions"
 
 
 class CoreClient:
@@ -21,13 +22,19 @@ class CoreClient:
         )
 
     def create_user(
-        self, *, order_id: str, telegram_id: int, expires_at: datetime
+        self,
+        *,
+        order_id: str,
+        telegram_id: int,
+        expires_at: datetime,
+        access_tier: str,
     ) -> CoreUser:
         response = self.http.post(
             "/api/v1/users",
             headers={"Idempotency-Key": f"billing:{order_id}"},
             json={
                 "expires_at": expires_at.isoformat(),
+                "access_tier": access_tier,
                 "labels": {"telegram_id": str(telegram_id), "order_id": order_id},
             },
         )
@@ -35,12 +42,18 @@ class CoreClient:
         return _user(response.json())
 
     def set_entitlement(
-        self, *, user_id: str, order_id: str, expires_at: datetime
+        self,
+        *,
+        user_id: str,
+        order_id: str,
+        expires_at: datetime,
+        access_tier: str,
     ) -> CoreUser:
         response = self.http.put(
             f"/api/v1/users/{user_id}/entitlement",
             json={
                 "expires_at": expires_at.isoformat(),
+                "access_tier": access_tier,
                 "labels": {"order_id": order_id},
             },
         )
@@ -65,4 +78,5 @@ def _user(data: dict) -> CoreUser:
         if expiry
         else None,
         subscription_url=data["subscription_url"],
+        access_tier=data.get("access_tier", "regions"),
     )

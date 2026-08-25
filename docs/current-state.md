@@ -1,8 +1,8 @@
 # Текущее состояние BALAGAN
 
-Срез состояния: 20 августа 2026 года. Это точка после успешного
-canary-развёртывания, проверки клиентом Happ и включения production adapter
-ЮKassa. Документ описывает фактически
+Срез состояния: 25 августа 2026 года. Это точка после успешного
+canary-развёртывания, проверки клиентом Happ, включения production adapter
+ЮKassa и rollout двух продуктовых уровней с телеметрией трафика. Документ описывает фактически
 работающий новый runtime path; исторические `backend`, `sub_hub`,
 `telegram_bot` и `provisioner` в него не входят.
 
@@ -17,6 +17,11 @@ canary-развёртывания, проверки клиентом Happ и в�
 записываются. Core application слушает `127.0.0.1:8080`, Billing —
 `127.0.0.1:8090`, PostgreSQL — только loopback. Telegram Bot работает через
 long polling и не открывает входящий порт.
+
+В production работает сквозная телеметрия трафика для Happ: `clientStats` 3x-ui →
+локальные inbound-агенты → Node Agent → исходящий WSS → накопительные счётчики
+Core → `subscription-userinfo`. Счётчики не сбрасываются при перезапуске агентов,
+а сброс исходного счётчика Xray начинает новую накопительную дельту.
 
 ## Production Telegram/Billing контур
 
@@ -86,6 +91,24 @@ Billing и Telegram Bot остались активны; существующи�
 предыдущие env, Nginx configuration и ссылки release в
 `/opt/balagan/backups/yookassa-20260820T134934Z`. Реальное списание при smoke не
 выполнялось.
+
+25 августа совместно развёрнуты два уровня доступа. `standard` публикует три
+обычных профиля ноды без XHTTP CDN, `regions` — полный набор из четырёх профилей.
+Активные цены: 200/510/1920 ₽ для `standard` и 300/765/2880 ₽ для `regions` за
+1/3/12 месяцев. Смена уровня для уже активной подписки блокируется, чтобы не
+смешивать оплаченные права; её нужно оформлять после завершения текущего срока.
+Telegram Bot показывает один актуальный экран главного меню, выводит кнопку
+копирования уже имеющейся подписки и использует те же продуктовые ограничения,
+что Billing и Core.
+
+Production release paths после rollout: Core
+`/opt/balagan/core/releases/20260825-tiers-traffic`, Billing
+`/opt/balagan/billing/releases/20260825-two-tiers`, Telegram Bot
+`/opt/balagan/telegram-bot/releases/20260825-one-card-two-tiers`. Core применил
+migrations `0004` и `0005`, Billing — `billing_0004`. Перед переключением создан
+проверенный PostgreSQL dump. Реальная активная подписка ответила `200`, выдала
+четыре профиля, Happ routing и ненулевые upload/download; тестовый платёж при
+rollout не создавался.
 
 Core обновлён до release `3ebc676`: subscription endpoint добавляет стандартное
 оформление Happ без Provider ID. Live-smoke существующей активной подписки
@@ -199,6 +222,10 @@ report.
   VPN-конфигураций, доступность GeoSite URL и зелёные healthchecks всех Core
   сервисов. Клиенту остаётся обновить подписку, переподключиться и подтвердить
   маршруты в актуальной версии Happ.
+- Production routing profile расширен узким direct-набором `yandex`, `ozon`,
+  `wildberries` и доменом `twinby.com`. Он не включает широкие
+  `category-ru`/`geoip:ru`, поэтому остальные направления продолжают идти через
+  VPN. Реальная subscription response содержит обновлённый routing header.
 - 20 августа Xray закреплён независимо от 3x-ui на client-matched версии
   `26.6.27`. XHTTP direct переведён из `auto` в `packet-up`, а XHTTP direct/CDN
   получили POST до 1 МБ, HTTP/2 keepalive 15 секунд и ограниченное повторное
@@ -233,6 +260,12 @@ report.
   семи активным пользователям без смены UUID и subscription URL. Все 7 команд
   завершились `succeeded`; опубликованы 28 актуальных конфигов, по семь на
   каждый из четырёх профилей.
+- После rollout 25 августа Node Agent продолжил отправлять traffic reports по
+  исходящему mTLS WSS. Core накопил ненулевые счётчики и возвращает их в
+  `subscription-userinfo`; все четыре management API vpn-agent отвечают `ok`.
+  Во время preflight обнаружен истёкший node mTLS certificate. Сертификат
+  перевыпущен тем же Core CA на тот же публичный ключ и node identity, после чего
+  WSS восстановился без перерегистрации ноды или изменения VPN-конфигураций.
 
 Обезличенные fixtures из `contracts/fixtures` по-прежнему имеют отметку
 `HAPP_IMPORT_NOT_VERIFIED`: проверка реального клиента относится только к URI,
@@ -308,6 +341,9 @@ pinned wheel-артефакты и последовательно выполня
   healthcheck уже независимы на уровне systemd.
 - Offsite backup, внешний канал алертов, production secret store/rotation,
   observation window и расширение fleet.
+- Автоматическая ротация node mTLS certificate до истечения. Текущий сертификат
+  действует до 24 сентября 2026 года; ручное перевыпускание не является
+  приемлемым постоянным процессом.
 - Наблюдение за стабильностью выбранного `vkvideo.ru` как REALITY target;
   автоматический preflight блокирует rollout при потере TLS 1.3/H2, а известный
   отказавший `www.microsoft.com` внесён в denylist.

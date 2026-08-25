@@ -28,6 +28,17 @@ class FakeAdapter:
     async def info(self) -> dict:
         return {"agent_version": "0.1.0"}
 
+    async def traffic(self) -> list[dict]:
+        if self.behavior == "health-failure":
+            raise AdapterError("DEPENDENCY_UNAVAILABLE", "offline", retryable=True)
+        return [
+            {
+                "uuid": "00000000-0000-4000-8000-000000000001",
+                "upload_bytes": 12,
+                "download_bytes": 34,
+            }
+        ]
+
     async def execute(self, command_type: str, user_id: str) -> AdapterResult:
         self.calls.append((command_type, user_id))
         if self.behavior == "retryable":
@@ -175,8 +186,29 @@ async def test_emitted_messages_match_control_schema(
         capability,
         service.heartbeat(capability["payload"]["summary"]),
         service.version_report(),
+        await service.traffic_report(),
         accepted.ack,
         result,
     ):
         validator.validate(message)
+    journal.close()
+
+
+@pytest.mark.asyncio
+async def test_traffic_report_is_absolute_and_marks_unavailable_inbounds(
+    tmp_path: Path, descriptors
+) -> None:
+    unavailable = descriptors[1].instance_id
+    service, journal, _adapters = _service(
+        tmp_path, descriptors, {unavailable: "health-failure"}
+    )
+
+    report = await service.traffic_report()
+
+    assert report["type"] == "traffic_report"
+    assert report["payload"]["sequence"] == 1
+    assert report["payload"]["unavailable_inbound_instance_ids"] == [unavailable]
+    assert {
+        item["inbound_instance_id"] for item in report["payload"]["samples"]
+    } == {descriptors[0].instance_id, descriptors[2].instance_id}
     journal.close()

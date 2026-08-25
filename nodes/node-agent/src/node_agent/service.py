@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -33,6 +34,8 @@ class Adapter(Protocol):
     async def health(self) -> dict[str, Any]: ...
 
     async def info(self) -> dict[str, Any]: ...
+
+    async def traffic(self) -> list[dict[str, Any]]: ...
 
     async def execute(self, command_type: str, user_id: str) -> AdapterResult: ...
 
@@ -325,7 +328,11 @@ class NodeAgentService:
             payload={
                 "sequence": sequence,
                 "capability_hash": capability_hash,
-                "node_capabilities": ["commands.v1", "desired_state.full"],
+                "node_capabilities": [
+                    "commands.v1",
+                    "desired_state.full",
+                    "traffic.absolute.v1",
+                ],
                 "inbound_instances": instances,
                 "summary": {
                     "ready": ready,
@@ -344,7 +351,11 @@ class NodeAgentService:
                 "node_agent_version": self.node_agent_version,
                 "supported_api_versions": ["1.0"],
                 "preferred_api_version": "1.0",
-                "features": ["commands.v1", "desired_state.full"],
+                "features": [
+                    "commands.v1",
+                    "desired_state.full",
+                    "traffic.absolute.v1",
+                ],
                 "last_applied_revision": self.journal.applied_revision(),
                 "last_capability_sequence": int(
                     self.journal.get_metadata("capability_sequence", "0")
@@ -375,6 +386,55 @@ class NodeAgentService:
                     "incompatible": incompatible,
                 },
                 "command_queue_depth": 0,
+            },
+        )
+
+    async def traffic_report(self) -> dict[str, Any]:
+        counter_epoch = self.journal.get_metadata("traffic_epoch", "")
+        if not counter_epoch:
+            counter_epoch = str(uuid.uuid4())
+            self.journal.set_metadata("traffic_epoch", counter_epoch)
+        sequence = int(self.journal.get_metadata("traffic_sequence", "0")) + 1
+        self.journal.set_metadata("traffic_sequence", str(sequence))
+        samples: list[dict[str, Any]] = []
+        unavailable: list[str] = []
+        for instance_id in sorted(self.adapters):
+            try:
+                raw_samples = await self.adapters[instance_id].traffic()
+            except AdapterError:
+                unavailable.append(instance_id)
+                continue
+            for raw in raw_samples:
+                user_id = raw.get("uuid")
+                upload = raw.get("upload_bytes")
+                download = raw.get("download_bytes")
+                if (
+                    not isinstance(user_id, str)
+                    or not isinstance(upload, int)
+                    or isinstance(upload, bool)
+                    or upload < 0
+                    or not isinstance(download, int)
+                    or isinstance(download, bool)
+                    or download < 0
+                ):
+                    continue
+                samples.append(
+                    {
+                        "inbound_instance_id": instance_id,
+                        "user_id": user_id,
+                        "upload_bytes": upload,
+                        "download_bytes": download,
+                    }
+                )
+        return envelope(
+            node_id=self.node_id,
+            message_type="traffic_report",
+            correlation_id=f"traffic-{sequence}",
+            payload={
+                "sequence": sequence,
+                "counter_epoch": counter_epoch,
+                "samples": samples,
+                "unavailable_inbound_instance_ids": unavailable,
             },
         )
 

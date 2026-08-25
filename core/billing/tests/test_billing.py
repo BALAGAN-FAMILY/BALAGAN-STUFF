@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import BigInteger, create_engine, select
 from sqlalchemy.pool import StaticPool
@@ -21,7 +22,7 @@ from billing.models import (
 )
 from billing.plans import seed_plans
 from billing.provider import TestProvider
-from billing.service import BillingService, process_one_job
+from billing.service import BillingError, BillingService, process_one_job
 
 
 class FakeCore:
@@ -79,14 +80,19 @@ def setup_billing():
     return engine, sessions, provider
 
 
-def test_seeded_tariffs_match_legacy_prices() -> None:
+def test_seeded_tariffs_have_two_access_tiers_and_exact_discounts() -> None:
     engine, sessions, _ = setup_billing()
     with sessions() as session:
         plans = list(session.scalars(select(Plan).order_by(Plan.sort_order)))
-    assert [(p.code, p.duration_days, p.price_kopecks) for p in plans] == [
-        ("m1", 30, 20_000),
-        ("m3", 90, 45_000),
-        ("m12", 365, 150_000),
+    assert [
+        (p.code, p.access_tier, p.duration_days, p.price_kopecks) for p in plans
+    ] == [
+        ("std_m1", "standard", 30, 20_000),
+        ("std_m3", "standard", 90, 51_000),
+        ("std_m12", "standard", 365, 192_000),
+        ("reg_m1", "regions", 30, 30_000),
+        ("reg_m3", "regions", 90, 76_500),
+        ("reg_m12", "regions", 365, 288_000),
     ]
     engine.dispose()
 
@@ -104,14 +110,32 @@ def test_telegram_identifiers_support_modern_64_bit_values() -> None:
     engine.dispose()
 
 
+def test_active_customer_cannot_switch_access_tier_before_expiry() -> None:
+    engine, sessions, provider = setup_billing()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        customer = service.upsert_customer(123456789, "test", "Test User")
+        customer.entitlement_status = "active"
+        customer.entitlement_expires_at = now_utc() + timedelta(days=30)
+        customer.access_tier = "regions"
+        session.commit()
+
+        with pytest.raises(BillingError, match="only change after expiry"):
+            service.create_order(123456789, "std_m1", "switch-tier-1")
+
+        order, _ = service.create_order(123456789, "reg_m1", "renew-tier-1")
+        assert order.access_tier == "regions"
+    engine.dispose()
+
+
 def test_payment_is_idempotent_and_provisions_automatically() -> None:
     engine, sessions, provider = setup_billing()
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(123456789, "test", "Test User")
-        order, checkout = service.create_order(123456789, "m1", "request-0001")
+        order, checkout = service.create_order(123456789, "reg_m1", "request-0001")
         repeated, repeated_checkout = service.create_order(
-            123456789, "m1", "request-0001"
+            123456789, "reg_m1", "request-0001"
         )
         assert repeated.id == order.id
         assert repeated_checkout == checkout
@@ -141,7 +165,7 @@ def test_multiple_paid_orders_reserve_cumulative_expiry_before_worker() -> None:
         service = BillingService(session, provider)
         service.upsert_customer(123456789, "test", "Test User")
         orders = []
-        for index, plan_code in enumerate(("m1", "m3", "m12"), start=1):
+        for index, plan_code in enumerate(("reg_m1", "reg_m3", "reg_m12"), start=1):
             order, _ = service.create_order(
                 123456789, plan_code, f"cumulative-{index}"
             )
@@ -183,7 +207,7 @@ def test_retrying_older_order_extends_current_entitlement() -> None:
         customer.core_user_id = "00000000-0000-4000-8000-000000000001"
         customer.subscription_url = "https://core.example/subscriptions/stable"
         customer.entitlement_expires_at = current_expiry
-        order, _ = service.create_order(123456789, "m1", "older-retry")
+        order, _ = service.create_order(123456789, "reg_m1", "older-retry")
         service.confirm_test_payment(order.id, provider.token(order.id))
         order.target_expires_at = now_utc() + timedelta(days=30)
         session.commit()
@@ -214,7 +238,7 @@ def test_provisioning_retries_without_losing_paid_order() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(123, None, "Retry User")
-        order, _ = service.create_order(123, "m3", "request-retry")
+        order, _ = service.create_order(123, "reg_m3", "request-retry")
         service.confirm_test_payment(order.id, provider.token(order.id))
     core = FakeCore(failures=1)
     assert process_one_job(sessions, core) is True
@@ -240,7 +264,7 @@ def test_redacted_core_url_is_never_sent_as_subscription() -> None:
             "https://core.example/subscriptions/<stable-token-redacted>"
         )
         customer.entitlement_expires_at = now_utc() + timedelta(days=30)
-        order, _ = service.create_order(123, "m1", "redacted-url-retry")
+        order, _ = service.create_order(123, "reg_m1", "redacted-url-retry")
         service.confirm_test_payment(order.id, provider.token(order.id))
 
     assert process_one_job(sessions, FakeCore()) is True
@@ -258,7 +282,7 @@ def test_worker_resumes_job_left_provisioning_by_restart() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(456, None, "Restart User")
-        order, _ = service.create_order(456, "m1", "request-restart")
+        order, _ = service.create_order(456, "reg_m1", "request-restart")
         service.confirm_test_payment(order.id, provider.token(order.id))
         job = session.get(ProvisionJob, order.id)
         assert job is not None
@@ -275,7 +299,7 @@ def test_bad_test_payment_signature_does_not_mark_paid() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(123, None, None)
-        order, _ = service.create_order(123, "m1", "request-bad-signature")
+        order, _ = service.create_order(123, "reg_m1", "request-bad-signature")
         try:
             service.confirm_test_payment(order.id, "bad")
         except Exception as exc:
@@ -337,7 +361,7 @@ def test_test_checkout_is_available_only_to_allowlisted_telegram_id() -> None:
         headers=headers,
         json={
             "telegram_id": 111222333,
-            "plan_code": "m1",
+            "plan_code": "reg_m1",
             "idempotency_key": "public-user-order",
         },
     )
@@ -348,7 +372,7 @@ def test_test_checkout_is_available_only_to_allowlisted_telegram_id() -> None:
         headers=headers,
         json={
             "telegram_id": 123456789,
-            "plan_code": "m1",
+            "plan_code": "reg_m1",
             "idempotency_key": "admin-test-order",
         },
     )
@@ -403,7 +427,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         json={
             "actor_telegram_id": 123_456_789,
             "telegram_id": 7_500_000_001,
-            "plan_code": "m1",
+            "plan_code": "reg_m1",
             "idempotency_key": "admin-panel-grant-1",
         },
     )
@@ -414,7 +438,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         json={
             "actor_telegram_id": 123_456_789,
             "telegram_id": 7_500_000_001,
-            "plan_code": "m1",
+            "plan_code": "reg_m1",
             "idempotency_key": "admin-panel-grant-1",
         },
     )
@@ -459,7 +483,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         json={
             "actor_telegram_id": 123_456_789,
             "telegram_id": 7_500_000_001,
-            "plan_code": "m3",
+            "plan_code": "reg_m3",
             "idempotency_key": "admin-panel-grant-2",
         },
     )
@@ -508,7 +532,7 @@ def test_admin_grant_creates_unknown_numeric_customer_automatically() -> None:
         json={
             "actor_telegram_id": 123_456_789,
             "telegram_id": 7_500_000_002,
-            "plan_code": "m1",
+            "plan_code": "reg_m1",
             "idempotency_key": "admin-new-customer-1",
         },
     )

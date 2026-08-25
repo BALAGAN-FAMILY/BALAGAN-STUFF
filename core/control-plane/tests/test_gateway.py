@@ -9,7 +9,7 @@ from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
 
 from control_plane.app import create_app
-from control_plane.models import InboundInstance, Node
+from control_plane.models import InboundInstance, Node, TrafficCounter
 
 from .helpers import capability_payload, validate_control_message
 
@@ -88,3 +88,63 @@ def test_admin_api_rejects_missing_key(engine, settings) -> None:
     with TestClient(app) as client:
         response = client.post("/api/v1/nodes", json={"name": "test-node"})
     assert response.status_code == 403
+
+
+def test_stream_accepts_traffic_report(engine, settings) -> None:
+    app = create_app(settings, engine=engine)
+    with TestClient(app) as client:
+        node = client.post(
+            "/api/v1/nodes",
+            json={"name": "traffic-node"},
+            headers={"X-Admin-Key": "synthetic-admin-key"},
+        ).json()
+        user = client.post(
+            "/api/v1/users",
+            json={},
+            headers={"X-Admin-Key": "synthetic-admin-key"},
+        ).json()
+        with client.websocket_connect(
+            "/control/v1/stream", headers={"x-balagan-node-id": node["id"]}
+        ) as websocket:
+            websocket.send_json(
+                _envelope(
+                    node["id"],
+                    "hello",
+                    {
+                        "node_agent_version": "0.1.0",
+                        "supported_api_versions": ["1.0"],
+                        "preferred_api_version": "1.0",
+                        "last_applied_revision": 0,
+                    },
+                )
+            )
+            websocket.receive_json()
+            websocket.send_json(
+                _envelope(
+                    node["id"],
+                    "capability_report",
+                    capability_payload("traffic-xhttp"),
+                )
+            )
+            websocket.send_json(
+                _envelope(
+                    node["id"],
+                    "traffic_report",
+                        {
+                            "sequence": 1,
+                            "counter_epoch": "00000000-0000-4000-8000-000000000099",
+                        "samples": [
+                            {
+                                "inbound_instance_id": "traffic-xhttp",
+                                "user_id": user["user_id"],
+                                "upload_bytes": 10,
+                                "download_bytes": 20,
+                            }
+                        ],
+                    },
+                )
+            )
+
+    with app.state.session_factory() as session:
+        counter = session.query(TrafficCounter).one()
+        assert (counter.upload_bytes, counter.download_bytes) == (10, 20)

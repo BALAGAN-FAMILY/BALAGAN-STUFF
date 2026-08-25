@@ -50,3 +50,11 @@ Core дополнительно сканирует `pending/retrying/failed` и 
 - Minor version выбирается как максимальная общая в major v1.
 - Client configs являются opaque sensitive strings; их нельзя включать в logs,
   metrics labels или generic error details.
+
+## Телеметрия трафика
+
+Node Agent периодически отправляет `traffic_report` с абсолютными `up/down`
+для каждой пары user/inbound. `counter_epoch` постоянен в рамках локального
+журнала, а `sequence` монотонно растёт внутри epoch. Core принимает один отчёт
+идемпотентно, вычисляет разницу с предыдущим значением и сохраняет накопительный
+итог; новый epoch позволяет безопасно пережить переустановку Node Agent.

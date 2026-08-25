@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
@@ -44,6 +45,9 @@ class User(TimestampMixin, Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     generation: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    access_tier: Mapped[str] = mapped_column(
+        String(16), default="regions", nullable=False
+    )
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deletion_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -240,6 +244,27 @@ class NodeReport(TimestampMixin, Base):
     observed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
+
+
+class TrafficCounter(TimestampMixin, Base):
+    __tablename__ = "traffic_counters"
+    __table_args__ = (UniqueConstraint("user_id", "inbound_instance_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    inbound_instance_id: Mapped[str] = mapped_column(
+        ForeignKey("inbound_instances.id", ondelete="CASCADE"), nullable=False
+    )
+    last_upload_bytes: Mapped[int] = mapped_column(
+        BigInteger, default=0, nullable=False
+    )
+    last_download_bytes: Mapped[int] = mapped_column(
+        BigInteger, default=0, nullable=False
+    )
+    upload_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    download_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
 
 
 class AuditLog(Base):

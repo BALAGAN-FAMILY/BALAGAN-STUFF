@@ -112,6 +112,7 @@ def create_app(
             {
                 "code": item.code,
                 "display_name": item.display_name,
+                "access_tier": item.access_tier,
                 "duration_days": item.duration_days,
                 "price_kopecks": item.price_kopecks,
             }
@@ -359,6 +360,7 @@ def _order(order: Order, checkout_url: str | None = None) -> dict:
         "order_id": order.id,
         "status": order.status,
         "plan_code": order.plan_code,
+        "access_tier": order.access_tier,
         "amount_kopecks": order.amount_kopecks,
         "currency": order.currency,
         "checkout_url": checkout_url,
@@ -375,6 +377,7 @@ def _customer(customer: Customer, *, include_private: bool = True) -> dict:
         "core_user_id": customer.core_user_id,
         "entitlement_status": customer.entitlement_status,
         "entitlement_expires_at": customer.entitlement_expires_at,
+        "access_tier": customer.access_tier,
         "has_subscription": bool(customer.subscription_url),
     }
     if include_private:

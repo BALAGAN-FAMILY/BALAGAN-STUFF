@@ -99,6 +99,25 @@ def test_non_ascii_profile_title_is_safe_for_http_headers() -> None:
     assert base64.b64decode(encoded).decode("utf-8") == "БАЛАГАН"
 
 
+def test_happ_headers_include_actual_unlimited_traffic_counters() -> None:
+    expiry = datetime(2026, 9, 1, tzinfo=UTC)
+    headers = happ_headers(
+        status="active",
+        expires_at=expiry,
+        profile_title="BALAGAN VPN",
+        update_interval_hours=1,
+        support_url=None,
+        web_page_url=None,
+        announcement=None,
+        upload_bytes=123,
+        download_bytes=456,
+    )
+
+    assert headers["subscription-userinfo"] == (
+        f"upload=123; download=456; total=0; expire={int(expiry.timestamp())}"
+    )
+
+
 def test_happ_routing_profile_directs_only_requested_ru_categories() -> None:
     link = build_happ_routing_link(
         profile_name="BALAGAN · РФ напрямую",
@@ -115,6 +134,10 @@ def test_happ_routing_profile_directs_only_requested_ru_categories() -> None:
         "geosite:category-bank-ru",
         "geosite:category-gov-ru",
         "geosite:vk",
+        "geosite:yandex",
+        "geosite:ozon",
+        "geosite:wildberries",
+        "domain:twinby.com",
     ]
     assert "geoip:ru" not in profile["DirectIp"]
     assert "geosite:category-ru" not in profile["DirectSites"]
@@ -192,6 +215,10 @@ def test_subscription_endpoint_returns_happ_card_and_friendly_names(
         "geosite:category-bank-ru",
         "geosite:category-gov-ru",
         "geosite:vk",
+        "geosite:yandex",
+        "geosite:ozon",
+        "geosite:wildberries",
+        "domain:twinby.com",
     ]
     assert f"expire={int(expiry.timestamp())}" in response.headers[
         "subscription-userinfo"

@@ -23,6 +23,7 @@ from .models import (
     Node,
     NodeReport,
     Subscription,
+    TrafficCounter,
     User,
     UserAssignment,
     utcnow,
@@ -33,6 +34,7 @@ TERMINAL_COMMAND_STATES = frozenset({"succeeded", "failed", "expired"})
 SUCCESS_EFFECTS = frozenset(
     {"applied", "disabled", "enabled", "deleted", "already_absent"}
 )
+VALID_ACCESS_TIERS = frozenset({"standard", "regions"})
 
 
 class DomainError(RuntimeError):
@@ -77,6 +79,7 @@ class CoreService:
         self,
         *,
         expires_at: datetime | None = None,
+        access_tier: str = "regions",
         labels: dict[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> tuple[User, str]:
@@ -91,7 +94,13 @@ class CoreService:
                     previous.encrypted_token
                 )
         normalized_expiry = self._future_expiry(expires_at) if expires_at else None
-        user = User(status="active", generation=1, expires_at=normalized_expiry)
+        normalized_tier = self._access_tier(access_tier)
+        user = User(
+            status="active",
+            generation=1,
+            expires_at=normalized_expiry,
+            access_tier=normalized_tier,
+        )
         raw_token = secrets.token_urlsafe(32)
         user.subscription = Subscription(
             token_hash=token_hash(raw_token), status="active"
@@ -111,6 +120,7 @@ class CoreService:
                 ),
                 "labels": labels or {},
             },
+            eligibility=True,
         )
         self._audit(
             "api", "user.create", "user", user.id, None, {"status": user.status}
@@ -132,24 +142,41 @@ class CoreService:
         user_id: str,
         *,
         expires_at: datetime,
+        access_tier: str = "regions",
         labels: dict[str, str] | None = None,
     ) -> User:
         user = self._user(user_id)
         if user.status in {"deleting", "deleted"}:
             raise InvalidTransition(f"cannot renew user in {user.status}")
         normalized_expiry = self._future_expiry(expires_at)
-        if user.status == "active" and user.expires_at == normalized_expiry:
+        normalized_tier = self._access_tier(access_tier)
+        if (
+            user.status == "active"
+            and user.expires_at == normalized_expiry
+            and user.access_tier == normalized_tier
+        ):
             return user
 
         before = {
             "status": user.status,
             "expires_at": timestamp(user.expires_at) if user.expires_at else None,
+            "access_tier": user.access_tier,
         }
+        tier_changed = user.access_tier != normalized_tier
         user.status = "active"
         user.expires_at = normalized_expiry
+        user.access_tier = normalized_tier
         user.suspended_at = None
         user.deletion_due_at = None
         user.subscription.status = "active"
+        if tier_changed:
+            self._fanout(
+                user,
+                command_type="user.delete",
+                desired_status="deleted",
+                eligibility=False,
+                existing_only=True,
+            )
         self._fanout(
             user,
             command_type="user.upsert",
@@ -161,6 +188,7 @@ class CoreService:
                 "expires_at": timestamp(normalized_expiry),
                 "labels": labels or {},
             },
+            eligibility=True,
         )
         self._audit(
             "api",
@@ -168,7 +196,11 @@ class CoreService:
             "user",
             user.id,
             before,
-            {"status": user.status, "expires_at": timestamp(normalized_expiry)},
+            {
+                "status": user.status,
+                "expires_at": timestamp(normalized_expiry),
+                "access_tier": user.access_tier,
+            },
         )
         self.session.commit()
         return user
@@ -185,7 +217,12 @@ class CoreService:
         user.suspended_at = moment
         user.deletion_due_at = moment + timedelta(days=30)
         user.subscription.status = "suspended"
-        self._fanout(user, command_type="user.disable", desired_status="suspended")
+        self._fanout(
+            user,
+            command_type="user.disable",
+            desired_status="suspended",
+            existing_only=True,
+        )
         self._audit(
             "api", "user.suspend", "user", user.id, before, {"status": user.status}
         )
@@ -203,7 +240,12 @@ class CoreService:
         user.suspended_at = None
         user.deletion_due_at = None
         user.subscription.status = "active"
-        self._fanout(user, command_type="user.enable", desired_status="active")
+        self._fanout(
+            user,
+            command_type="user.enable",
+            desired_status="active",
+            eligibility=True,
+        )
         self._audit(
             "api", "user.enable", "user", user.id, before, {"status": user.status}
         )
@@ -225,6 +267,7 @@ class CoreService:
                 "expires_at": timestamp(user.expires_at) if user.expires_at else None,
                 "labels": {},
             },
+            eligibility=True,
         )
         self._audit(
             "api",
@@ -255,6 +298,7 @@ class CoreService:
                     ),
                     "labels": {},
                 },
+                eligibility=True,
             )
             self._audit(
                 "operator",
@@ -278,7 +322,12 @@ class CoreService:
         ).all()
         for user in users:
             user.status = "deleting"
-            self._fanout(user, command_type="user.delete", desired_status="deleted")
+            self._fanout(
+                user,
+                command_type="user.delete",
+                desired_status="deleted",
+                existing_only=True,
+            )
             self._audit(
                 "retention",
                 "user.delete.request",
@@ -311,7 +360,12 @@ class CoreService:
         if user.status not in {"suspended", "deleting"}:
             raise InvalidTransition("user must be suspended before final deletion")
         user.status = "deleting"
-        self._fanout(user, command_type="user.delete", desired_status="deleted")
+        self._fanout(
+            user,
+            command_type="user.delete",
+            desired_status="deleted",
+            existing_only=True,
+        )
         self._finalize_deleted_if_complete(user)
         self.session.commit()
         return user
@@ -416,6 +470,123 @@ class CoreService:
             node.versions = payload
         self.session.commit()
 
+    def update_traffic_report(self, node_id: str, payload: dict[str, Any]) -> None:
+        node = self._node(node_id)
+        sequence = int(payload.get("sequence", 0))
+        counter_epoch = str(payload.get("counter_epoch") or "")
+        if sequence < 1:
+            raise InvalidTransition("traffic report sequence must be positive")
+        if not counter_epoch:
+            raise InvalidTransition("traffic report counter_epoch is required")
+        report = self.session.scalar(
+            select(NodeReport).where(
+                NodeReport.node_id == node_id,
+                NodeReport.report_type == "traffic_report",
+            )
+        )
+        if (
+            report is not None
+            and report.payload.get("counter_epoch") == counter_epoch
+            and sequence <= report.sequence
+        ):
+            return
+
+        inbounds = {
+            inbound.instance_id: inbound
+            for inbound in self.session.scalars(
+                select(InboundInstance).where(InboundInstance.node_id == node_id)
+            ).all()
+        }
+        seen: set[tuple[str, str]] = set()
+        for raw in payload.get("samples") or []:
+            if not isinstance(raw, dict):
+                continue
+            instance_id = raw.get("inbound_instance_id")
+            user_id = raw.get("user_id")
+            upload = raw.get("upload_bytes")
+            download = raw.get("download_bytes")
+            key = (str(instance_id), str(user_id))
+            inbound = inbounds.get(str(instance_id))
+            assignment = (
+                self.session.scalar(
+                    select(UserAssignment.id).where(
+                        UserAssignment.user_id == str(user_id),
+                        UserAssignment.inbound_instance_id == inbound.id,
+                        UserAssignment.actual_status != "deleted",
+                    )
+                )
+                if inbound is not None
+                else None
+            )
+            if (
+                key in seen
+                or inbound is None
+                or assignment is None
+                or not isinstance(upload, int)
+                or isinstance(upload, bool)
+                or upload < 0
+                or not isinstance(download, int)
+                or isinstance(download, bool)
+                or download < 0
+            ):
+                continue
+            seen.add(key)
+            counter = self.session.scalar(
+                select(TrafficCounter).where(
+                    TrafficCounter.user_id == str(user_id),
+                    TrafficCounter.inbound_instance_id == inbound.id,
+                )
+            )
+            if counter is None:
+                counter = TrafficCounter(
+                    user_id=str(user_id),
+                    inbound_instance_id=inbound.id,
+                    last_upload_bytes=upload,
+                    last_download_bytes=download,
+                    upload_bytes=upload,
+                    download_bytes=download,
+                )
+                self.session.add(counter)
+            else:
+                counter.upload_bytes += (
+                    upload - counter.last_upload_bytes
+                    if upload >= counter.last_upload_bytes
+                    else upload
+                )
+                counter.download_bytes += (
+                    download - counter.last_download_bytes
+                    if download >= counter.last_download_bytes
+                    else download
+                )
+                counter.last_upload_bytes = upload
+                counter.last_download_bytes = download
+
+        if report is None:
+            self.session.add(
+                NodeReport(
+                    node_id=node_id,
+                    report_type="traffic_report",
+                    sequence=sequence,
+                    payload=payload,
+                )
+            )
+        else:
+            report.sequence = sequence
+            report.payload = payload
+            report.observed_at = utcnow()
+        node.last_seen = utcnow()
+        self.session.commit()
+
+    def user_traffic(self, user_id: str) -> tuple[int, int]:
+        rows = self.session.execute(
+            select(TrafficCounter.upload_bytes, TrafficCounter.download_bytes).where(
+                TrafficCounter.user_id == user_id
+            )
+        ).all()
+        return sum(row.upload_bytes for row in rows), sum(
+            row.download_bytes for row in rows
+        )
+
     def mark_stale_nodes_offline(
         self, *, now: datetime | None = None, offline_after_seconds: int = 90
     ) -> int:
@@ -491,6 +662,14 @@ class CoreService:
                 if status in SUCCESS_EFFECTS
                 else status
             )
+            if assignment.actual_status == "deleted":
+                for config in self.session.scalars(
+                    select(ClientConfig).where(
+                        ClientConfig.assignment_id == assignment.id,
+                        ClientConfig.published.is_(True),
+                    )
+                ):
+                    config.published = False
         for item in payload.get("client_configs", []):
             assignment = assignments.get(str(item.get("inbound_instance_id")))
             if assignment is None or assignment.actual_status != "active":
@@ -574,6 +753,7 @@ class CoreService:
                 profile=profile,
             )
             for content, node_name, instance_id, profile in rows
+            if self._profile_allowed(user.access_tier, profile)
         ]
 
     def desired_state(self, node_id: str) -> dict[str, Any]:
@@ -668,6 +848,8 @@ class CoreService:
         command_type: str,
         desired_status: str,
         user_payload: dict[str, Any] | None = None,
+        eligibility: bool | None = None,
+        existing_only: bool = False,
     ) -> None:
         nodes = self.session.scalars(select(Node).where(Node.status == "active")).all()
         for node in nodes:
@@ -688,6 +870,25 @@ class CoreService:
                 for inbound in inbounds
                 if required_operation in inbound.operations
             ]
+            if eligibility is not None:
+                inbounds = [
+                    inbound
+                    for inbound in inbounds
+                    if self._profile_allowed(user.access_tier, inbound.profile)
+                    is eligibility
+                ]
+            if existing_only:
+                assigned_ids = set(
+                    self.session.scalars(
+                        select(UserAssignment.inbound_instance_id).where(
+                            UserAssignment.user_id == user.id,
+                            UserAssignment.user_generation == user.generation,
+                        )
+                    )
+                )
+                inbounds = [
+                    inbound for inbound in inbounds if inbound.id in assigned_ids
+                ]
             if not inbounds:
                 continue
             node.desired_revision += 1
@@ -724,6 +925,8 @@ class CoreService:
         users = self.session.scalars(select(User).where(User.status == "active")).all()
         for user in users:
             if "user.create" not in inbound.operations:
+                continue
+            if not self._profile_allowed(user.access_tier, inbound.profile):
                 continue
             existing = self.session.scalar(
                 select(UserAssignment).where(
@@ -809,6 +1012,16 @@ class CoreService:
         return command
 
     @staticmethod
+    def _access_tier(value: str) -> str:
+        if value not in VALID_ACCESS_TIERS:
+            raise InvalidTransition("access_tier must be standard or regions")
+        return value
+
+    @staticmethod
+    def _profile_allowed(access_tier: str, profile: str) -> bool:
+        return access_tier == "regions" or profile != "xhttp-cdn"
+
+    @staticmethod
     def _future_expiry(value: datetime) -> datetime:
         if value.tzinfo is None or value.utcoffset() is None:
             raise InvalidTransition("expires_at must include a timezone")
@@ -819,6 +1032,8 @@ class CoreService:
         return normalized
 
     def _finalize_deleted_if_complete(self, user: User) -> None:
+        if user.status != "deleting":
+            return
         assignments = self.session.scalars(
             select(UserAssignment).where(
                 UserAssignment.user_id == user.id,

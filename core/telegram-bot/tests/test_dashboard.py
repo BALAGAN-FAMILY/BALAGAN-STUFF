@@ -4,10 +4,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
-from balagan_bot.dashboard import Dashboard
-from balagan_bot.keyboards import main_menu
+from balagan_bot.dashboard import Dashboard, MessagePair
 from balagan_bot.main import sync_profile
-from balagan_bot.texts import PRE_START_DESCRIPTION, WELCOME
+from balagan_bot.texts import PRE_START_DESCRIPTION
 
 
 @dataclass
@@ -60,7 +59,7 @@ class FakeBot:
         self.description = description
 
 
-async def test_dashboard_keeps_two_messages_across_restart(tmp_path: Path) -> None:
+async def test_dashboard_keeps_one_message_across_restart(tmp_path: Path) -> None:
     path = tmp_path / "ui-state.sqlite3"
     bot = FakeBot()
     incoming = FakeSentMessage(bot, 123, 100)
@@ -68,36 +67,32 @@ async def test_dashboard_keeps_two_messages_across_restart(tmp_path: Path) -> No
     await dashboard.reset(
         incoming,
         123,
-        welcome_text=WELCOME,
-        welcome_markup=main_menu(),
         current_text="Главное меню",
     )
     first = dashboard.get(123)
     assert first is not None
-    assert len(bot.sent) == 2
-    assert first.welcome_message_id != first.current_message_id
+    assert len(bot.sent) == 1
+    assert first.welcome_message_id == first.current_message_id
 
     restarted = Dashboard(str(path))
     await restarted.show_from_message(incoming, 123, "Мой VPN")
-    assert len(bot.sent) == 2
+    assert len(bot.sent) == 1
     assert bot.edited[-1] == (123, first.current_message_id, "Мой VPN")
 
     await restarted.reset(
         incoming,
         123,
-        welcome_text=WELCOME,
-        welcome_markup=main_menu(),
         current_text="Главное меню снова",
     )
     assert bot.deleted == []
-    assert len(bot.sent) == 2
+    assert len(bot.sent) == 1
     second = restarted.get(123)
     assert second is not None
     assert second == first
-    assert second.welcome_message_id != second.current_message_id
+    assert second.welcome_message_id == second.current_message_id
 
 
-async def test_notification_bootstraps_pair_instead_of_third_message(
+async def test_notification_bootstraps_single_message(
     tmp_path: Path,
 ) -> None:
     bot = FakeBot()
@@ -107,16 +102,31 @@ async def test_notification_bootstraps_pair_instead_of_third_message(
         456,
         456,
         "VPN готов",
-        welcome_text=WELCOME,
-        welcome_markup=main_menu(),
     )
-    assert [item[2] for item in bot.sent] == [WELCOME, "VPN готов"]
+    assert [item[2] for item in bot.sent] == ["VPN готов"]
 
     await dashboard.show(bot, 456, 456, "Подписка продлена")
-    assert len(bot.sent) == 2
+    assert len(bot.sent) == 1
     pair = dashboard.get(456)
     assert pair is not None
     assert bot.edited[-1] == (456, pair.current_message_id, "Подписка продлена")
+
+
+async def test_reset_migrates_old_pair_to_single_current_message(
+    tmp_path: Path,
+) -> None:
+    bot = FakeBot()
+    incoming = FakeSentMessage(bot, 789, 100)
+    dashboard = Dashboard(str(tmp_path / "ui-state.sqlite3"))
+    dashboard._save(MessagePair(789, 789, 10, 11))
+
+    await dashboard.reset(incoming, 789, current_text="Главное меню")
+
+    assert bot.deleted == [(789, 10)]
+    assert bot.edited[-1] == (789, 11, "Главное меню")
+    stored = dashboard.get(789)
+    assert stored is not None
+    assert stored.welcome_message_id == stored.current_message_id == 11
 
 
 async def test_profile_description_is_synchronized() -> None:

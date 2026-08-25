@@ -24,6 +24,7 @@ KNOWN_MESSAGE_TYPES = frozenset(
         "heartbeat",
         "capability_report",
         "version_report",
+        "traffic_report",
         "command",
         "command_ack",
         "command_result",

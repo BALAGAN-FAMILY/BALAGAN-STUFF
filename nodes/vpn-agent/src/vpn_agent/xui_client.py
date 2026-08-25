@@ -156,6 +156,42 @@ class XUIClient:
                 return client
         return None
 
+    def list_client_traffic(self, inbound_id: int) -> list[dict[str, Any]]:
+        """Return non-negative absolute counters keyed by the client UUID.
+
+        3x-ui exposes counters in ``clientStats`` and client identities in the
+        inbound settings.  We deliberately join both collections here instead
+        of trusting a free-form email from the statistics response.
+        """
+
+        inbound = self.get_inbound(inbound_id)
+        settings = inbound.get("settings")
+        if isinstance(settings, str):
+            try:
+                settings = json.loads(settings) if settings else {}
+            except json.JSONDecodeError:
+                settings = {}
+        clients = list((settings or {}).get("clients") or [])
+        uuid_by_email = {
+            str(client.get("email")): str(client["id"])
+            for client in clients
+            if client.get("email") and client.get("id")
+        }
+        result: list[dict[str, Any]] = []
+        for stats in inbound.get("clientStats") or []:
+            email = str(stats.get("email") or "")
+            client_id = uuid_by_email.get(email)
+            if client_id is None:
+                continue
+            result.append(
+                {
+                    "uuid": client_id,
+                    "upload_bytes": max(0, int(stats.get("up") or 0)),
+                    "download_bytes": max(0, int(stats.get("down") or 0)),
+                }
+            )
+        return result
+
     # -- client CRUD ----------------------------------------------------------
 
     def add_client(

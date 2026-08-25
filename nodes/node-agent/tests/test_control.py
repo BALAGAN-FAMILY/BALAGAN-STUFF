@@ -27,6 +27,9 @@ class FakeAdapter:
     async def info(self) -> dict:
         return {"agent_version": "0.1.0"}
 
+    async def traffic(self) -> list[dict]:
+        return []
+
     async def execute(self, command_type: str, user_id: str) -> AdapterResult:
         self.events.append(f"effect:{self.instance_id}")
         return AdapterResult("applied", f"vless://{user_id}@{self.instance_id}.example")
@@ -121,7 +124,12 @@ async def test_control_channel_sends_durable_ack_before_effect(
     await client.run_once(__import__("asyncio").Event())
 
     types = [message["type"] for message in websocket.sent]
-    assert types[:3] == ["hello", "capability_report", "version_report"]
+    assert types[:4] == [
+        "hello",
+        "capability_report",
+        "version_report",
+        "traffic_report",
+    ]
     assert "command_ack" in types
     assert "command_result" in types
     assert events.index("send:command_ack") < events.index(

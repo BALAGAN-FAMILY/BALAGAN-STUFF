@@ -4,8 +4,6 @@ from aiogram.types import (
     CopyTextButton,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    KeyboardButton,
-    ReplyKeyboardMarkup,
 )
 
 from .billing_client import Plan
@@ -14,22 +12,48 @@ _HAPP_URL = "https://happ.info/"
 _HIDDIFY_URL = "https://hiddify.com/app/"
 
 
-def main_menu(*, is_admin: bool = False) -> ReplyKeyboardMarkup:
-    rows = [
-        [KeyboardButton(text="💳 Оплата")],
-        [KeyboardButton(text="🌐 Мой VPN")],
+def main_menu(
+    *, is_admin: bool = False, subscription_url: str | None = None
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if subscription_url:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="📋 Скопировать подписку",
+                    copy_text=CopyTextButton(text=subscription_url),
+                )
+            ]
+        )
+    rows.extend(
         [
-            KeyboardButton(text="📱 Инструкция"),
-            KeyboardButton(text="💬 Поддержка"),
-        ],
-        [KeyboardButton(text="❔ FAQ")],
-    ]
+            [
+                InlineKeyboardButton(text="💳 Оплата", callback_data="goto:buy"),
+                InlineKeyboardButton(text="🌐 Мой VPN", callback_data="goto:my"),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="📱 Инструкция", callback_data="goto:help"
+                ),
+                InlineKeyboardButton(
+                    text="💬 Поддержка", callback_data="goto:support"
+                ),
+            ],
+            [InlineKeyboardButton(text="❔ FAQ", callback_data="goto:faq")],
+        ]
+    )
     if is_admin:
-        rows.append([KeyboardButton(text="🛠 Админ")])
-    return ReplyKeyboardMarkup(
-        keyboard=rows,
-        resize_keyboard=True,
-        input_field_placeholder="Выберите раздел",
+        rows.append(
+            [InlineKeyboardButton(text="🛠 Админ", callback_data="admin:menu")]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def main_only() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")]
+        ]
     )
 
 
@@ -55,6 +79,7 @@ def admin_panel() -> InlineKeyboardMarkup:
                     text="⛔ Остановить доступ", callback_data="admin:suspend"
                 ),
             ],
+            [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")],
         ]
     )
 
@@ -138,7 +163,13 @@ def admin_suspend_confirmation(telegram_id: int) -> InlineKeyboardMarkup:
 
 
 def plan_buttons(plans: list[Plan]) -> InlineKeyboardMarkup:
-    ordered = sorted(plans, key=lambda item: item.duration_days)
+    ordered = sorted(
+        plans,
+        key=lambda item: (
+            0 if item.access_tier == "standard" else 1,
+            item.duration_days,
+        ),
+    )
     rows: list[list[InlineKeyboardButton]] = []
     for plan in ordered:
         discount = _discount(plan, ordered)
@@ -151,6 +182,9 @@ def plan_buttons(plans: list[Plan]) -> InlineKeyboardMarkup:
                 )
             ]
         )
+    rows.append(
+        [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")]
+    )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -163,6 +197,7 @@ def test_payment(order_id: str) -> InlineKeyboardMarkup:
                     callback_data=f"testpay:{order_id}",
                 )
             ],
+            [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")],
         ]
     )
 
@@ -182,23 +217,26 @@ def payment(order_id: str, checkout_url: str) -> InlineKeyboardMarkup:
                     callback_data=f"paycheck:{order_id}",
                 )
             ],
+            [InlineKeyboardButton(text="« Тарифы", callback_data="goto:buy")],
         ]
     )
 
 
 def my_vpn(subscription_url: str | None) -> InlineKeyboardMarkup | None:
-    if not subscription_url:
-        return None
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
+    rows: list[list[InlineKeyboardButton]] = []
+    if subscription_url:
+        rows.append(
             [
                 InlineKeyboardButton(
                     text="📋 Скопировать подписку",
                     copy_text=CopyTextButton(text=subscription_url),
                 )
             ]
-        ]
+        )
+    rows.append(
+        [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")]
     )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def subscription_button(url: str) -> InlineKeyboardMarkup:
@@ -210,6 +248,7 @@ def subscription_button(url: str) -> InlineKeyboardMarkup:
                     copy_text=CopyTextButton(text=url),
                 )
             ],
+            [InlineKeyboardButton(text="Главное меню", callback_data="goto:main")],
         ]
     )
 
@@ -219,14 +258,25 @@ def apps() -> InlineKeyboardMarkup:
         inline_keyboard=[
             [InlineKeyboardButton(text="Happ · все платформы", url=_HAPP_URL)],
             [InlineKeyboardButton(text="Hiddify · все платформы", url=_HIDDIFY_URL)],
+            [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")],
         ]
     )
 
 
 def _discount(plan: Plan, plans: list[Plan]) -> int:
-    base = next((item for item in plans if item.code == "m1"), None)
+    base = next(
+        (
+            item
+            for item in plans
+            if item.access_tier == plan.access_tier and item.duration_days == 30
+        ),
+        None,
+    )
     if base is None or base.code == plan.code:
         return 0
-    base_month = base.price_kopecks / max(base.duration_days / 30, 1)
-    plan_month = plan.price_kopecks / max(plan.duration_days / 30, 1)
-    return max(0, round((1 - plan_month / base_month) * 100))
+    months = {30: 1, 90: 3, 365: 12}.get(plan.duration_days)
+    if months is None:
+        months = max(1, round(plan.duration_days / 30))
+    full_price = base.price_kopecks * months
+    discount_numerator = max(0, full_price - plan.price_kopecks) * 100
+    return (discount_numerator + full_price - 1) // full_price

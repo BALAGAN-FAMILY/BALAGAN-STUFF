@@ -17,6 +17,7 @@ class Plan:
     display_name: str
     duration_days: int
     price_kopecks: int
+    access_tier: str = "regions"
 
     @property
     def price_rubles(self) -> int:

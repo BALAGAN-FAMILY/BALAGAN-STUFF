@@ -56,7 +56,14 @@ def main_menu(customer: dict | None) -> str:
         lines.extend(["Статус: ✅ активен", f"До: {_expiry(customer)}"])
     else:
         lines.append("Статус: подписки пока нет")
-    lines.extend(["", "Сервер: 🇳🇱 Нидерланды", "Подключения: XHTTP · gRPC · VLESS"])
+    tier = customer.get("access_tier") if customer else None
+    tier_name = "Для регионов" if tier == "regions" else "Обычный VPN"
+    lines.append("")
+    if _active(customer):
+        lines.append(f"Тариф: {tier_name}")
+    lines.extend(
+        ["Сервер: 🇳🇱 Нидерланды", "Подключения: XHTTP · gRPC · VLESS"]
+    )
     return "\n".join(lines)
 
 
@@ -73,8 +80,9 @@ def my_vpn(customer: dict | None) -> str:
         "<b>Подписка BALAGAN</b>\n\n"
         "Статус: ✅ активна\n"
         f"Действует до: <b>{_expiry(customer)}</b>\n\n"
+        f"Тариф: <b>{_tier_name(customer)}</b>\n"
         "🇳🇱 Нидерланды\n"
-        "⚡ XHTTP · gRPC · VLESS TCP\n\n"
+        f"⚡ {_tier_profiles(customer)}\n\n"
         "Ссылка подписки персональная — не пересылайте её другим."
     )
 
@@ -82,8 +90,13 @@ def my_vpn(customer: dict | None) -> str:
 def choose_plan() -> str:
     return (
         "<b>Выберите тариф</b>\n\n"
-        "Один доступ включает все доступные протоколы и автоматические обновления "
-        "подписки."
+        "<b>Обычный VPN · от 200 ₽</b>\n"
+        "Три подключения Нидерландов без CDN. Подходит для Wi‑Fi и обычного "
+        "мобильного интернета.\n\n"
+        "<b>Для регионов · от 300 ₽</b>\n"
+        "Включает все подключения и дополнительный CDN-профиль «Белые списки». "
+        "Он может работать стабильнее на мобильном интернете в городах с "
+        "ограничениями связи."
     )
 
 
@@ -93,6 +106,7 @@ def payment(plan: Plan) -> str:
         f"<b>BALAGAN — {html.escape(plan.display_name)}</b>\n\n"
         f"Стоимость: <b>{plan.price_rubles} ₽</b>\n"
         f"Период: {plan.duration_days} дней · примерно {monthly:.0f} ₽/мес.\n\n"
+        f"{_plan_description(plan)}\n\n"
         "Нажмите «Перейти к оплате». Платёж откроется на защищённой странице "
         "ЮKassa. После оплаты вернитесь в бот и нажмите «Проверить оплату».\n\n"
         "Доступ также активируется автоматически, даже если не нажимать проверку."
@@ -250,6 +264,26 @@ def active_subscription_url(customer: dict | None) -> str | None:
     if not _active(customer):
         return None
     return customer.get("subscription_url") if customer else None
+
+
+def _tier_name(customer: dict) -> str:
+    return "Для регионов" if customer.get("access_tier") == "regions" else "Обычный VPN"
+
+
+def _tier_profiles(customer: dict) -> str:
+    profiles = "XHTTP · gRPC · VLESS TCP"
+    if customer.get("access_tier") == "regions":
+        profiles += " · CDN"
+    return profiles
+
+
+def _plan_description(plan: Plan) -> str:
+    if plan.access_tier == "regions":
+        return (
+            "Все подключения, включая CDN-профиль для более устойчивой работы "
+            "на мобильном интернете при региональных ограничениях."
+        )
+    return "Три обычных подключения Нидерландов без CDN."
 
 
 def _active(customer: dict | None) -> bool:

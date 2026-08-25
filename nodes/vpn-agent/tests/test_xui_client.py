@@ -89,6 +89,39 @@ def test_find_client_parses_settings_string(client, requests_mock):
     assert not_found is None
 
 
+def test_list_client_traffic_joins_stats_to_uuid_and_clamps_negative_values(
+    client, requests_mock
+):
+    settings = json.dumps(
+        {
+            "clients": [
+                {"id": "uuid-1", "email": "client-one"},
+                {"id": "uuid-2", "email": "client-two"},
+            ]
+        }
+    )
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={
+            "success": True,
+            "obj": {
+                "id": 5,
+                "settings": settings,
+                "clientStats": [
+                    {"email": "client-one", "up": 12, "down": 34},
+                    {"email": "client-two", "up": -1, "down": None},
+                    {"email": "orphan", "up": 999, "down": 999},
+                ],
+            },
+        },
+    )
+
+    assert client.list_client_traffic(5) == [
+        {"uuid": "uuid-1", "upload_bytes": 12, "download_bytes": 34},
+        {"uuid": "uuid-2", "upload_bytes": 0, "download_bytes": 0},
+    ]
+
+
 def test_add_client_sends_expected_payload(client, requests_mock):
     requests_mock.post(_url("/panel/api/inbounds/addClient"), json={"success": True})
     client.add_client(5, "uuid-1", email="uuid-1")

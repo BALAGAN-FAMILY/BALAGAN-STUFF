@@ -86,6 +86,17 @@ class InfoResponse(BaseModel):
     security: str
 
 
+class TrafficSample(BaseModel):
+    uuid: str
+    upload_bytes: int
+    download_bytes: int
+
+
+class TrafficResponse(BaseModel):
+    success: bool = True
+    samples: list[TrafficSample]
+
+
 # ---------------------------------------------------------------------------
 # Приложение
 # ---------------------------------------------------------------------------
@@ -162,6 +173,24 @@ def create_app(settings: Settings, xui: XUIClient) -> FastAPI:
             network=inbound.network,
             security=inbound.security,
         )
+
+    @app.get(
+        "/traffic",
+        response_model=TrafficResponse,
+        dependencies=[Depends(verify_backend_token)],
+    )
+    async def traffic() -> TrafficResponse:
+        try:
+            samples = await asyncio.to_thread(
+                xui.list_client_traffic, settings.inbound.id
+            )
+        except XUIConnectionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)
+            ) from exc
+        except XUIAPIError as exc:
+            raise _map_xui_error(exc) from exc
+        return TrafficResponse(samples=[TrafficSample(**item) for item in samples])
 
     # -- /users ---------------------------------------------------------------
 

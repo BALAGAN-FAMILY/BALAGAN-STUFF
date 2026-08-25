@@ -13,8 +13,8 @@ from .billing_client import BillingClient, BillingError
 from .config import Settings, get_settings
 from .dashboard import Dashboard
 from .handlers import router
-from .keyboards import main_menu, subscription_button
-from .texts import PRE_START_DESCRIPTION, WELCOME, subscription_ready
+from .keyboards import subscription_button
+from .texts import PRE_START_DESCRIPTION, subscription_ready
 
 
 async def notification_worker(
@@ -72,8 +72,6 @@ async def deliver_notification(
             telegram_id,
             subscription_ready(payload.get("expires_at")),
             subscription_button(url),
-            welcome_text=WELCOME,
-            welcome_markup=main_menu(is_admin=telegram_id in settings.admin_ids),
         )
     await billing.acknowledge(item["notification_id"])
 

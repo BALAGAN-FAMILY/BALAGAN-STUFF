@@ -132,6 +132,7 @@ def build_router(
     ) -> UserResponse:
         user, raw_token = service(session).create_user(
             expires_at=request.expires_at,
+            access_tier=request.access_tier,
             labels=request.labels,
             idempotency_key=idempotency_key,
         )
@@ -191,7 +192,10 @@ def build_router(
     ) -> UserResponse:
         try:
             user = service(session).set_entitlement(
-                user_id, expires_at=request.expires_at, labels=request.labels
+                user_id,
+                expires_at=request.expires_at,
+                access_tier=request.access_tier,
+                labels=request.labels,
             )
             return _user_response(settings, user)
         except Exception as exc:
@@ -225,6 +229,7 @@ def build_router(
                 geoip_url=settings.subscription_geoip_url,
                 geosite_url=settings.subscription_geosite_url,
             )
+        upload_bytes, download_bytes = service(session).user_traffic(user.id)
         return Response(
             content="\n".join(contents) + ("\n" if contents else ""),
             media_type="text/plain; charset=utf-8",
@@ -237,6 +242,8 @@ def build_router(
                 web_page_url=settings.subscription_web_page_url,
                 announcement=settings.subscription_announcement,
                 routing_link=routing_link,
+                upload_bytes=upload_bytes,
+                download_bytes=download_bytes,
             ),
         )
 
@@ -308,7 +315,11 @@ def build_router(
                     payload={
                         "connection_id": str(uuid.uuid4()),
                         "selected_api_version": "1.0",
-                        "enabled_features": ["commands.v1", "desired_state.full"],
+                        "enabled_features": [
+                            "commands.v1",
+                            "desired_state.full",
+                            "traffic.absolute.v1",
+                        ],
                         "heartbeat_interval_seconds": (
                             settings.heartbeat_interval_seconds
                         ),
@@ -342,6 +353,8 @@ def build_router(
                             core.update_capabilities(node_id, payload)
                         elif message_type in {"heartbeat", "version_report"}:
                             core.update_node_report(node_id, str(message_type), payload)
+                        elif message_type == "traffic_report":
+                            core.update_traffic_report(node_id, payload)
                         elif message_type == "command_ack":
                             core.accept_command_ack(node_id, payload)
                         elif message_type == "command_result":
@@ -409,6 +422,7 @@ def _user_response(
         user_id=user.id,
         status=user.status,
         generation=user.generation,
+        access_tier=user.access_tier,
         expires_at=user.expires_at,
         subscription_url=f"{settings.public_url}/subscriptions/{token_fragment}",
         subscription_token=raw_token,

@@ -19,13 +19,21 @@ Core читает только опубликованные `client_configs`, р
 |---|---|
 | `profile-title` | Название карточки `BALAGAN VPN` |
 | `profile-update-interval` | Обновление списка раз в час |
-| `subscription-userinfo` | Точный срок действия из `users.expires_at` |
+| `subscription-userinfo` | Срок действия и накопленные `upload/download`; `total=0` означает безлимит |
 | `support-url` | Telegram-кнопка поддержки |
 | `profile-web-page-url` | Кнопка управления подпиской |
 | `announce` | Короткое сообщение под карточкой |
 | `routing` | Автоматически активируемый split-routing профиль Happ |
 
-Трафик помечен как безлимитный (`total=0`). Технические параметры `Provider
+Трафик помечен как безлимитный (`total=0`). Фактические счётчики берутся из
+`clientStats` 3x-ui: локальные inbound-агенты передают абсолютные значения Node
+Agent, Node Agent отправляет единый `traffic_report` по исходящему WSS, а Core
+идемпотентно накапливает разницу. Повтор одного sequence в рамках постоянного
+`counter_epoch` не учитывается, новый epoch после переустановки агента
+принимается, а снижение абсолютного значения трактуется как сброс локального
+счётчика.
+
+Технические параметры `Provider
 ID`, `subscription-autoconnect` и `hide-settings` намеренно не отправляются:
 они относятся к управляемым функциям Happ и не должны имитироваться без
 действующего Provider ID.
@@ -42,6 +50,12 @@ Core формирует стандартный `happ://routing/onadd/{base64}` �
 - `geosite:category-bank-ru` → direct;
 - `geosite:category-gov-ru` → direct;
 - `geosite:vk` → direct;
+- `geosite:yandex` → direct для Яндекс Карт, Go/Такси и остальных сервисов
+  экосистемы Яндекса;
+- `geosite:ozon` → direct;
+- `geosite:wildberries` → direct;
+- `domain:twinby.com` → direct для Twinby; отдельной upstream GeoSite-категории
+  у сервиса пока нет;
 - private/link-local/multicast сети → direct;
 - всё остальное благодаря `GlobalProxy=true` → выбранный VPN-профиль.
 

@@ -74,10 +74,12 @@ class BillingService:
         plan = self.session.get(Plan, plan_code)
         if plan is None or not plan.active:
             raise BillingError("plan not found")
+        self._ensure_tier_can_be_purchased(customer, plan.access_tier)
         order = Order(
             customer_id=customer.id,
             idempotency_key=idempotency_key,
             plan_code=plan.code,
+            access_tier=plan.access_tier,
             duration_days=plan.duration_days,
             amount_kopecks=plan.price_kopecks,
             provider=self.provider.name,
@@ -224,10 +226,12 @@ class BillingService:
         plan = self.session.get(Plan, plan_code)
         if plan is None or not plan.active:
             raise BillingError("plan not found")
+        self._ensure_tier_can_be_purchased(customer, plan.access_tier)
         order = Order(
             customer_id=customer.id,
             idempotency_key=idempotency_key,
             plan_code=plan.code,
+            access_tier=plan.access_tier,
             duration_days=plan.duration_days,
             amount_kopecks=plan.price_kopecks,
             provider="admin",
@@ -321,6 +325,27 @@ class BillingService:
             raise BillingError("notification not found")
         item.status = "sent"
         self.session.commit()
+
+    def _ensure_tier_can_be_purchased(
+        self, customer: Customer, requested_tier: str
+    ) -> None:
+        expiry = _aware(customer.entitlement_expires_at)
+        if (
+            customer.entitlement_status == "active"
+            and expiry is not None
+            and expiry > now_utc()
+            and customer.access_tier != requested_tier
+        ):
+            raise BillingError("access tier can only change after expiry")
+        reserved_tier = self.session.scalar(
+            select(Order.access_tier).where(
+                Order.customer_id == customer.id,
+                Order.status.in_(["pending", "paid", "provisioning", "retry_wait"]),
+                Order.access_tier != requested_tier,
+            )
+        )
+        if reserved_tier is not None:
+            raise BillingError("another access tier order is already pending")
 
     def admin_stats(self) -> dict[str, int]:
         moment = now_utc()
@@ -462,6 +487,7 @@ def process_one_job(
                     order_id=order.id,
                     telegram_id=customer.telegram_id,
                     expires_at=target,
+                    access_tier=order.access_tier,
                 )
                 customer.core_user_id = core_user.user_id
                 customer.subscription_url = core_user.subscription_url
@@ -470,6 +496,7 @@ def process_one_job(
                     user_id=customer.core_user_id,
                     order_id=order.id,
                     expires_at=target,
+                    access_tier=order.access_tier,
                 )
             if not customer.subscription_url or "<stable-token-redacted>" in (
                 customer.subscription_url
@@ -477,6 +504,7 @@ def process_one_job(
                 raise BillingError("customer subscription URL is unavailable")
             customer.entitlement_expires_at = target
             customer.entitlement_status = "active"
+            customer.access_tier = order.access_tier
             order.status = "active"
             order.last_error = None
             job.status = "done"

@@ -19,6 +19,10 @@ DIRECT_RU_GEOSITES = (
     "geosite:category-bank-ru",
     "geosite:category-gov-ru",
     "geosite:vk",
+    "geosite:yandex",
+    "geosite:ozon",
+    "geosite:wildberries",
+    "domain:twinby.com",
 )
 
 PRIVATE_NETWORKS = (
@@ -68,6 +72,8 @@ def happ_headers(
     web_page_url: str | None,
     announcement: str | None,
     routing_link: str | None = None,
+    upload_bytes: int = 0,
+    download_bytes: int = 0,
 ) -> dict[str, str]:
     headers = {
         "Cache-Control": "no-store",
@@ -82,7 +88,8 @@ def happ_headers(
             else expires_at.astimezone(UTC)
         )
         headers["subscription-userinfo"] = (
-            f"upload=0; download=0; total=0; expire={int(aware_expiry.timestamp())}"
+            f"upload={upload_bytes}; download={download_bytes}; total=0; "
+            f"expire={int(aware_expiry.timestamp())}"
         )
     if support_url:
         headers["support-url"] = support_url

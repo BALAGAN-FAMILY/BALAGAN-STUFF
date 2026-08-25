@@ -87,8 +87,11 @@ class FakeBilling:
             "entitlement_expires_at": (
                 datetime.now(UTC) + timedelta(days=30)
             ).isoformat(),
+            "access_tier": "regions",
         }
-        self.plan_data = [Plan("m1", "1 месяц", 30, 20_000)]
+        self.plan_data = [
+            Plan("reg_m1", "Регионы · 1 месяц", 30, 30_000, "regions")
+        ]
         self.grants = 0
         self.suspensions = 0
         self.orders = 0
@@ -208,17 +211,20 @@ async def test_all_public_message_scenarios_use_one_dashboard() -> None:
     settings = _settings()
 
     await start(_message("/start"), billing, settings, dashboard, state)
-    await menu(_message("/menu"), billing, dashboard, state)
+    await menu(_message("/menu"), billing, settings, dashboard, state)
     await plans(_message("💳 Оплата"), billing, dashboard, state)
     await my_vpn(_message("🌐 Мой VPN"), billing, dashboard, state)
     await instructions(_message("📱 Инструкция"), dashboard, state)
     await faq(_message("❔ FAQ"), dashboard, state)
     await support(_message("💬 Поддержка"), settings, dashboard, state)
     await terms_command(_message("/terms"), settings, dashboard, state)
-    await fallback(_message("unknown"), billing, dashboard, state)
+    await fallback(_message("unknown"), billing, settings, dashboard, state)
 
     assert len(dashboard.resets) == 1
-    assert dashboard.resets[0]["welcome_text"].startswith("👋")
+    assert dashboard.resets[0]["current_text"].startswith("<b>Главное меню")
+    assert dashboard.resets[0]["current_markup"].inline_keyboard[0][
+        0
+    ].copy_text is not None
     assert len(dashboard.messages) == 8
     assert dashboard.deleted == 9
 
@@ -230,7 +236,7 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
     settings = _settings()
     call = FakeCall(_callback_message())
 
-    await callback_main(call, billing, dashboard, state)
+    await callback_main(call, billing, settings, dashboard, state)
     await callback_plans(call, billing, dashboard)
     await callback_my_vpn(call, billing, dashboard)
     await callback_instructions(call, dashboard)
@@ -245,7 +251,7 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
 async def test_live_payment_is_available_to_public_user_and_can_be_checked() -> None:
     billing = FakeBilling()
     dashboard = FakeDashboard()
-    call = FakeCall(_callback_message(), "buy:m1")
+    call = FakeCall(_callback_message(), "buy:reg_m1")
 
     await buy(call, billing, dashboard)
 
@@ -279,7 +285,7 @@ async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:
         _message("123456789"), billing, settings, dashboard, state
     )
     await admin_grant_command(
-        _message("/grant 123456789 m1"), billing, settings, dashboard
+        _message("/grant 123456789 reg_m1"), billing, settings, dashboard
     )
 
     callback_message = _callback_message()
@@ -288,7 +294,7 @@ async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:
     audit_call = FakeCall(callback_message, "admin:audit")
     await admin_audit(audit_call, billing, settings, dashboard)
     grant_call = FakeCall(
-        callback_message, "admin:grant_plan:123456789:m1:intent1"
+        callback_message, "admin:grant_plan:123456789:reg_m1:intent1"
     )
     await admin_grant_plan(grant_call, billing, settings, dashboard)
     status_call = FakeCall(

@@ -42,6 +42,15 @@ async def _admin_customer(billing: BillingClient, query: str) -> dict | None:
     return await billing.admin_customer(query)
 
 
+def _main_keyboard(
+    customer: dict | None, settings: Settings, telegram_id: int
+):
+    return keyboards.main_menu(
+        is_admin=_admin(telegram_id, settings),
+        subscription_url=texts.active_subscription_url(customer),
+    )
+
+
 @router.message(CommandStart())
 async def start(
     message: Message,
@@ -56,6 +65,7 @@ async def start(
     assert user is not None
     await state.clear()
     await dashboard.delete_user_message(message)
+    customer = None
     try:
         await billing.register(user.id, user.username, user.full_name)
         customer = await billing.customer(user.id)
@@ -65,9 +75,8 @@ async def start(
     await dashboard.reset(
         message,
         user.id,
-        welcome_text=texts.WELCOME,
-        welcome_markup=keyboards.main_menu(is_admin=_admin(user.id, settings)),
         current_text=current,
+        current_markup=_main_keyboard(customer, settings, user.id),
     )
 
 
@@ -75,6 +84,7 @@ async def start(
 async def menu(
     message: Message,
     billing: BillingClient,
+    settings: Settings,
     dashboard: Dashboard,
     state: FSMContext,
 ) -> None:
@@ -85,7 +95,12 @@ async def menu(
     await state.clear()
     await dashboard.delete_user_message(message)
     customer = await _customer(billing, user.id)
-    await dashboard.show_from_message(message, user.id, texts.main_menu(customer))
+    await dashboard.show_from_message(
+        message,
+        user.id,
+        texts.main_menu(customer),
+        _main_keyboard(customer, settings, user.id),
+    )
 
 
 @router.message(Command("plans"))
@@ -105,7 +120,9 @@ async def plans(
     try:
         items = await billing.plans()
     except BillingError:
-        await dashboard.show_from_message(message, user.id, texts.error_unavailable())
+        await dashboard.show_from_message(
+            message, user.id, texts.error_unavailable(), keyboards.main_only()
+        )
         return
     await dashboard.show_from_message(
         message, user.id, texts.choose_plan(), keyboards.plan_buttons(items)
@@ -116,6 +133,7 @@ async def plans(
 async def callback_main(
     call: CallbackQuery,
     billing: BillingClient,
+    settings: Settings,
     dashboard: Dashboard,
     state: FSMContext,
 ) -> None:
@@ -124,7 +142,10 @@ async def callback_main(
     await state.clear()
     customer = await _customer(billing, call.from_user.id)
     await dashboard.show_from_callback(
-        call.message, call.from_user.id, texts.main_menu(customer)
+        call.message,
+        call.from_user.id,
+        texts.main_menu(customer),
+        _main_keyboard(customer, settings, call.from_user.id),
     )
     await call.answer()
 
@@ -206,7 +227,7 @@ async def check_payment(
         return
     status = order.get("status")
     checkout_url = order.get("checkout_url")
-    markup = None
+    markup = keyboards.main_only()
     if status == "pending" and checkout_url:
         markup = keyboards.payment(order_id, checkout_url)
     await dashboard.show_from_callback(
@@ -237,7 +258,10 @@ async def confirm_test_payment(
         await call.answer("Не удалось подтвердить тестовую оплату", show_alert=True)
         return
     await dashboard.show_from_callback(
-        call.message, call.from_user.id, texts.payment_accepted()
+        call.message,
+        call.from_user.id,
+        texts.payment_accepted(),
+        keyboards.main_only(),
     )
     await call.answer("Тестовая оплата подтверждена")
 
@@ -313,14 +337,16 @@ async def faq(message: Message, dashboard: Dashboard, state: FSMContext) -> None
     assert user is not None
     await state.clear()
     await dashboard.delete_user_message(message)
-    await dashboard.show_from_message(message, user.id, texts.FAQ)
+    await dashboard.show_from_message(
+        message, user.id, texts.FAQ, keyboards.main_only()
+    )
 
 
 @router.callback_query(F.data == "goto:faq")
 async def callback_faq(call: CallbackQuery, dashboard: Dashboard) -> None:
     if isinstance(call.message, Message):
         await dashboard.show_from_callback(
-            call.message, call.from_user.id, texts.FAQ
+            call.message, call.from_user.id, texts.FAQ, keyboards.main_only()
         )
     await call.answer()
 
@@ -341,7 +367,10 @@ async def support(
     await state.clear()
     await dashboard.delete_user_message(message)
     await dashboard.show_from_message(
-        message, user.id, texts.support(settings.support_url)
+        message,
+        user.id,
+        texts.support(settings.support_url),
+        keyboards.main_only(),
     )
 
 
@@ -354,6 +383,7 @@ async def callback_support(
             call.message,
             call.from_user.id,
             texts.support(settings.support_url),
+            keyboards.main_only(),
         )
     await call.answer()
 
@@ -372,7 +402,7 @@ async def terms_command(
     await state.clear()
     await dashboard.delete_user_message(message)
     await dashboard.show_from_message(
-        message, user.id, texts.terms(settings.terms_url)
+        message, user.id, texts.terms(settings.terms_url), keyboards.main_only()
     )
 
 
@@ -391,7 +421,9 @@ async def admin_menu_message(
     await dashboard.delete_user_message(message)
     await state.clear()
     if not _admin(user.id, settings):
-        await dashboard.show_from_message(message, user.id, "⛔ Доступ запрещён.")
+        await dashboard.show_from_message(
+            message, user.id, "⛔ Доступ запрещён.", keyboards.main_only()
+        )
         return
     await dashboard.show_from_message(
         message, user.id, texts.admin_menu(), keyboards.admin_panel()
@@ -519,7 +551,9 @@ async def admin_search_finish(
     await dashboard.delete_user_message(message)
     await state.clear()
     if not _admin(user.id, settings):
-        await dashboard.show_from_message(message, user.id, "⛔ Доступ запрещён.")
+        await dashboard.show_from_message(
+            message, user.id, "⛔ Доступ запрещён.", keyboards.main_only()
+        )
         return
     try:
         customer = await _admin_customer(billing, query)
@@ -568,7 +602,9 @@ async def admin_grant_target(
     await dashboard.delete_user_message(message)
     await state.clear()
     if not _admin(user.id, settings):
-        await dashboard.show_from_message(message, user.id, "⛔ Доступ запрещён.")
+        await dashboard.show_from_message(
+            message, user.id, "⛔ Доступ запрещён.", keyboards.main_only()
+        )
         return
     try:
         customer = await _admin_customer(billing, query)
@@ -723,7 +759,9 @@ async def admin_suspend_target(
     await dashboard.delete_user_message(message)
     await state.clear()
     if not _admin(user.id, settings):
-        await dashboard.show_from_message(message, user.id, "⛔ Доступ запрещён.")
+        await dashboard.show_from_message(
+            message, user.id, "⛔ Доступ запрещён.", keyboards.main_only()
+        )
         return
     try:
         customer = await _admin_customer(billing, query)
@@ -825,18 +863,31 @@ async def admin_grant_command(
     parts = (message.text or "").split()
     if len(parts) != 3:
         await dashboard.show_from_message(
-            message, user.id, "Использование: /grant telegram_id m1|m3|m12"
+            message,
+            user.id,
+            "Использование: /grant telegram_id std_m1|std_m3|std_m12|"
+            "reg_m1|reg_m3|reg_m12",
+            keyboards.admin_panel(),
         )
         return
     telegram_id = _telegram_id(parts[1])
     if telegram_id is None:
         await dashboard.show_from_message(
-            message, user.id, "Некорректный Telegram ID"
+            message, user.id, "Некорректный Telegram ID", keyboards.admin_panel()
         )
         return
     plan_code = parts[2]
-    if plan_code not in {"m1", "m3", "m12"}:
-        await dashboard.show_from_message(message, user.id, "Неизвестный тариф")
+    if plan_code not in {
+        "std_m1",
+        "std_m3",
+        "std_m12",
+        "reg_m1",
+        "reg_m3",
+        "reg_m12",
+    }:
+        await dashboard.show_from_message(
+            message, user.id, "Неизвестный тариф", keyboards.admin_panel()
+        )
         return
     try:
         order = await billing.admin_grant(
@@ -847,7 +898,10 @@ async def admin_grant_command(
         )
     except BillingError:
         await dashboard.show_from_message(
-            message, user.id, "Не удалось поставить служебную выдачу в обработку"
+            message,
+            user.id,
+            "Не удалось поставить служебную выдачу в обработку",
+            keyboards.admin_panel(),
         )
         return
     await dashboard.show_from_message(
@@ -868,7 +922,9 @@ async def _show_admin_plans(
     try:
         items = await billing.plans()
     except BillingError:
-        await dashboard.show_from_message(message, actor_id, texts.error_unavailable())
+        await dashboard.show_from_message(
+            message, actor_id, texts.error_unavailable(), keyboards.admin_panel()
+        )
         return
     await dashboard.show_from_message(
         message,
@@ -882,6 +938,7 @@ async def _show_admin_plans(
 async def fallback(
     message: Message,
     billing: BillingClient,
+    settings: Settings,
     dashboard: Dashboard,
     state: FSMContext,
 ) -> None:
@@ -892,7 +949,12 @@ async def fallback(
     await state.clear()
     await dashboard.delete_user_message(message)
     customer = await _customer(billing, user.id)
-    await dashboard.show_from_message(message, user.id, texts.main_menu(customer))
+    await dashboard.show_from_message(
+        message,
+        user.id,
+        texts.main_menu(customer),
+        _main_keyboard(customer, settings, user.id),
+    )
 
 
 def _date(raw: str | None) -> str:

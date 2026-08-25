@@ -148,9 +148,9 @@ def test_succeeded_payment_is_verified_and_enqueued_exactly_once() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(123456789, "tester", "Test User")
-        order, checkout = service.create_order(123456789, "m1", "live-order-1")
+        order, checkout = service.create_order(123456789, "reg_m1", "live-order-1")
         repeated, repeated_checkout = service.create_order(
-            123456789, "m1", "live-order-1"
+            123456789, "reg_m1", "live-order-1"
         )
         assert checkout == "https://yookassa.example/checkout/1"
         assert repeated.id == order.id
@@ -178,7 +178,7 @@ def test_webhook_never_trusts_body_amount_and_rechecks_yookassa() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(123456789, None, None)
-        order, _ = service.create_order(123456789, "m1", "webhook-order-1")
+        order, _ = service.create_order(123456789, "reg_m1", "webhook-order-1")
         assert provider.payment is not None
         provider.payment = replace(
             provider.payment,
@@ -212,7 +212,7 @@ def test_webhook_never_trusts_body_amount_and_rechecks_yookassa() -> None:
         assert list(session.scalars(select(ProvisionJob))) == []
 
     assert provider.payment is not None
-    provider.payment = replace(provider.payment, amount_kopecks=20_000)
+    provider.payment = replace(provider.payment, amount_kopecks=30_000)
     accepted = client.post("/webhooks/yookassa", json=forged)
     repeated = client.post("/webhooks/yookassa", json=forged)
     assert accepted.status_code == 200
@@ -231,7 +231,7 @@ def test_canceled_payment_cannot_provision() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(123456789, None, None)
-        order, _ = service.create_order(123456789, "m3", "canceled-order-1")
+        order, _ = service.create_order(123456789, "reg_m3", "canceled-order-1")
         assert provider.payment is not None
         provider.payment = replace(
             provider.payment,
@@ -253,7 +253,7 @@ def test_admin_grant_does_not_create_external_payment() -> None:
         service = BillingService(session, provider)
         customer = service.upsert_customer(123456789, None, None)
         order = service.create_admin_grant_order(
-            customer.telegram_id, "m12", "admin-grant-live-1"
+            customer.telegram_id, "reg_m12", "admin-grant-live-1"
         )
         assert order.provider == "admin"
         assert order.status == "paid"

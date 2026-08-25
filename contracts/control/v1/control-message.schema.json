@@ -8,6 +8,7 @@
     {"$ref": "#/$defs/heartbeat"},
     {"$ref": "#/$defs/capabilityReport"},
     {"$ref": "#/$defs/versionReport"},
+    {"$ref": "#/$defs/trafficReport"},
     {"$ref": "#/$defs/command"},
     {"$ref": "#/$defs/commandAck"},
     {"$ref": "#/$defs/commandResult"},
@@ -217,6 +218,50 @@
                     },
                     "additionalProperties": true
                   }
+                }
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      ]
+    },
+    "trafficReport": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "properties": {
+            "type": {"const": "traffic_report"},
+            "payload": {
+              "type": "object",
+              "required": ["sequence", "counter_epoch", "samples"],
+              "properties": {
+                "sequence": {"type": "integer", "minimum": 1},
+                "counter_epoch": {"$ref": "#/$defs/uuid"},
+                "samples": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "inbound_instance_id",
+                      "user_id",
+                      "upload_bytes",
+                      "download_bytes"
+                    ],
+                    "properties": {
+                      "inbound_instance_id": {"type": "string", "minLength": 1},
+                      "user_id": {"$ref": "#/$defs/uuid"},
+                      "upload_bytes": {"type": "integer", "minimum": 0},
+                      "download_bytes": {"type": "integer", "minimum": 0}
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "unavailable_inbound_instance_ids": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {"type": "string", "minLength": 1}
                 }
               },
               "additionalProperties": true

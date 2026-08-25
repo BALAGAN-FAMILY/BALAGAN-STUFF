@@ -39,6 +39,20 @@ async def test_legacy_adapter_maps_generic_commands_and_auth(tmp_path: Path) -> 
             return httpx.Response(
                 200, json={"success": True, "config": "vless://synthetic"}
             )
+        if request.url.path == "/traffic":
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "samples": [
+                        {
+                            "uuid": "00000000-0000-4000-8000-000000000001",
+                            "upload_bytes": 12,
+                            "download_bytes": 34,
+                        }
+                    ],
+                },
+            )
         return httpx.Response(200, json={"success": True})
 
     client = httpx.AsyncClient(
@@ -46,6 +60,13 @@ async def test_legacy_adapter_maps_generic_commands_and_auth(tmp_path: Path) -> 
     )
     adapter = LegacyVpnAgentV0(_descriptor(token), client)
     await adapter.health()
+    assert await adapter.traffic() == [
+        {
+            "uuid": "00000000-0000-4000-8000-000000000001",
+            "upload_bytes": 12,
+            "download_bytes": 34,
+        }
+    ]
     created = await adapter.execute(
         "user.upsert", "00000000-0000-4000-8000-000000000001"
     )
@@ -58,6 +79,7 @@ async def test_legacy_adapter_maps_generic_commands_and_auth(tmp_path: Path) -> 
     assert config.effect == "applied"
     assert calls == [
         ("GET", "/health"),
+        ("GET", "/traffic"),
         ("POST", "/users"),
         ("POST", "/users/00000000-0000-4000-8000-000000000001/disable"),
         ("POST", "/users/00000000-0000-4000-8000-000000000001/enable"),

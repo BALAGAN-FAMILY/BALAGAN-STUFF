@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -25,6 +25,7 @@ class CreateUserRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expires_at: datetime | None = None
+    access_tier: Literal["standard", "regions"] = "regions"
     labels: dict[str, str] = Field(default_factory=dict)
 
 
@@ -32,6 +33,7 @@ class UserResponse(BaseModel):
     user_id: str
     status: str
     generation: int
+    access_tier: Literal["standard", "regions"] = "regions"
     expires_at: datetime | None
     subscription_url: str
     subscription_token: str | None = None
@@ -45,6 +47,7 @@ class SetEntitlementRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expires_at: datetime
+    access_tier: Literal["standard", "regions"] = "regions"
     labels: dict[str, str] = Field(default_factory=dict)
 
 

@@ -185,6 +185,21 @@ def test_info_endpoint(client):
     assert body["inbound_id"] == 14
 
 
+def test_traffic_endpoint_returns_absolute_client_counters(client, xui_mock):
+    xui_mock.list_client_traffic.return_value = [
+        {"uuid": UUID, "upload_bytes": 123, "download_bytes": 456}
+    ]
+    response = client.get("/traffic", headers=auth_headers())
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "success": True,
+        "samples": [
+            {"uuid": UUID, "upload_bytes": 123, "download_bytes": 456}
+        ],
+    }
+
+
 def test_legacy_v0_route_contract_is_frozen(settings, xui_mock):
     app = create_app(settings, xui_mock)
     contract_path = Path(__file__).resolve().parents[1] / "contracts/legacy-v0.json"

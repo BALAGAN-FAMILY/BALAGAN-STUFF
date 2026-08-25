@@ -63,6 +63,7 @@ class ControlClient:
             capability = await self.service.capability_report()
             await _send(websocket, capability)
             await _send(websocket, self.service.version_report())
+            await _send(websocket, await self.service.traffic_report())
             summary = capability["payload"]["summary"]
 
             for pending in self.journal.pending_outbound():
@@ -175,6 +176,7 @@ class ControlClient:
                     await _send(websocket, pending)
                     self.journal.mark_outbound_sent(pending["message_id"])
                 await _send(websocket, self.service.heartbeat(summary))
+                await _send(websocket, await self.service.traffic_report())
 
     def _remember_core_message(self, message: dict[str, Any]) -> None:
         message_id = message.get("message_id")
