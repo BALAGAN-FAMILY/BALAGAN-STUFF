@@ -108,8 +108,8 @@ Anywhere.
 
 Production release paths после rollout: Core
 `/opt/balagan/core/releases/20260825-tiers-traffic`, Billing
-`/opt/balagan/billing/releases/20260825-two-tiers`, Telegram Bot
-`/opt/balagan/telegram-bot/releases/20260825-two-step-tariffs-e827151`. Core применил
+`/opt/balagan/billing/releases/20260825-admin-subscriptions-ad0439d`, Telegram Bot
+`/opt/balagan/telegram-bot/releases/20260825-ui-admin-ad0439d`. Core применил
 migrations `0004` и `0005`, Billing — `billing_0004`. Перед переключением создан
 проверенный PostgreSQL dump. Реальная активная подписка ответила `200`, выдала
 четыре профиля, Happ routing и ненулевые upload/download; тестовый платёж при
