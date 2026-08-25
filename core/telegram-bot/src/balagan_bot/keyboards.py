@@ -162,13 +162,30 @@ def admin_suspend_confirmation(telegram_id: int) -> InlineKeyboardMarkup:
     )
 
 
-def plan_buttons(plans: list[Plan]) -> InlineKeyboardMarkup:
+def tier_buttons() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="⚡ Обычный VPN",
+                    callback_data="tier:standard",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🛡 Для регионов + CDN",
+                    callback_data="tier:regions",
+                )
+            ],
+            [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")],
+        ]
+    )
+
+
+def plan_buttons(plans: list[Plan], *, access_tier: str) -> InlineKeyboardMarkup:
     ordered = sorted(
-        plans,
-        key=lambda item: (
-            0 if item.access_tier == "standard" else 1,
-            item.duration_days,
-        ),
+        (plan for plan in plans if plan.access_tier == access_tier),
+        key=lambda item: item.duration_days,
     )
     rows: list[list[InlineKeyboardButton]] = []
     for plan in ordered:
@@ -177,13 +194,16 @@ def plan_buttons(plans: list[Plan]) -> InlineKeyboardMarkup:
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=f"{plan.display_name} · {plan.price_rubles} ₽{suffix}",
+                    text=(
+                        f"{_duration_label(plan.duration_days)} · "
+                        f"{plan.price_rubles} ₽{suffix}"
+                    ),
                     callback_data=f"buy:{plan.code}",
                 )
             ]
         )
     rows.append(
-        [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")]
+        [InlineKeyboardButton(text="« Выбор тарифа", callback_data="goto:buy")]
     )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -202,7 +222,10 @@ def test_payment(order_id: str) -> InlineKeyboardMarkup:
     )
 
 
-def payment(order_id: str, checkout_url: str) -> InlineKeyboardMarkup:
+def payment(
+    order_id: str, checkout_url: str, access_tier: str | None = None
+) -> InlineKeyboardMarkup:
+    back_callback = f"tier:{access_tier}" if access_tier else "goto:buy"
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -217,7 +240,7 @@ def payment(order_id: str, checkout_url: str) -> InlineKeyboardMarkup:
                     callback_data=f"paycheck:{order_id}",
                 )
             ],
-            [InlineKeyboardButton(text="« Тарифы", callback_data="goto:buy")],
+            [InlineKeyboardButton(text="« Тарифы", callback_data=back_callback)],
         ]
     )
 
@@ -261,6 +284,14 @@ def apps() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")],
         ]
     )
+
+
+def _duration_label(duration_days: int) -> str:
+    return {
+        30: "1 месяц",
+        90: "3 месяца",
+        365: "12 месяцев",
+    }.get(duration_days, f"{duration_days} дней")
 
 
 def _discount(plan: Plan, plans: list[Plan]) -> int:

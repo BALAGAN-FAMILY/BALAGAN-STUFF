@@ -11,6 +11,7 @@ from balagan_bot.keyboards import (
     payment,
     plan_buttons,
     subscription_button,
+    tier_buttons,
 )
 from balagan_bot.keyboards import test_payment as payment_test_keyboard
 from balagan_bot.texts import (
@@ -29,14 +30,29 @@ def test_tariff_buttons_use_billing_prices() -> None:
         Plan("reg_m3", "Регионы · 3 месяца", 90, 76_500, "regions"),
         Plan("reg_m12", "Регионы · 12 месяцев", 365, 288_000, "regions"),
     ]
-    labels = [row[0].text for row in plan_buttons(plans).inline_keyboard[:6]]
-    assert labels == [
-        "Обычный · 1 месяц · 200 ₽",
-        "Обычный · 3 месяца · 510 ₽ · −15%",
-        "Обычный · 12 месяцев · 1920 ₽ · −20%",
-        "Регионы · 1 месяц · 300 ₽",
-        "Регионы · 3 месяца · 765 ₽ · −15%",
-        "Регионы · 12 месяцев · 2880 ₽ · −20%",
+    first_step = tier_buttons()
+    assert [row[0].text for row in first_step.inline_keyboard] == [
+        "⚡ Обычный VPN",
+        "🛡 Для регионов + CDN",
+        "« Главное меню",
+    ]
+    assert [row[0].callback_data for row in first_step.inline_keyboard[:2]] == [
+        "tier:standard",
+        "tier:regions",
+    ]
+    standard = plan_buttons(plans, access_tier="standard")
+    regions = plan_buttons(plans, access_tier="regions")
+    assert [row[0].text for row in standard.inline_keyboard] == [
+        "1 месяц · 200 ₽",
+        "3 месяца · 510 ₽ · −15%",
+        "12 месяцев · 1920 ₽ · −20%",
+        "« Выбор тарифа",
+    ]
+    assert [row[0].text for row in regions.inline_keyboard] == [
+        "1 месяц · 300 ₽",
+        "3 месяца · 765 ₽ · −15%",
+        "12 месяцев · 2880 ₽ · −20%",
+        "« Выбор тарифа",
     ]
 
 
@@ -108,6 +124,7 @@ def test_live_payment_has_external_checkout_and_status_check() -> None:
     keyboard = payment(
         "00000000-0000-4000-8000-000000000001",
         "https://yookassa.example/checkout/1",
+        "regions",
     )
     assert keyboard.inline_keyboard[0][0].url == (
         "https://yookassa.example/checkout/1"
@@ -115,6 +132,7 @@ def test_live_payment_has_external_checkout_and_status_check() -> None:
     assert keyboard.inline_keyboard[1][0].callback_data == (
         "paycheck:00000000-0000-4000-8000-000000000001"
     )
+    assert keyboard.inline_keyboard[2][0].callback_data == "tier:regions"
 
 
 def test_inline_keyboards_contain_only_unique_actions() -> None:

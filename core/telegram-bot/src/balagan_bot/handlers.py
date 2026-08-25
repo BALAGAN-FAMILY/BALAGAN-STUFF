@@ -117,15 +117,8 @@ async def plans(
     assert user is not None
     await state.clear()
     await dashboard.delete_user_message(message)
-    try:
-        items = await billing.plans()
-    except BillingError:
-        await dashboard.show_from_message(
-            message, user.id, texts.error_unavailable(), keyboards.main_only()
-        )
-        return
     await dashboard.show_from_message(
-        message, user.id, texts.choose_plan(), keyboards.plan_buttons(items)
+        message, user.id, texts.choose_plan(), keyboards.tier_buttons()
     )
 
 
@@ -158,16 +151,40 @@ async def callback_plans(
 ) -> None:
     if not isinstance(call.message, Message):
         return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.choose_plan(),
+        keyboards.tier_buttons(),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("tier:"))
+async def callback_tier_plans(
+    call: CallbackQuery,
+    billing: BillingClient,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    access_tier = (call.data or "").split(":", 1)[1]
+    if access_tier not in {"standard", "regions"}:
+        await call.answer("Тариф не найден", show_alert=True)
+        return
     try:
         items = await billing.plans()
     except BillingError:
         await call.answer(texts.error_unavailable(), show_alert=True)
         return
+    if not any(item.access_tier == access_tier for item in items):
+        await call.answer("Тариф временно недоступен", show_alert=True)
+        return
     await dashboard.show_from_callback(
         call.message,
         call.from_user.id,
-        texts.choose_plan(),
-        keyboards.plan_buttons(items),
+        texts.choose_duration(access_tier),
+        keyboards.plan_buttons(items, access_tier=access_tier),
     )
     await call.answer()
 
@@ -206,7 +223,7 @@ async def buy(
         call.message,
         call.from_user.id,
         texts.payment(plan),
-        keyboards.payment(order["order_id"], checkout_url),
+        keyboards.payment(order["order_id"], checkout_url, plan.access_tier),
     )
     await call.answer()
 
@@ -229,7 +246,9 @@ async def check_payment(
     checkout_url = order.get("checkout_url")
     markup = keyboards.main_only()
     if status == "pending" and checkout_url:
-        markup = keyboards.payment(order_id, checkout_url)
+        markup = keyboards.payment(
+            order_id, checkout_url, order.get("access_tier")
+        )
     await dashboard.show_from_callback(
         call.message,
         call.from_user.id,

@@ -25,6 +25,7 @@ from balagan_bot.handlers import (
     callback_my_vpn,
     callback_plans,
     callback_support,
+    callback_tier_plans,
     check_payment,
     fallback,
     faq,
@@ -90,7 +91,12 @@ class FakeBilling:
             "access_tier": "regions",
         }
         self.plan_data = [
-            Plan("reg_m1", "Регионы · 1 месяц", 30, 30_000, "regions")
+            Plan("std_m1", "Обычный · 1 месяц", 30, 20_000, "standard"),
+            Plan("std_m3", "Обычный · 3 месяца", 90, 51_000, "standard"),
+            Plan("std_m12", "Обычный · 12 месяцев", 365, 192_000, "standard"),
+            Plan("reg_m1", "Регионы · 1 месяц", 30, 30_000, "regions"),
+            Plan("reg_m3", "Регионы · 3 месяца", 90, 76_500, "regions"),
+            Plan("reg_m12", "Регионы · 12 месяцев", 365, 288_000, "regions"),
         ]
         self.grants = 0
         self.suspensions = 0
@@ -238,14 +244,23 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
 
     await callback_main(call, billing, settings, dashboard, state)
     await callback_plans(call, billing, dashboard)
+    tier_call = FakeCall(_callback_message(), "tier:regions")
+    await callback_tier_plans(tier_call, billing, dashboard)
     await callback_my_vpn(call, billing, dashboard)
     await callback_instructions(call, dashboard)
     await callback_faq(call, dashboard)
     await callback_support(call, settings, dashboard)
 
-    assert len(dashboard.messages) == 6
+    assert len(dashboard.messages) == 7
     assert {kind for kind, _ in dashboard.messages} == {"callback"}
     assert len(call.answers) == 6
+    assert len(tier_call.answers) == 1
+    tier_keyboard = dashboard.markups[2]
+    assert [row[0].text for row in tier_keyboard.inline_keyboard[:3]] == [
+        "1 месяц · 300 ₽",
+        "3 месяца · 765 ₽ · −15%",
+        "12 месяцев · 2880 ₽ · −20%",
+    ]
 
 
 async def test_live_payment_is_available_to_public_user_and_can_be_checked() -> None:
