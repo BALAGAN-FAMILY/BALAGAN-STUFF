@@ -120,8 +120,15 @@ def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
     }
 
 
-def test_pre_start_description_is_short_and_has_no_link() -> None:
-    assert PRE_START_DESCRIPTION == "👋 Добро пожаловать в BALAGAN VPN"
+def test_pre_start_description_lists_features_without_intro_or_link() -> None:
+    assert PRE_START_DESCRIPTION == (
+        "👋 Добро пожаловать в BALAGAN VPN\n\n"
+        "🌐 Подключить VPN\n"
+        "📱 Получить инструкцию для своего устройства\n"
+        "📅 Управлять подпиской\n"
+        "💬 Связаться с поддержкой"
+    )
+    assert "Здесь вы можете" not in PRE_START_DESCRIPTION
     assert "@" not in PRE_START_DESCRIPTION
 
 

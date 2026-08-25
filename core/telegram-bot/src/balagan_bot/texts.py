@@ -5,9 +5,21 @@ from datetime import datetime
 
 from .billing_client import Plan
 
-WELCOME = "👋 <b>Добро пожаловать в BALAGAN VPN</b>"
+WELCOME = (
+    "👋 <b>Добро пожаловать в BALAGAN VPN</b>\n\n"
+    "🌐 Подключить VPN\n"
+    "📱 Получить инструкцию для своего устройства\n"
+    "📅 Управлять подпиской\n"
+    "💬 Связаться с поддержкой"
+)
 
-PRE_START_DESCRIPTION = "👋 Добро пожаловать в BALAGAN VPN"
+PRE_START_DESCRIPTION = (
+    "👋 Добро пожаловать в BALAGAN VPN\n\n"
+    "🌐 Подключить VPN\n"
+    "📱 Получить инструкцию для своего устройства\n"
+    "📅 Управлять подпиской\n"
+    "💬 Связаться с поддержкой"
+)
 
 INSTRUCTIONS = (
     "<b>Как подключиться</b>\n\n"
