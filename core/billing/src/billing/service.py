@@ -49,7 +49,7 @@ class BillingService:
             customer = Customer(telegram_id=telegram_id)
             self.session.add(customer)
         if username is not None:
-            customer.username = username
+            customer.username = username.strip().removeprefix("@") or None
         if full_name is not None:
             customer.full_name = full_name
         self.session.commit()
@@ -376,14 +376,21 @@ class BillingService:
         normalized = query.strip().removeprefix("@").lower()
         if not normalized:
             return None
-        conditions = [func.lower(Customer.username) == normalized]
+        conditions = [
+            func.lower(Customer.username).in_([normalized, f"@{normalized}"])
+        ]
         try:
             telegram_id = int(normalized)
         except ValueError:
             pass
         else:
             conditions.append(Customer.telegram_id == telegram_id)
-        return self.session.scalar(select(Customer).where(or_(*conditions)))
+        return self.session.scalar(
+            select(Customer)
+            .where(or_(*conditions))
+            .order_by(Customer.updated_at.desc())
+            .limit(1)
+        )
 
     def record_admin_action(
         self,

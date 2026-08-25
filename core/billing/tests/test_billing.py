@@ -415,7 +415,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         headers=headers,
         json={
             "telegram_id": 7_500_000_001,
-            "username": "Public_Tester",
+            "username": "@Public_Tester",
             "full_name": "Public Tester",
         },
     )
@@ -462,7 +462,9 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
     )
     assert found.status_code == 200
     assert found.json()["telegram_id"] == 7_500_000_001
-    assert "subscription_url" not in found.json()
+    assert found.json()["subscription_url"].startswith(
+        "https://core.example/subscriptions/"
+    )
 
     audit = client.get("/internal/v1/admin/actions", headers=headers)
     assert audit.status_code == 200

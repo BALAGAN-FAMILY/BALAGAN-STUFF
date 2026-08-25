@@ -4,10 +4,10 @@ from balagan_bot.billing_client import Plan
 from balagan_bot.config import Settings
 from balagan_bot.handlers import _admin, _date
 from balagan_bot.keyboards import (
+    admin_customer,
     admin_panel,
     apps,
     main_menu,
-    my_vpn,
     payment,
     plan_buttons,
     subscription_button,
@@ -15,10 +15,14 @@ from balagan_bot.keyboards import (
 )
 from balagan_bot.keyboards import test_payment as payment_test_keyboard
 from balagan_bot.texts import (
+    INSTRUCTIONS,
     PRE_START_DESCRIPTION,
     active_subscription_url,
+    choose_duration,
+    choose_plan,
     public_payment_notice,
 )
+from balagan_bot.texts import payment as payment_text
 
 
 def test_tariff_buttons_use_billing_prices() -> None:
@@ -33,7 +37,7 @@ def test_tariff_buttons_use_billing_prices() -> None:
     first_step = tier_buttons()
     assert [row[0].text for row in first_step.inline_keyboard] == [
         "⚡ Обычный VPN",
-        "🛡 Для регионов + CDN",
+        "🛡 Для регионов",
         "« Главное меню",
     ]
     assert [row[0].callback_data for row in first_step.inline_keyboard[:2]] == [
@@ -56,6 +60,21 @@ def test_tariff_buttons_use_billing_prices() -> None:
     ]
 
 
+def test_public_tariff_ui_does_not_expose_transport_name() -> None:
+    regions = Plan(
+        "reg_m1", "Регионы · 1 месяц", 30, 30_000, "regions"
+    )
+    rendered = "\n".join(
+        [
+            choose_plan(),
+            choose_duration("standard"),
+            choose_duration("regions"),
+            payment_text(regions),
+        ]
+    )
+    assert "cdn" not in rendered.casefold()
+
+
 def test_subscription_is_copy_button_not_public_url_button() -> None:
     keyboard = subscription_button("https://core.example/subscriptions/secret")
     button = keyboard.inline_keyboard[0][0]
@@ -68,7 +87,7 @@ def test_main_menu_and_expiry_format() -> None:
         button.text for row in main_menu().inline_keyboard for button in row
     ]
     assert "💳 Оплата" in labels
-    assert "🌐 Мой VPN" in labels
+    assert "🌐 Мой VPN" not in labels
     assert "📱 Инструкция" in labels
     assert "❔ FAQ" in labels
     expiry = datetime(2026, 12, 1, tzinfo=UTC).isoformat()
@@ -101,15 +120,18 @@ def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
     }
 
 
-def test_pre_start_description_matches_legacy_bot() -> None:
-    assert PRE_START_DESCRIPTION == (
-        "👋 Добро пожаловать в BALAGAN VPN\n\n"
-        "Здесь вы можете:\n\n"
-        "🌐 Подключить VPN\n"
-        "📱 Получить инструкцию для своего устройства\n"
-        "📅 Управлять подпиской\n"
-        "💬 Связаться с поддержкой @balagan_support"
-    )
+def test_pre_start_description_is_short_and_has_no_link() -> None:
+    assert PRE_START_DESCRIPTION == "👋 Добро пожаловать в BALAGAN VPN"
+    assert "@" not in PRE_START_DESCRIPTION
+
+
+def test_instructions_cover_purchase_import_and_mobile_profile() -> None:
+    assert "1. В разделе «💳 Оплата»" in INSTRUCTIONS
+    assert "Happ или Anywhere" in INSTRUCTIONS
+    assert "вставьте ссылку из буфера обмена" in INSTRUCTIONS
+    assert "профиль «Белые списки»" in INSTRUCTIONS
+    assert "Мой VPN" not in INSTRUCTIONS
+    assert "Hiddify" not in INSTRUCTIONS
 
 
 def test_test_payment_uses_private_callback_instead_of_public_url() -> None:
@@ -139,16 +161,21 @@ def test_inline_keyboards_contain_only_unique_actions() -> None:
     app_labels = [button.text for row in apps().inline_keyboard for button in row]
     assert app_labels == [
         "Happ · все платформы",
-        "Hiddify · все платформы",
+        "Anywhere · iPhone / Mac",
         "« Главное меню",
     ]
-    assert my_vpn(None) is not None
-    vpn_keyboard = my_vpn("https://core.example/subscriptions/secret")
-    assert vpn_keyboard is not None
-    vpn_labels = [
-        button.text for row in vpn_keyboard.inline_keyboard for button in row
-    ]
-    assert vpn_labels == ["📋 Скопировать подписку", "« Главное меню"]
+    instruction = apps("https://core.example/subscriptions/secret")
+    assert instruction.inline_keyboard[0][0].copy_text is not None
+    assert instruction.inline_keyboard[0][0].url is None
+
+
+def test_admin_customer_can_copy_private_subscription() -> None:
+    keyboard = admin_customer(
+        123456789, "https://core.example/subscriptions/secret"
+    )
+    button = keyboard.inline_keyboard[0][0]
+    assert button.text == "📋 Скопировать подписку пользователя"
+    assert button.copy_text is not None
 
 
 def test_active_main_menu_contains_native_copy_button() -> None:

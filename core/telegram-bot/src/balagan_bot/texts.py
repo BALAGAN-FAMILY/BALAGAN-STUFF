@@ -5,31 +5,19 @@ from datetime import datetime
 
 from .billing_client import Plan
 
-WELCOME = (
-    "👋 <b>Добро пожаловать в BALAGAN VPN</b>\n\n"
-    "Здесь вы можете:\n\n"
-    "🌐 Подключить VPN\n"
-    "📱 Получить инструкцию для своего устройства\n"
-    "📅 Управлять подпиской\n"
-    "💬 Связаться с поддержкой"
-)
+WELCOME = "👋 <b>Добро пожаловать в BALAGAN VPN</b>"
 
-PRE_START_DESCRIPTION = (
-    "👋 Добро пожаловать в BALAGAN VPN\n\n"
-    "Здесь вы можете:\n\n"
-    "🌐 Подключить VPN\n"
-    "📱 Получить инструкцию для своего устройства\n"
-    "📅 Управлять подпиской\n"
-    "💬 Связаться с поддержкой @balagan_support"
-)
+PRE_START_DESCRIPTION = "👋 Добро пожаловать в BALAGAN VPN"
 
 INSTRUCTIONS = (
     "<b>Как подключиться</b>\n\n"
-    "1. Установите Happ или Hiddify.\n"
-    "2. Откройте раздел «🌐 Мой VPN».\n"
-    "3. Нажмите «Скопировать подписку».\n"
-    "4. Добавьте ссылку в приложение как подписку.\n"
-    "5. Выберите профиль <b>BALAGAN</b> и подключитесь.\n\n"
+    "1. В разделе «💳 Оплата» выберите тариф и оплатите подписку.\n"
+    "2. Установите Happ или Anywhere.\n"
+    "3. Нажмите «📋 Скопировать подписку» ниже.\n"
+    "4. Откройте приложение, нажмите «+» и вставьте ссылку из буфера обмена.\n"
+    "5. Выберите подключение и включите VPN.\n\n"
+    "Если у вас тариф «Для регионов», на мобильном интернете выбирайте "
+    "профиль «Белые списки».\n\n"
     "Если новые подключения не появились — обновите подписку в приложении."
 )
 
@@ -67,34 +55,14 @@ def main_menu(customer: dict | None) -> str:
     return "\n".join(lines)
 
 
-def my_vpn(customer: dict | None) -> str:
-    if not _active(customer):
-        return (
-            "<b>Подписка BALAGAN</b>\n\n"
-            "Статус: подписки пока нет\n"
-            "Сервер: 🇳🇱 Нидерланды\n\n"
-            "Выберите тариф в разделе «💳 Оплата». После успешной оплаты "
-            "доступ появится здесь автоматически."
-        )
-    return (
-        "<b>Подписка BALAGAN</b>\n\n"
-        "Статус: ✅ активна\n"
-        f"Действует до: <b>{_expiry(customer)}</b>\n\n"
-        f"Тариф: <b>{_tier_name(customer)}</b>\n"
-        "🇳🇱 Нидерланды\n"
-        f"⚡ {_tier_profiles(customer)}\n\n"
-        "Ссылка подписки персональная — не пересылайте её другим."
-    )
-
-
 def choose_plan() -> str:
     return (
         "<b>Выберите тариф</b>\n\n"
         "<b>⚡ Обычный VPN</b>\n"
-        "Три подключения Нидерландов без CDN. Подходит для Wi‑Fi и обычного "
+        "Три подключения Нидерландов. Подходит для Wi‑Fi и обычного "
         "мобильного интернета.\n\n"
-        "<b>🛡 Для регионов + CDN</b>\n"
-        "Включает все подключения и дополнительный CDN-профиль «Белые списки». "
+        "<b>🛡 Для регионов</b>\n"
+        "Включает все подключения и дополнительный профиль «Белые списки». "
         "Он может работать стабильнее на мобильном интернете в городах с "
         "ограничениями связи."
     )
@@ -104,11 +72,11 @@ def choose_duration(access_tier: str) -> str:
     if access_tier == "standard":
         return (
             "<b>⚡ Обычный VPN</b>\n\n"
-            "Три подключения Нидерландов без CDN.\n\n"
+            "Три подключения Нидерландов.\n\n"
             "Выберите срок подписки:"
         )
     return (
-        "<b>🛡 Для регионов + CDN</b>\n\n"
+        "<b>🛡 Для регионов</b>\n\n"
         "Все подключения, включая профиль «Белые списки» для мобильных сетей "
         "с ограничениями.\n\n"
         "Выберите срок подписки:"
@@ -164,7 +132,7 @@ def payment_status(order: dict) -> str:
     if status == "active":
         return (
             "✅ <b>VPN-доступ активирован</b>\n\n"
-            "Откройте раздел «🌐 Мой VPN», чтобы скопировать подписку."
+            "Ссылка подписки доступна в главном меню и в инструкции."
         )
     return "⚠️ Не удалось определить состояние платежа. Обратитесь в поддержку."
 
@@ -174,7 +142,7 @@ def subscription_ready(expires_at: str | None) -> str:
     return (
         "✅ <b>VPN-доступ готов</b>\n\n"
         f"Подписка активна до <b>{expiry}</b>.\n"
-        "Нажмите кнопку ниже, скопируйте ссылку и добавьте её в Happ или Hiddify."
+        "Нажмите кнопку ниже, скопируйте ссылку и добавьте её в Happ или Anywhere."
     )
 
 
@@ -255,13 +223,21 @@ def admin_customer(data: dict) -> str:
         "suspended": "⛔ остановлена",
         "none": "— подписки нет",
     }.get(data.get("entitlement_status"), "—")
+    tier = (
+        "Для регионов"
+        if data.get("access_tier") == "regions"
+        else "Обычный VPN"
+    )
+    subscription = "доступна" if data.get("subscription_url") else "нет"
     return (
         "📋 <b>Карточка пользователя</b>\n\n"
         f"Telegram ID: <code>{data['telegram_id']}</code>\n"
         f"Username: {username}\n"
         f"Имя: {name}\n"
         f"Подписка: {status}\n"
+        f"Тариф: <b>{tier}</b>\n"
         f"Действует до: <b>{_format_date(data.get('entitlement_expires_at'))}</b>\n"
+        f"Ссылка подписки: <b>{subscription}</b>\n"
         f"Core user: {'да' if data.get('core_user_id') else 'нет'}"
     )
 
@@ -281,24 +257,14 @@ def active_subscription_url(customer: dict | None) -> str | None:
     return customer.get("subscription_url") if customer else None
 
 
-def _tier_name(customer: dict) -> str:
-    return "Для регионов" if customer.get("access_tier") == "regions" else "Обычный VPN"
-
-
-def _tier_profiles(customer: dict) -> str:
-    profiles = "XHTTP · gRPC · VLESS TCP"
-    if customer.get("access_tier") == "regions":
-        profiles += " · CDN"
-    return profiles
-
-
 def _plan_description(plan: Plan) -> str:
     if plan.access_tier == "regions":
         return (
-            "Все подключения, включая CDN-профиль для более устойчивой работы "
+            "Все подключения, включая профиль «Белые списки» для более "
+            "устойчивой работы "
             "на мобильном интернете при региональных ограничениях."
         )
-    return "Три обычных подключения Нидерландов без CDN."
+    return "Три обычных подключения Нидерландов."
 
 
 def _active(customer: dict | None) -> bool:

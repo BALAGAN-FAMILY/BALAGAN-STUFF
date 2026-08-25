@@ -22,7 +22,6 @@ from balagan_bot.handlers import (
     callback_faq,
     callback_instructions,
     callback_main,
-    callback_my_vpn,
     callback_plans,
     callback_support,
     callback_tier_plans,
@@ -31,7 +30,6 @@ from balagan_bot.handlers import (
     faq,
     instructions,
     menu,
-    my_vpn,
     plans,
     start,
     support,
@@ -219,8 +217,7 @@ async def test_all_public_message_scenarios_use_one_dashboard() -> None:
     await start(_message("/start"), billing, settings, dashboard, state)
     await menu(_message("/menu"), billing, settings, dashboard, state)
     await plans(_message("💳 Оплата"), billing, dashboard, state)
-    await my_vpn(_message("🌐 Мой VPN"), billing, dashboard, state)
-    await instructions(_message("📱 Инструкция"), dashboard, state)
+    await instructions(_message("📱 Инструкция"), billing, dashboard, state)
     await faq(_message("❔ FAQ"), dashboard, state)
     await support(_message("💬 Поддержка"), settings, dashboard, state)
     await terms_command(_message("/terms"), settings, dashboard, state)
@@ -231,8 +228,8 @@ async def test_all_public_message_scenarios_use_one_dashboard() -> None:
     assert dashboard.resets[0]["current_markup"].inline_keyboard[0][
         0
     ].copy_text is not None
-    assert len(dashboard.messages) == 8
-    assert dashboard.deleted == 9
+    assert len(dashboard.messages) == 7
+    assert dashboard.deleted == 8
 
 
 async def test_all_public_callback_scenarios_edit_current_card() -> None:
@@ -246,14 +243,13 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
     await callback_plans(call, billing, dashboard)
     tier_call = FakeCall(_callback_message(), "tier:regions")
     await callback_tier_plans(tier_call, billing, dashboard)
-    await callback_my_vpn(call, billing, dashboard)
-    await callback_instructions(call, dashboard)
+    await callback_instructions(call, billing, dashboard)
     await callback_faq(call, dashboard)
     await callback_support(call, settings, dashboard)
 
-    assert len(dashboard.messages) == 7
+    assert len(dashboard.messages) == 6
     assert {kind for kind, _ in dashboard.messages} == {"callback"}
-    assert len(call.answers) == 6
+    assert len(call.answers) == 5
     assert len(tier_call.answers) == 1
     tier_keyboard = dashboard.markups[2]
     assert [row[0].text for row in tier_keyboard.inline_keyboard[:3]] == [
@@ -261,6 +257,10 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
         "3 месяца · 765 ₽ · −15%",
         "12 месяцев · 2880 ₽ · −20%",
     ]
+
+    legacy_my = FakeCall(_callback_message(), "goto:my")
+    await callback_main(legacy_my, billing, settings, dashboard, state)
+    assert dashboard.messages[-1][1].startswith("<b>Главное меню")
 
 
 async def test_live_payment_is_available_to_public_user_and_can_be_checked() -> None:
@@ -300,7 +300,7 @@ async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:
         _message("123456789"), billing, settings, dashboard, state
     )
     await admin_grant_command(
-        _message("/grant 123456789 reg_m1"), billing, settings, dashboard
+        _message("/grant @synthetic_user reg_m1"), billing, settings, dashboard
     )
 
     callback_message = _callback_message()
@@ -323,6 +323,8 @@ async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:
     assert billing.grants == 2
     assert billing.suspensions == 1
     assert len(dashboard.messages) == 10
+    search_keyboard = dashboard.markups[1]
+    assert search_keyboard.inline_keyboard[0][0].copy_text is not None
 
     denied = FakeDashboard()
     await admin_menu_message(
@@ -362,4 +364,4 @@ async def test_admin_unknown_username_explains_numeric_id_requirement() -> None:
         dashboard,
         FakeState(),
     )
-    assert "числовой Telegram ID" in dashboard.messages[-1][1]
+    assert "запустить бот через /start" in dashboard.messages[-1][1]

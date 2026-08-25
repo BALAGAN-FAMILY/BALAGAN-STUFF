@@ -81,6 +81,7 @@ async def start(
 
 
 @router.message(Command("menu"))
+@router.message(F.text == "🌐 Мой VPN")
 async def menu(
     message: Message,
     billing: BillingClient,
@@ -122,7 +123,7 @@ async def plans(
     )
 
 
-@router.callback_query(F.data == "goto:main")
+@router.callback_query(F.data.in_({"goto:main", "goto:my"}))
 async def callback_main(
     call: CallbackQuery,
     billing: BillingClient,
@@ -285,9 +286,8 @@ async def confirm_test_payment(
     await call.answer("Тестовая оплата подтверждена")
 
 
-@router.message(Command("myvpn"))
-@router.message(F.text == "🌐 Мой VPN")
-async def my_vpn(
+@router.message(F.text == "📱 Инструкция")
+async def instructions(
     message: Message,
     billing: BillingClient,
     dashboard: Dashboard,
@@ -303,47 +303,22 @@ async def my_vpn(
     await dashboard.show_from_message(
         message,
         user.id,
-        texts.my_vpn(customer),
-        keyboards.my_vpn(texts.active_subscription_url(customer)),
-    )
-
-
-@router.callback_query(F.data == "goto:my")
-async def callback_my_vpn(
-    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
-) -> None:
-    if not isinstance(call.message, Message):
-        return
-    customer = await _customer(billing, call.from_user.id)
-    await dashboard.show_from_callback(
-        call.message,
-        call.from_user.id,
-        texts.my_vpn(customer),
-        keyboards.my_vpn(texts.active_subscription_url(customer)),
-    )
-    await call.answer()
-
-
-@router.message(F.text == "📱 Инструкция")
-async def instructions(
-    message: Message, dashboard: Dashboard, state: FSMContext
-) -> None:
-    if not _private(message):
-        return
-    user = message.from_user
-    assert user is not None
-    await state.clear()
-    await dashboard.delete_user_message(message)
-    await dashboard.show_from_message(
-        message, user.id, texts.INSTRUCTIONS, keyboards.apps()
+        texts.INSTRUCTIONS,
+        keyboards.apps(texts.active_subscription_url(customer)),
     )
 
 
 @router.callback_query(F.data == "goto:help")
-async def callback_instructions(call: CallbackQuery, dashboard: Dashboard) -> None:
+async def callback_instructions(
+    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
+) -> None:
     if isinstance(call.message, Message):
+        customer = await _customer(billing, call.from_user.id)
         await dashboard.show_from_callback(
-            call.message, call.from_user.id, texts.INSTRUCTIONS, keyboards.apps()
+            call.message,
+            call.from_user.id,
+            texts.INSTRUCTIONS,
+            keyboards.apps(texts.active_subscription_url(customer)),
         )
     await call.answer()
 
@@ -590,7 +565,9 @@ async def admin_search_finish(
         message,
         user.id,
         texts.admin_customer(customer),
-        keyboards.admin_customer(customer["telegram_id"]),
+        keyboards.admin_customer(
+            customer["telegram_id"], customer.get("subscription_url")
+        ),
     )
 
 
@@ -640,8 +617,9 @@ async def admin_grant_target(
             await dashboard.show_from_message(
                 message,
                 user.id,
-                "⚠️ Username не найден. Для нового пользователя отправьте его "
-                "числовой Telegram ID.",
+                "⚠️ Username не найден. Пользователь должен один раз запустить "
+                "бот через /start. Для ещё не зарегистрированного пользователя "
+                "можно отправить числовой Telegram ID.",
                 keyboards.admin_panel(),
             )
             return
@@ -889,12 +867,26 @@ async def admin_grant_command(
             keyboards.admin_panel(),
         )
         return
-    telegram_id = _telegram_id(parts[1])
+    target = parts[1]
+    telegram_id = _telegram_id(target)
     if telegram_id is None:
-        await dashboard.show_from_message(
-            message, user.id, "Некорректный Telegram ID", keyboards.admin_panel()
-        )
-        return
+        try:
+            customer = await _admin_customer(billing, target)
+        except BillingError:
+            await dashboard.show_from_message(
+                message, user.id, texts.error_unavailable(), keyboards.admin_panel()
+            )
+            return
+        if customer is None:
+            await dashboard.show_from_message(
+                message,
+                user.id,
+                "Username не найден. Пользователь должен один раз запустить "
+                "бот через /start.",
+                keyboards.admin_panel(),
+            )
+            return
+        telegram_id = customer["telegram_id"]
     plan_code = parts[2]
     if plan_code not in {
         "std_m1",

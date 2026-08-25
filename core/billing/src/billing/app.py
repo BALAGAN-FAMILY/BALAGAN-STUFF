@@ -237,7 +237,7 @@ def create_app(
         item = BillingService(db, provider).find_customer(query)
         if item is None:
             raise HTTPException(status_code=404, detail="customer not found")
-        return _customer(item, include_private=False)
+        return _customer(item, include_private=True)
 
     @app.post(
         "/internal/v1/admin/customers/{telegram_id}/suspend",

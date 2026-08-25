@@ -9,7 +9,7 @@ from aiogram.types import (
 from .billing_client import Plan
 
 _HAPP_URL = "https://happ.info/"
-_HIDDIFY_URL = "https://hiddify.com/app/"
+_ANYWHERE_URL = "https://apps.apple.com/app/anywhere-vless-proxy/id6758235178"
 
 
 def main_menu(
@@ -29,17 +29,16 @@ def main_menu(
         [
             [
                 InlineKeyboardButton(text="💳 Оплата", callback_data="goto:buy"),
-                InlineKeyboardButton(text="🌐 Мой VPN", callback_data="goto:my"),
-            ],
-            [
                 InlineKeyboardButton(
                     text="📱 Инструкция", callback_data="goto:help"
                 ),
+            ],
+            [
                 InlineKeyboardButton(
                     text="💬 Поддержка", callback_data="goto:support"
                 ),
+                InlineKeyboardButton(text="❔ FAQ", callback_data="goto:faq"),
             ],
-            [InlineKeyboardButton(text="❔ FAQ", callback_data="goto:faq")],
         ]
     )
     if is_admin:
@@ -84,9 +83,21 @@ def admin_panel() -> InlineKeyboardMarkup:
     )
 
 
-def admin_customer(telegram_id: int) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
+def admin_customer(
+    telegram_id: int, subscription_url: str | None = None
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if subscription_url:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="📋 Скопировать подписку пользователя",
+                    copy_text=CopyTextButton(text=subscription_url),
+                )
+            ]
+        )
+    rows.extend(
+        [
             [
                 InlineKeyboardButton(
                     text="🎫 Выдать подписку",
@@ -104,6 +115,7 @@ def admin_customer(telegram_id: int) -> InlineKeyboardMarkup:
             ],
         ]
     )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def admin_plans(
@@ -173,7 +185,7 @@ def tier_buttons() -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton(
-                    text="🛡 Для регионов + CDN",
+                    text="🛡 Для регионов",
                     callback_data="tier:regions",
                 )
             ],
@@ -245,23 +257,6 @@ def payment(
     )
 
 
-def my_vpn(subscription_url: str | None) -> InlineKeyboardMarkup | None:
-    rows: list[list[InlineKeyboardButton]] = []
-    if subscription_url:
-        rows.append(
-            [
-                InlineKeyboardButton(
-                    text="📋 Скопировать подписку",
-                    copy_text=CopyTextButton(text=subscription_url),
-                )
-            ]
-        )
-    rows.append(
-        [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")]
-    )
-    return InlineKeyboardMarkup(inline_keyboard=rows)
-
-
 def subscription_button(url: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -276,14 +271,25 @@ def subscription_button(url: str) -> InlineKeyboardMarkup:
     )
 
 
-def apps() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
+def apps(subscription_url: str | None = None) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if subscription_url:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="📋 Скопировать подписку",
+                    copy_text=CopyTextButton(text=subscription_url),
+                )
+            ]
+        )
+    rows.extend(
+        [
             [InlineKeyboardButton(text="Happ · все платформы", url=_HAPP_URL)],
-            [InlineKeyboardButton(text="Hiddify · все платформы", url=_HIDDIFY_URL)],
+            [InlineKeyboardButton(text="Anywhere · iPhone / Mac", url=_ANYWHERE_URL)],
             [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")],
         ]
     )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def _duration_label(duration_days: int) -> str:
