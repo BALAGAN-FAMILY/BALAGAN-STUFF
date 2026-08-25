@@ -260,6 +260,33 @@ def test_invalid_forwarded_for_header_name_is_rejected() -> None:
         _run(FakeApi(), {"instances": [instance]})
 
 
+def test_tcp_liveness_sockopts_are_managed_idempotently() -> None:
+    instance = _xhttp_instance(8443)
+    instance["inbound"]["sockopt"] = {
+        "tcpKeepAliveIdle": 30,
+        "tcpKeepAliveInterval": 15,
+        "tcpUserTimeout": 30000,
+    }
+    api = FakeApi()
+
+    changed, _, state = _run(api, {"instances": [instance]})
+    assert changed is True
+    stream = MODULE._as_object(api.inbounds[0]["streamSettings"])
+    assert stream["sockopt"] == instance["inbound"]["sockopt"]
+
+    changed, _, _ = _run(api, {"instances": [instance]}, state)
+    assert changed is False
+
+
+@pytest.mark.parametrize("value", [0, -1, True, "30"])
+def test_invalid_tcp_liveness_sockopt_is_rejected(value: object) -> None:
+    instance = _xhttp_instance(8443)
+    instance["inbound"]["sockopt"] = {"tcpKeepAliveIdle": value}
+
+    with pytest.raises(MODULE.EnsureError, match="positive integer"):
+        _run(FakeApi(), {"instances": [instance]})
+
+
 @pytest.mark.parametrize("profile", ["xhttp-direct", "xhttp-cdn"])
 def test_xhttp_padding_change_updates_existing_inbound(profile: str) -> None:
     api = FakeApi()

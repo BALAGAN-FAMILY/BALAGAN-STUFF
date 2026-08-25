@@ -151,7 +151,8 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
                 "scMaxEachPostBytes": 1000000,
                 "scMinPostsIntervalMs": 30,
                 "xmux": {
-                    "hMaxReusableSecs": "300-600",
+                    "hMaxRequestTimes": "120-240",
+                    "hMaxReusableSecs": "60-120",
                     "hKeepAlivePeriod": 15,
                 },
             }
@@ -166,10 +167,14 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
             assert inbound_document["inbound"]["xhttp"]["xPaddingObfsMode"] is True
             assert inbound_document["inbound"]["client"]["fingerprint"] == "firefox"
             assert inbound_document["inbound"]["sockopt"] == {
-                "trustedXForwardedFor": ["X-Forwarded-For"]
+                "trustedXForwardedFor": ["X-Forwarded-For"],
+                "tcpKeepAliveIdle": 30,
+                "tcpKeepAliveInterval": 15,
+                "tcpUserTimeout": 30000,
             }
             assert inbound_document["inbound"]["client"]["extra"]["xmux"] == {
-                "hMaxReusableSecs": "300-600",
+                "hMaxRequestTimes": "120-240",
+                "hMaxReusableSecs": "60-120",
                 "hKeepAlivePeriod": 15,
             }
         if agent["profile"] == "vless-tcp":

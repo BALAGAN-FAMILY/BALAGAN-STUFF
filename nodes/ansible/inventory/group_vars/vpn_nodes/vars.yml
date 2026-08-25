@@ -38,6 +38,10 @@ vpn_agent_instances:
         uplinkDataPlacement: body
         uplinkDataKey: data
         uplinkChunkSize: 65536
+      sockopt:
+        tcpKeepAliveIdle: 30
+        tcpKeepAliveInterval: 15
+        tcpUserTimeout: 30000
       reality:
         sni: sni.example
         fingerprint: firefox
@@ -51,7 +55,8 @@ vpn_agent_instances:
           scMaxEachPostBytes: 1000000
           scMinPostsIntervalMs: 30
           xmux:
-            hMaxReusableSecs: "300-600"
+            hMaxRequestTimes: "120-240"
+            hMaxReusableSecs: "60-120"
             hKeepAlivePeriod: 15
 
   - instance_id: test-xhttp-cdn
@@ -80,6 +85,9 @@ vpn_agent_instances:
       sockopt:
         trustedXForwardedFor:
           - X-Forwarded-For
+        tcpKeepAliveIdle: 30
+        tcpKeepAliveInterval: 15
+        tcpUserTimeout: 30000
       client:
         flow: ""
         security: tls
@@ -101,7 +109,8 @@ vpn_agent_instances:
           xPaddingObfsMode: true
           xPaddingPlacement: queryInHeader
           xmux:
-            hMaxReusableSecs: "300-600"
+            hMaxRequestTimes: "120-240"
+            hMaxReusableSecs: "60-120"
             hKeepAlivePeriod: 15
 
   - instance_id: test-grpc
@@ -121,6 +130,10 @@ vpn_agent_instances:
       grpc:
         service_name: "balagan/grpc service"
         multi_mode: false
+      sockopt:
+        tcpKeepAliveIdle: 30
+        tcpKeepAliveInterval: 15
+        tcpUserTimeout: 30000
       client:
         alpn: h2
         fingerprint: firefox
@@ -137,6 +150,10 @@ vpn_agent_instances:
       public: {host: node.example, port: 10443}
       network: tcp
       security: reality
+      sockopt:
+        tcpKeepAliveIdle: 30
+        tcpKeepAliveInterval: 15
+        tcpUserTimeout: 30000
       reality:
         sni: sni.example
         fingerprint: firefox

@@ -78,7 +78,13 @@ release artifacts и не копируются в Git.
 
 Canary и синтетический E2E подтверждают все четыре профиля. Обязательный
 оставшийся клиентский gate — проверить в актуальном Happ переход
-Wi-Fi -> LTE -> Wi-Fi без ручного переподключения. Серверный keepalive ускоряет
-обнаружение мёртвого transport, но не может принудительно перезапустить TUN
-внутри приложения. Offsite backup/monitoring и production secret management
+Wi-Fi -> LTE -> Wi-Fi без ручного переподключения. Профиль ограничивает XHTTP
+reuse 60–120 секундами и 120–240 запросами, а inbound проверяют TCP liveness
+через keepalive и 30-секундный user timeout. Эти меры ускоряют обнаружение
+мёртвого transport, но не могут принудительно перезапустить TUN внутри
+приложения. Offsite backup/monitoring и production secret management
 остаются обязательными gates в `production-gates.md`.
+
+Локальный node healthcheck повторяет проверку systemd и loopback health до
+10 секунд. Это не скрывает длительный отказ, но исключает ложный красный статус,
+когда пятиминутный timer совпал с коротким штатным рестартом inbound-агентов.

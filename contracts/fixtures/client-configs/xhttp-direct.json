@@ -2,7 +2,7 @@
   "verification_status": "HAPP_IMPORT_NOT_VERIFIED",
   "profile": "xhttp-direct",
   "uuid": "00000000-0000-4000-8000-000000000001",
-  "uri": "vless://00000000-0000-4000-8000-000000000001@node.example:8443?type=xhttp&host=node.example&path=%2Fapi%2Fv1%2Fconnect%20test&mode=packet-up&extra=%7B%0A%20%20%22mode%22%3A%20%22packet-up%22%2C%0A%20%20%22scMaxBufferedPosts%22%3A%2030%2C%0A%20%20%22scMaxEachPostBytes%22%3A%201000000%2C%0A%20%20%22scMinPostsIntervalMs%22%3A%2030%2C%0A%20%20%22xmux%22%3A%20%7B%0A%20%20%20%20%22hMaxReusableSecs%22%3A%20%22300-600%22%2C%0A%20%20%20%20%22hKeepAlivePeriod%22%3A%2015%0A%20%20%7D%0A%7D&security=reality&encryption=none&sni=sni.example&fp=firefox&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=0123456789abcdef#test-xhttp-direct",
+  "uri": "vless://00000000-0000-4000-8000-000000000001@node.example:8443?type=xhttp&host=node.example&path=%2Fapi%2Fv1%2Fconnect%20test&mode=packet-up&extra=%7B%0A%20%20%22mode%22%3A%20%22packet-up%22%2C%0A%20%20%22scMaxBufferedPosts%22%3A%2030%2C%0A%20%20%22scMaxEachPostBytes%22%3A%201000000%2C%0A%20%20%22scMinPostsIntervalMs%22%3A%2030%2C%0A%20%20%22xmux%22%3A%20%7B%0A%20%20%20%20%22hMaxRequestTimes%22%3A%20%22120-240%22%2C%0A%20%20%20%20%22hMaxReusableSecs%22%3A%20%2260-120%22%2C%0A%20%20%20%20%22hKeepAlivePeriod%22%3A%2015%0A%20%20%7D%0A%7D&security=reality&encryption=none&sni=sni.example&fp=firefox&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=0123456789abcdef#test-xhttp-direct",
   "expected": {
     "scheme": "vless",
     "hostname": "node.example",
@@ -15,7 +15,7 @@
       "path": "/api/v1/connect test",
       "mode": "packet-up",
       "host": "node.example",
-      "extra": "{\n  \"mode\": \"packet-up\",\n  \"scMaxBufferedPosts\": 30,\n  \"scMaxEachPostBytes\": 1000000,\n  \"scMinPostsIntervalMs\": 30,\n  \"xmux\": {\n    \"hMaxReusableSecs\": \"300-600\",\n    \"hKeepAlivePeriod\": 15\n  }\n}",
+      "extra": "{\n  \"mode\": \"packet-up\",\n  \"scMaxBufferedPosts\": 30,\n  \"scMaxEachPostBytes\": 1000000,\n  \"scMinPostsIntervalMs\": 30,\n  \"xmux\": {\n    \"hMaxRequestTimes\": \"120-240\",\n    \"hMaxReusableSecs\": \"60-120\",\n    \"hKeepAlivePeriod\": 15\n  }\n}",
       "sni": "sni.example",
       "fp": "firefox",
       "pbk": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",

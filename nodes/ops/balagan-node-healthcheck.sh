@@ -11,10 +11,22 @@ node_domain="${BALAGAN_NODE_DOMAIN:-}"
 panel_path="${BALAGAN_PANEL_PATH:-}"
 
 read -r -a service_names <<<"$vpn_agent_services"
-systemctl is-active --quiet x-ui balagan-node-agent "${service_names[@]}"
+
+retry() {
+  local attempt
+  for attempt in {1..10}; do
+    if "$@"; then
+      return 0
+    fi
+    sleep 1
+  done
+  "$@"
+}
+
+retry systemctl is-active --quiet x-ui balagan-node-agent "${service_names[@]}"
 
 for health_url in $vpn_agent_health_urls; do
-  curl --fail --silent --show-error --max-time 5 "$health_url" >/dev/null
+  retry curl --fail --silent --show-error --max-time 5 "$health_url" >/dev/null
 done
 
 "$xray_binary" run -test -config "$xray_config" >/dev/null

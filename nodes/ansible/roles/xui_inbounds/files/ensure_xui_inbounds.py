@@ -31,6 +31,11 @@ XHTTP_MANAGED_SETTINGS = (
     "xPaddingPlacement",
     "xPaddingMethod",
 )
+SOCKOPT_INTEGER_SETTINGS = (
+    "tcpKeepAliveIdle",
+    "tcpKeepAliveInterval",
+    "tcpUserTimeout",
+)
 HTTP_HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
 
@@ -212,17 +217,28 @@ def _build_stream(
 
     declared_sockopt = inbound.get("sockopt") or {}
     trusted_xff = declared_sockopt.get("trustedXForwardedFor") or []
-    if trusted_xff:
-        if not isinstance(trusted_xff, list) or not all(
+    if trusted_xff and (
+        not isinstance(trusted_xff, list)
+        or not all(
             isinstance(header, str) and HTTP_HEADER_NAME.fullmatch(header)
             for header in trusted_xff
-        ):
-            raise EnsureError(
-                "sockopt.trustedXForwardedFor must contain valid HTTP header names"
-            )
-        stream["sockopt"] = {
-            "trustedXForwardedFor": list(dict.fromkeys(trusted_xff))
-        }
+        )
+    ):
+        raise EnsureError(
+            "sockopt.trustedXForwardedFor must contain valid HTTP header names"
+        )
+    managed_sockopt: dict[str, Any] = {}
+    if trusted_xff:
+        managed_sockopt["trustedXForwardedFor"] = list(dict.fromkeys(trusted_xff))
+    for key in SOCKOPT_INTEGER_SETTINGS:
+        value = declared_sockopt.get(key)
+        if value in (None, ""):
+            continue
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise EnsureError(f"sockopt.{key} must be a positive integer")
+        managed_sockopt[key] = value
+    if managed_sockopt:
+        stream["sockopt"] = managed_sockopt
 
     if security == "reality":
         material = _reality_material(instance, existing_stream, saved, xray_binary)
@@ -298,7 +314,8 @@ def _managed_signature(inbound: dict[str, Any]) -> dict[str, Any]:
         signature["transport"] = {"header": "none"}
     sockopt = stream.get("sockopt") or {}
     signature["sockopt"] = {
-        "trustedXForwardedFor": list(sockopt.get("trustedXForwardedFor") or [])
+        "trustedXForwardedFor": list(sockopt.get("trustedXForwardedFor") or []),
+        **{key: sockopt.get(key) for key in SOCKOPT_INTEGER_SETTINGS},
     }
     if security == "reality":
         settings = stream.get("realitySettings") or {}
