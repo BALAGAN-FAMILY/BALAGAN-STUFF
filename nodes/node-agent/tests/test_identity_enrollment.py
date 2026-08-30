@@ -12,7 +12,11 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from node_agent.enrollment import EnrollmentClient, EnrollmentError
+from node_agent.enrollment import (
+    CertificateRotationClient,
+    EnrollmentClient,
+    EnrollmentError,
+)
 from node_agent.identity import IdentityStore
 
 
@@ -98,4 +102,64 @@ async def test_failed_enrollment_preserves_token_for_retry(tmp_path: Path) -> No
             token_path, "test-node", "0.1.0"
         )
     assert token_path.exists()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_certificate_rotation_reuses_identity_key_when_due(tmp_path: Path) -> None:
+    store = IdentityStore(
+        tmp_path / "identity/node.key", tmp_path / "identity/node.crt"
+    )
+    original_csr = store.create_csr("test-node")
+    store.save_certificate(_certificate_for_csr(original_csr))
+    original_key = store.private_key_path.read_bytes()
+    node_id = "00000000-0000-4000-8000-000000000010"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "node_id": node_id,
+                "certificate": {
+                    "certificate_chain_pem": _certificate_for_csr(body["csr_pem"])
+                },
+            },
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    renewed = await CertificateRotationClient(
+        "https://core.example", store, client
+    ).renew_if_due(
+        node_id=node_id,
+        requested_name="test-node",
+        renew_before_days=8,
+    )
+
+    assert renewed is True
+    assert store.private_key_path.read_bytes() == original_key
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_certificate_rotation_skips_certificate_outside_window(
+    tmp_path: Path,
+) -> None:
+    store = IdentityStore(tmp_path / "node.key", tmp_path / "node.crt")
+    csr = store.create_csr("test-node")
+    store.save_certificate(_certificate_for_csr(csr))
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _request: pytest.fail("rotation request must not be sent")
+        )
+    )
+    renewed = await CertificateRotationClient(
+        "https://core.example", store, client
+    ).renew_if_due(
+        node_id="00000000-0000-4000-8000-000000000010",
+        requested_name="test-node",
+        renew_before_days=1,
+    )
+
+    assert renewed is False
     await client.aclose()

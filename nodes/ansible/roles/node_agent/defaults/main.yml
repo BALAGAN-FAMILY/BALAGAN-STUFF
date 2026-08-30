@@ -16,3 +16,5 @@ node_agent_enrollment_token: replace-with-one-time-enrollment-token
 node_agent_heartbeat_interval_seconds: 20
 node_agent_descriptor_scan_interval_seconds: 30
 node_agent_reconnect_max_seconds: 60
+node_agent_certificate_renew_before_days: 7
+node_agent_certificate_renew_randomized_delay_seconds: 3600

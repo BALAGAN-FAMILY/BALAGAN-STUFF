@@ -9,7 +9,7 @@ from . import __version__
 from .config import NodeAgentConfig
 from .control import ControlClient, build_ssl_context
 from .descriptors import DescriptorLoader
-from .enrollment import EnrollmentClient
+from .enrollment import CertificateRotationClient, EnrollmentClient
 from .identity import IdentityStore
 from .journal import CommandJournal
 from .service import NodeAgentService
@@ -23,6 +23,7 @@ def parser() -> argparse.ArgumentParser:
     )
     subcommands = result.add_subparsers(dest="command", required=True)
     subcommands.add_parser("enroll")
+    subcommands.add_parser("renew-certificate")
     subcommands.add_parser("run")
     return result
 
@@ -32,6 +33,8 @@ def main(argv: list[str] | None = None) -> int:
     config = NodeAgentConfig.load(args.config)
     if args.command == "enroll":
         return asyncio.run(_enroll(config))
+    if args.command == "renew-certificate":
+        return asyncio.run(_renew_certificate(config))
     return asyncio.run(_run(config))
 
 
@@ -48,6 +51,25 @@ async def _enroll(config: NodeAgentConfig) -> int:
     node_id_path = config.state_dir / "identity/node-id"
     node_id_path.write_text(result["node_id"], encoding="utf-8")
     node_id_path.chmod(0o600)
+    return 0
+
+
+async def _renew_certificate(config: NodeAgentConfig) -> int:
+    node_id = (config.state_dir / "identity/node-id").read_text(
+        encoding="utf-8"
+    ).strip()
+    store = IdentityStore(config.private_key_path, config.certificate_path)
+    client = CertificateRotationClient(
+        config.core_url,
+        store,
+        ca_path=config.ca_path if config.ca_path.exists() else None,
+    )
+    renewed = await client.renew_if_due(
+        node_id=node_id,
+        requested_name=config.node_name,
+        renew_before_days=config.certificate_renew_before_days,
+    )
+    print("renewed" if renewed else "not-due")
     return 0
 
 

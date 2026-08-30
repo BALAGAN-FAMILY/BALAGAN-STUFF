@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     background_workers: bool = True
     ca_certificate_path: Path | None = None
     ca_private_key_path: Path | None = None
-    certificate_lifetime_days: int = Field(default=7, ge=1, le=30)
+    certificate_lifetime_days: int = Field(default=30, ge=1, le=30)
 
 
 @lru_cache

@@ -3,6 +3,8 @@
 Один Python 3.12 процесс на VPN-ноде:
 
 - локально создаёт private key/CSR и выполняет one-time enrollment;
+- ежедневно проверяет срок mTLS-сертификата и автоматически обновляет его через
+  защищённый текущим сертификатом Core endpoint за семь дней до истечения;
 - держит одно исходящее mTLS WSS-соединение с Core;
 - ACK-ает команды только после durable SQLite commit;
 - дедуплицирует `command_id` и применяет `user_generation` fencing;

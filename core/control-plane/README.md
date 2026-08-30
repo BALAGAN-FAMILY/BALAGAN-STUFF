@@ -42,6 +42,8 @@ UUID и subscription URL. Background worker каждые 30 секунд пер�
 - Client configs хранятся как opaque Fernet ciphertext и расшифровываются
   только при выдаче подписки.
 - Private node keys никогда не поступают в Core; enrollment подписывает CSR.
+- `POST /control/v1/certificate/rotate` принимает CSR только от уже
+  аутентифицированной mTLS-ноды и сохраняет её identity при обновлении chain.
 - ASGI процесс слушает loopback. mTLS завершается доверенным ingress, который
   удаляет внешний `X-Balagan-Node-Id` и выставляет его только после проверки
   node certificate. Публиковать ASGI порт напрямую запрещено.

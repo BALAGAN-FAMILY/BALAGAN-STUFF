@@ -137,6 +137,47 @@ docker compose --env-file .env ps
 | Порт | Сервис | Доступ |
 |---|---|---|
 | 22 | SSH | Только авторизованные ключи |
+
+## Добавление VPN-ноды
+
+Штатный путь новой ноды находится в `nodes/ansible` и не требует ручного
+создания x-ui inbound или локальных агентов.
+
+1. Выдать чистый Ubuntu 24.04 server и проверить его SSH host key.
+2. Направить основной домен ноды и, если нужен CDN-профиль, CDN-домен на новый
+   IP. Настройка внешнего CDN edge выполняется в кабинете выбранного провайдера.
+3. Создать приватные inventory и vars командой `generate-node-bundle`.
+4. Передать Core admin key через скрытый environment prompt либо заранее
+   выпущенный `BALAGAN_NODE_ENROLLMENT_TOKEN`.
+5. Запустить `deploy-node clean`. Wrapper автоматически выбирает Python и
+   Ansible из `.venv`, собирает и хеширует wheel, получает одноразовый enrollment
+   token и последовательно выполняет playbooks `01`–`07`.
+6. Не добавлять приватный bundle, Vault password, admin key или enrollment token
+   в Git.
+
+Пример подготовки приватного bundle:
+
+```bash
+nodes/ansible/bin/generate-node-bundle \
+  --name nl-02 \
+  --ip 192.0.2.10 \
+  --domain neth2.example.test \
+  --cdn-domain cdn-neth2.example.test \
+  --acme-email operator@example.test \
+  --output-dir /private/balagan/nl-02
+
+BALAGAN_INVENTORY=/private/balagan/nl-02/hosts.ini \
+BALAGAN_VARS_FILE=/private/balagan/nl-02/node.yml \
+BALAGAN_CORE_ADMIN_KEY='read-from-secret-store' \
+nodes/ansible/bin/deploy-node clean
+```
+
+Значения в примере обезличены. До запуска DNS основного и CDN-домена должен
+указывать на новую машину, а SSH host key должен быть проверен оператором.
+
+После шага 07 должны быть зелёными public TLS, четыре inbound listener,
+loopback agents, WSS Core connection и full snapshot существующих активных
+пользователей. Ежедневный timer автоматически продлевает mTLS identity ноды.
 | 80 | Nginx (HTTP → HTTPS) | Открыт |
 | 443 | Nginx (HTTPS) | Открыт |
 | 2097 | Sub Hub | Открыт (subscription links) |

@@ -81,6 +81,10 @@ xhttp_proxy_tls_private_key: /etc/letsencrypt/live/vpn-node.example/privkey.pem
 при отсутствии `node-id`. Локальный token inbound adapters доступен обоим
 процессам через отдельную read-only группу `balagan-node`.
 
+После enrollment роль включает ежедневный systemd timer ротации mTLS. За семь
+дней до истечения Node Agent отправляет новый CSR по текущему mTLS-соединению,
+атомарно заменяет сертификат и перезапускается только при фактическом обновлении.
+
 `python_component_update` проверяет digest нового и last-known-good wheel,
 сохраняет конфигурацию, обновляет один компонент, проверяет health и в `rescue`
 восстанавливает wheel/config. Rollout playbooks всегда используют `serial: 1`.
@@ -90,7 +94,21 @@ xhttp_proxy_tls_private_key: /etc/letsencrypt/live/vpn-node.example/privkey.pem
 `health_retries` и `health_delay_seconds` ограничивают время такой проверки;
 обычный production release использует безопасные значения по умолчанию.
 
-Полная чистая установка запускается одним wrapper-скриптом. Он собирает оба
+Приватный bundle для новой ноды генерируется без ручного копирования секретов:
+
+```bash
+.venv/bin/python nodes/ansible/bin/generate-node-bundle \
+  --name nl-02 \
+  --ip 192.0.2.20 \
+  --domain neth2.example \
+  --cdn-domain cdn-neth2.example \
+  --acme-email operator@example \
+  --output-dir /private/balagan/nl-02
+```
+
+Генератор создаёт inventory и `node.yml` с mode `0600`, уникальными panel
+credentials, XHTTP path и локальным adapter token. Полная чистая установка
+запускается одним wrapper-скриптом. Он собирает оба
 Python wheel во временную директорию, вычисляет SHA-256 и передаёт pinned
 артефакты в последовательность `01`–`07`:
 
@@ -98,8 +116,14 @@ Python wheel во временную директорию, вычисляет SH
 export BALAGAN_INVENTORY=/private/balagan/hosts.ini
 export BALAGAN_VARS_FILE=/private/balagan/node.yml
 export BALAGAN_VAULT_PASSWORD_FILE=/private/balagan/vault-password
+read -rsp 'Core admin key: ' BALAGAN_CORE_ADMIN_KEY && export BALAGAN_CORE_ADMIN_KEY
 nodes/ansible/bin/deploy-node clean
 ```
+
+Если в vars нет готового enrollment token, wrapper запрашивает одноразовый token
+у Core и передаёт его через временный файл `0600`. Admin key и token не попадают
+в process arguments или Git. Перед запуском DNS основного и CDN-домена должен
+указывать на новый IP, а SSH host key должен быть проверен оператором.
 
 Для существующей legacy-ноды используется `deploy-node upgrade`: этот вариант
 сначала переносит Xray с `443`, затем отдаёт порт сайту. Шаблон приватных

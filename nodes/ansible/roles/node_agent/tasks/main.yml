@@ -141,6 +141,37 @@
     mode: "0644"
   notify: Restart node-agent
 
+- name: Install Node Agent certificate renewal wrapper
+  ansible.builtin.template:
+    src: renew-certificate.sh.j2
+    dest: /usr/local/sbin/balagan-node-certificate-renew
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install Node Agent certificate renewal service
+  ansible.builtin.template:
+    src: balagan-node-certificate-renew.service.j2
+    dest: /etc/systemd/system/balagan-node-certificate-renew.service
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install Node Agent certificate renewal timer
+  ansible.builtin.template:
+    src: balagan-node-certificate-renew.timer.j2
+    dest: /etc/systemd/system/balagan-node-certificate-renew.timer
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Enable Node Agent certificate renewal timer
+  ansible.builtin.systemd:
+    name: balagan-node-certificate-renew.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
 - name: Enable Node Agent
   ansible.builtin.systemd:
     name: balagan-node-agent

@@ -151,6 +151,9 @@ Xray Client получает его при аутентификации и пр�
   проходит успешно.
 - Проверено автопродление: `certbot renew --dry-run
   --no-random-sleep-on-renew` завершился успешно.
+- Клиентский mTLS-сертификат Node Agent проверяется ежедневным systemd timer и
+  автоматически ротируется через защищённый endpoint Core за семь дней до
+  истечения. Локальный private key при этом не меняется и не передаётся Core.
 - Нода зарегистрирована в production Backend как `eu-nl-1`.
 - Provisioner с Foreign Core успешно выполняет CRUD через официальный API
   3x-ui на `panel.nl1.balaganet.ru`.

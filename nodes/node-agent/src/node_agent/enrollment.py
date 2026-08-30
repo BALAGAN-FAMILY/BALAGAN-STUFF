@@ -5,7 +5,7 @@ import platform
 import secrets
 import ssl
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -87,3 +87,65 @@ class EnrollmentClient:
 
 def token_file_is_private(path: Path) -> bool:
     return path.exists() and (os.stat(path).st_mode & 0o077) == 0
+
+
+class CertificateRotationClient:
+    def __init__(
+        self,
+        core_url: str,
+        identity_store: IdentityStore,
+        client: httpx.AsyncClient | None = None,
+        *,
+        ca_path: Path | None = None,
+    ) -> None:
+        self.core_url = core_url.rstrip("/")
+        self.identity_store = identity_store
+        self._client = client
+        self.ca_path = ca_path
+
+    async def renew_if_due(
+        self,
+        *,
+        node_id: str,
+        requested_name: str,
+        renew_before_days: int,
+        now: datetime | None = None,
+    ) -> bool:
+        current_time = (now or datetime.now(UTC)).astimezone(UTC)
+        if self.identity_store.certificate_not_after() > current_time + timedelta(
+            days=renew_before_days
+        ):
+            return False
+
+        csr_pem = self.identity_store.create_csr(requested_name)
+        owns_client = self._client is None
+        ssl_context = ssl.create_default_context()
+        if self.ca_path is not None:
+            ssl_context.load_verify_locations(cafile=str(self.ca_path))
+        client = self._client or httpx.AsyncClient(
+            timeout=15,
+            verify=ssl_context,
+            cert=(
+                str(self.identity_store.certificate_path),
+                str(self.identity_store.private_key_path),
+            ),
+        )
+        try:
+            response = await client.post(
+                f"{self.core_url}/control/v1/certificate/rotate",
+                json={"schema_version": "1.0", "csr_pem": csr_pem},
+            )
+            response.raise_for_status()
+            result = response.json()
+            certificate = result.get("certificate", {}).get(
+                "certificate_chain_pem"
+            )
+            if result.get("node_id") != node_id or not isinstance(certificate, str):
+                raise EnrollmentError("Core returned an incomplete rotation response")
+            self.identity_store.save_certificate(certificate)
+            return True
+        except (httpx.HTTPError, OSError, ValueError) as exc:
+            raise EnrollmentError(str(exc)) from exc
+        finally:
+            if owns_client:
+                await client.aclose()

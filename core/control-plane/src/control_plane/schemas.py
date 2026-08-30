@@ -72,6 +72,13 @@ class EnrollmentRequest(BaseModel):
     node: EnrollmentNode
 
 
+class CertificateRotationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal["1.0"] = "1.0"
+    csr_pem: str = Field(min_length=64)
+
+
 class EnrollmentTokenRequest(BaseModel):
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9.-]{2,62}$")
     pool: str | None = None

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -14,6 +16,7 @@ ANSIBLE = REPO / "nodes/ansible"
 NODE_AGENT_TEMPLATES = ANSIBLE / "roles/node_agent/templates"
 NODE_HEALTHCHECK = REPO / "nodes/ops/balagan-node-healthcheck.sh"
 NODE_DEPLOY = REPO / "nodes/ansible/bin/deploy-node"
+NODE_BUNDLE = REPO / "nodes/ansible/bin/generate-node-bundle"
 BASH = shutil.which("bash")
 assert BASH is not None
 
@@ -42,6 +45,7 @@ def test_node_agent_config_template_loads(tmp_path: Path) -> None:
             node_agent_heartbeat_interval_seconds=20,
             node_agent_descriptor_scan_interval_seconds=30,
             node_agent_reconnect_max_seconds=60,
+            node_agent_certificate_renew_before_days=7,
         )
     )
     path = tmp_path / "config.yml"
@@ -49,6 +53,7 @@ def test_node_agent_config_template_loads(tmp_path: Path) -> None:
     config = NodeAgentConfig.load(path)
     assert config.core_url == "https://core.example"
     assert config.node_name == "test-node"
+    assert config.certificate_renew_before_days == 7
 
 
 def test_rollout_playbooks_are_serial_and_have_rollback_rescue() -> None:
@@ -99,6 +104,65 @@ def test_one_click_node_deploy_has_valid_shell_syntax() -> None:
     assert "playbooks/upgrade-canary.yml" in source
     assert "vpn_agent_wheel_sha256=" in source
     assert "node_agent_wheel_sha256=" in source
+    assert 'repo_dir/.venv/bin/python' in source
+    assert 'repo_dir/.venv/bin/ansible-playbook' in source
+    assert "BALAGAN_NODE_ENROLLMENT_TOKEN" in source
+    assert "BALAGAN_CORE_ADMIN_KEY" in source
+    assert '--extra-vars "@$enrollment_vars"' in source
+
+
+def test_node_agent_certificate_rotation_is_automatic() -> None:
+    tasks = (ANSIBLE / "roles/node_agent/tasks/main.yml").read_text(encoding="utf-8")
+    wrapper = (
+        ANSIBLE / "roles/node_agent/templates/renew-certificate.sh.j2"
+    ).read_text(encoding="utf-8")
+    timer = (
+        ANSIBLE / "roles/node_agent/templates/balagan-node-certificate-renew.timer.j2"
+    ).read_text(encoding="utf-8")
+    assert "balagan-node-certificate-renew.timer" in tasks
+    assert "enabled: true" in tasks
+    assert "renew-certificate" in wrapper
+    assert "try-restart balagan-node-agent.service" in wrapper
+    assert "Persistent=true" in timer
+    assert "RandomizedDelaySec=" in timer
+
+
+def test_private_node_bundle_generator_creates_deployable_unique_node(
+    tmp_path: Path,
+) -> None:
+    output = tmp_path / "private-node"
+    subprocess.run(
+        [
+            sys.executable,
+            str(NODE_BUNDLE),
+            "--name",
+            "ru-02",
+            "--ip",
+            "192.0.2.20",
+            "--domain",
+            "neth2.example.com",
+            "--cdn-domain",
+            "cdn-neth2.example.com",
+            "--acme-email",
+            "operator@example.com",
+            "--output-dir",
+            str(output),
+        ],
+        check=True,
+        env={**os.environ, "PATH": os.environ["PATH"]},
+    )
+    variables = yaml.safe_load((output / "node.yml").read_text(encoding="utf-8"))
+    inventory = (output / "hosts.ini").read_text(encoding="utf-8")
+
+    assert variables["node_agent_name"] == "ru-02"
+    assert variables["xhttp_proxy_enabled"] is True
+    assert variables["vpn_agent_local_token"].startswith("replace-with-") is False
+    assert all(
+        item["instance_id"].startswith("ru-02-")
+        for item in variables["vpn_agent_instances"]
+    )
+    assert "ansible_host=192.0.2.20" in inventory
+    assert (output / "node.yml").stat().st_mode & 0o077 == 0
 
 
 def test_local_token_uses_shared_read_only_group() -> None:

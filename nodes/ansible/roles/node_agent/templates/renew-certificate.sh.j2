@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+certificate={{ (node_agent_state_dir ~ '/identity/node.crt') | quote }}
+before="$(sha256sum "$certificate" | awk '{print $1}')"
+
+runuser -u {{ node_agent_user | quote }} -- \
+  {{ (node_agent_venv ~ '/bin/balagan-node-agent') | quote }} \
+  --config {{ (node_agent_config_dir ~ '/config.yml') | quote }} \
+  renew-certificate
+
+after="$(sha256sum "$certificate" | awk '{print $1}')"
+if [[ "$before" != "$after" ]]; then
+  systemctl try-restart balagan-node-agent.service
+fi

@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import os
+import re
+import secrets
+from pathlib import Path
+
+import yaml
+
+DOMAIN = re.compile(r"^[a-z0-9][a-z0-9.-]{2,252}$")
+NODE_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]{2,62}$")
+
+
+def parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(
+        description="Generate private inventory and vars for one BALAGAN VPN node."
+    )
+    result.add_argument("--name", required=True)
+    result.add_argument("--ip", required=True)
+    result.add_argument("--domain", required=True)
+    result.add_argument("--cdn-domain")
+    result.add_argument("--acme-email", required=True)
+    result.add_argument("--core-url", default="https://core.balaganet.site")
+    result.add_argument("--reality-sni", default="vkvideo.ru")
+    result.add_argument("--output-dir", type=Path, required=True)
+    return result
+
+
+def main() -> int:
+    args = parser().parse_args()
+    if not NODE_NAME.fullmatch(args.name):
+        raise SystemExit("--name must be a lowercase DNS-safe node name")
+    ipaddress.ip_address(args.ip)
+    for value, option in (
+        (args.domain, "--domain"),
+        (args.cdn_domain, "--cdn-domain"),
+        (args.reality_sni, "--reality-sni"),
+    ):
+        if value is not None and not DOMAIN.fullmatch(value):
+            raise SystemExit(f"{option} must be a lowercase DNS name")
+    if not args.core_url.startswith("https://"):
+        raise SystemExit("--core-url must use https")
+
+    template_path = Path(__file__).resolve().parents[1] / "inventory/node-vars.yml.example"
+    document = yaml.safe_load(template_path.read_text(encoding="utf-8"))
+    document.update(
+        {
+            "node_domain": args.domain,
+            "node_tls_additional_domains": (
+                [args.cdn_domain] if args.cdn_domain else []
+            ),
+            "node_acme_email": args.acme_email,
+            "node_agent_core_url": args.core_url.rstrip("/"),
+            "node_agent_name": args.name,
+            "vpn_agent_local_token": secrets.token_urlsafe(48),
+            "node_agent_enrollment_token": "replace-with-one-time-enrollment-token",
+            "xui_panel_username": f"operator-{secrets.token_hex(6)}",
+            "xui_panel_password": secrets.token_urlsafe(36),
+            "xui_panel_base_path": f"/{secrets.token_urlsafe(24)}/",
+        }
+    )
+
+    for instance in document["vpn_agent_instances"]:
+        profile = instance["profile"]
+        instance["instance_id"] = f"{args.name}-{profile}"
+        inbound = instance["inbound"]
+        if profile == "xhttp-cdn":
+            instance["enabled"] = args.cdn_domain is not None
+            inbound["public"]["host"] = args.cdn_domain or args.domain
+        else:
+            inbound["public"]["host"] = args.domain
+        if profile == "xhttp-direct":
+            inbound["xhttp"]["path"] = f"/{secrets.token_hex(16)}"
+            inbound["xhttp"]["host"] = args.domain
+        if inbound["security"] == "reality":
+            inbound["reality"]["sni"] = args.reality_sni
+        if inbound["security"] == "tls":
+            inbound["tls"]["sni"] = args.domain
+
+    document["xhttp_proxy_enabled"] = args.cdn_domain is not None
+    document["xhttp_proxy_origin_alias_enabled"] = args.cdn_domain is not None
+    document["xhttp_proxy_domain"] = args.cdn_domain or args.domain
+    document["xhttp_proxy_tls_certificate"] = (
+        f"/etc/letsencrypt/live/{args.domain}/fullchain.pem"
+    )
+    document["xhttp_proxy_tls_private_key"] = (
+        f"/etc/letsencrypt/live/{args.domain}/privkey.pem"
+    )
+
+    args.output_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(args.output_dir, 0o700)
+    vars_path = args.output_dir / "node.yml"
+    inventory_path = args.output_dir / "hosts.ini"
+    if vars_path.exists() or inventory_path.exists():
+        raise SystemExit("output node.yml or hosts.ini already exists")
+    _write_private(vars_path, yaml.safe_dump(document, sort_keys=False))
+    _write_private(
+        inventory_path,
+        (
+            "[vpn_nodes]\n"
+            f"{args.name} ansible_host={args.ip} ansible_user=root\n\n"
+            "[vpn_canary]\n"
+            f"{args.name}\n"
+        ),
+    )
+    print(f"generated {inventory_path} and {vars_path}")
+    return 0
+
+
+def _write_private(path: Path, content: str) -> None:
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        stream.write(content)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

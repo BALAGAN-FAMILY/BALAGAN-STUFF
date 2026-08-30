@@ -70,6 +70,16 @@ server {
         proxy_pass http://balagan_core;
     }
 
+    location = /control/v1/certificate/rotate {
+        if ($ssl_client_verify != SUCCESS) { return 403; }
+        if ($balagan_node_id = "") { return 403; }
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Balagan-Node-Id $balagan_node_id;
+        proxy_pass http://balagan_core;
+    }
+
     location ~ ^/control/v1/nodes/[0-9a-f-]+/desired-state$ {
         if ($ssl_client_verify != SUCCESS) { return 403; }
         if ($balagan_node_id = "") { return 403; }

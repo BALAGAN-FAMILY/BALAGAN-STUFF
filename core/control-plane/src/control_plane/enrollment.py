@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from .messages import timestamp
 from .models import EnrollmentToken, Node, NodeCredential, utcnow
-from .schemas import EnrollmentRequest
+from .schemas import CertificateRotationRequest, EnrollmentRequest
 from .services import InvalidTransition, NotFound, token_hash
 
 
@@ -75,13 +75,7 @@ class EnrollmentAuthority:
         if record.requested_name != request.node.requested_name:
             raise InvalidTransition("enrollment token is bound to another node name")
 
-        ca_certificate, ca_private_key = self._load_ca()
-        try:
-            csr = x509.load_pem_x509_csr(request.csr_pem.encode())
-        except ValueError as exc:
-            raise InvalidTransition("invalid CSR") from exc
-        if not csr.is_signature_valid:
-            raise InvalidTransition("CSR signature is invalid")
+        csr = self._load_csr(request.csr_pem)
 
         node = Node(
             name=record.requested_name,
@@ -90,42 +84,8 @@ class EnrollmentAuthority:
         )
         self.session.add(node)
         self.session.flush()
-        not_before = now - timedelta(minutes=1)
-        not_after = now + timedelta(days=self.certificate_lifetime_days)
-        certificate = (
-            x509.CertificateBuilder()
-            .subject_name(
-                x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, node.id)])
-            )
-            .issuer_name(ca_certificate.subject)
-            .public_key(csr.public_key())
-            .serial_number(x509.random_serial_number())
-            .not_valid_before(not_before)
-            .not_valid_after(not_after)
-            .add_extension(
-                x509.SubjectAlternativeName(
-                    [
-                        x509.UniformResourceIdentifier(
-                            f"spiffe://balagan/nodes/{node.id}"
-                        )
-                    ]
-                ),
-                critical=False,
-            )
-            .sign(ca_private_key, hashes.SHA256())
-        )
-        leaf_pem = certificate.public_bytes(serialization.Encoding.PEM).decode()
-        ca_pem = ca_certificate.public_bytes(serialization.Encoding.PEM).decode()
-        fingerprint = f"sha256:{certificate.fingerprint(hashes.SHA256()).hex()}"
-        self.session.add(
-            NodeCredential(
-                node_id=node.id,
-                fingerprint=fingerprint,
-                serial=format(certificate.serial_number, "X"),
-                not_before=not_before,
-                not_after=not_after,
-            )
-        )
+        certificate = self._issue_certificate(node.id, csr, now)
+        ca_certificate, _ = self._load_ca()
         response = {
             "schema_version": "1.0",
             "api_version": "1.0",
@@ -135,9 +95,7 @@ class EnrollmentAuthority:
             "status": "enrolled",
             "node_id": node.id,
             "certificate": {
-                "certificate_chain_pem": leaf_pem + ca_pem,
-                "serial": format(certificate.serial_number, "X"),
-                "not_after": timestamp(not_after),
+                **certificate,
             },
             "endpoints": {
                 "control_stream": (
@@ -157,6 +115,86 @@ class EnrollmentAuthority:
         record.response = response
         self.session.commit()
         return response
+
+    def rotate(
+        self, node_id: str, request: CertificateRotationRequest
+    ) -> dict[str, Any]:
+        node = self.session.get(Node, node_id)
+        if node is None:
+            raise NotFound("node not found")
+        if node.status != "active":
+            raise InvalidTransition("node is not active")
+        now = utcnow()
+        certificate = self._issue_certificate(
+            node_id, self._load_csr(request.csr_pem), now
+        )
+        self.session.commit()
+        return {
+            "schema_version": "1.0",
+            "status": "rotated",
+            "node_id": node_id,
+            "certificate": certificate,
+        }
+
+    def _load_csr(self, csr_pem: str) -> x509.CertificateSigningRequest:
+        try:
+            csr = x509.load_pem_x509_csr(csr_pem.encode())
+        except ValueError as exc:
+            raise InvalidTransition("invalid CSR") from exc
+        if not csr.is_signature_valid:
+            raise InvalidTransition("CSR signature is invalid")
+        return csr
+
+    def _issue_certificate(
+        self,
+        node_id: str,
+        csr: x509.CertificateSigningRequest,
+        now: datetime,
+    ) -> dict[str, str]:
+        ca_certificate, ca_private_key = self._load_ca()
+        not_before = now - timedelta(minutes=1)
+        not_after = now + timedelta(days=self.certificate_lifetime_days)
+        certificate = (
+            x509.CertificateBuilder()
+            .subject_name(
+                x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, node_id)])
+            )
+            .issuer_name(ca_certificate.subject)
+            .public_key(csr.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(not_before)
+            .not_valid_after(not_after)
+            .add_extension(
+                x509.SubjectAlternativeName(
+                    [
+                        x509.UniformResourceIdentifier(
+                            f"spiffe://balagan/nodes/{node_id}"
+                        )
+                    ]
+                ),
+                critical=False,
+            )
+            .sign(ca_private_key, hashes.SHA256())
+        )
+        self.session.add(
+            NodeCredential(
+                node_id=node_id,
+                fingerprint=(
+                    f"sha256:{certificate.fingerprint(hashes.SHA256()).hex()}"
+                ),
+                serial=format(certificate.serial_number, "X"),
+                not_before=not_before,
+                not_after=not_after,
+            )
+        )
+        return {
+            "certificate_chain_pem": (
+                certificate.public_bytes(serialization.Encoding.PEM).decode()
+                + ca_certificate.public_bytes(serialization.Encoding.PEM).decode()
+            ),
+            "serial": format(certificate.serial_number, "X"),
+            "not_after": timestamp(not_after),
+        }
 
     def _load_ca(self) -> tuple[x509.Certificate, Any]:
         if self.ca_certificate_path is None or self.ca_private_key_path is None:

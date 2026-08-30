@@ -14,12 +14,31 @@ mode="$1"
 shift
 inventory="${BALAGAN_INVENTORY:?Set BALAGAN_INVENTORY to a private inventory file}"
 vars_file="${BALAGAN_VARS_FILE:?Set BALAGAN_VARS_FILE to a private node vars file}"
-python_bin="${BALAGAN_PYTHON:-python3.12}"
-ansible_playbook="${BALAGAN_ANSIBLE_PLAYBOOK:-ansible-playbook}"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ansible_dir="$(cd "${script_dir}/.." && pwd)"
 repo_dir="$(cd "${ansible_dir}/../.." && pwd)"
 artifact_dir="$(mktemp -d "${TMPDIR:-/tmp}/balagan-node-artifacts.XXXXXX")"
+
+if [[ -n "${BALAGAN_PYTHON:-}" ]]; then
+  python_bin="$BALAGAN_PYTHON"
+elif command -v python3.12 >/dev/null 2>&1; then
+  python_bin="$(command -v python3.12)"
+elif [[ -x "$repo_dir/.venv/bin/python" ]]; then
+  python_bin="$repo_dir/.venv/bin/python"
+else
+  python_bin="$(command -v python3)"
+fi
+
+if [[ -n "${BALAGAN_ANSIBLE_PLAYBOOK:-}" ]]; then
+  ansible_playbook="$BALAGAN_ANSIBLE_PLAYBOOK"
+elif command -v ansible-playbook >/dev/null 2>&1; then
+  ansible_playbook="$(command -v ansible-playbook)"
+elif [[ -x "$repo_dir/.venv/bin/ansible-playbook" ]]; then
+  ansible_playbook="$repo_dir/.venv/bin/ansible-playbook"
+else
+  printf 'ansible-playbook is not installed; install nodes/ansible/requirements-dev.txt\n' >&2
+  exit 2
+fi
 
 cleanup() {
   rm -rf -- "$artifact_dir"
@@ -27,6 +46,52 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$artifact_dir/vpn-agent" "$artifact_dir/node-agent"
+
+enrollment_vars="$artifact_dir/enrollment.json"
+"$python_bin" - "$vars_file" "$enrollment_vars" <<'PY'
+import json
+import os
+import pathlib
+import sys
+import urllib.request
+
+import yaml
+
+vars_path = pathlib.Path(sys.argv[1])
+output_path = pathlib.Path(sys.argv[2])
+document = yaml.safe_load(vars_path.read_text(encoding="utf-8"))
+if not isinstance(document, dict):
+    raise SystemExit("BALAGAN_VARS_FILE must contain a YAML object")
+
+token = os.environ.get("BALAGAN_NODE_ENROLLMENT_TOKEN") or document.get(
+    "node_agent_enrollment_token"
+)
+if not isinstance(token, str) or token.startswith("replace-with-"):
+    admin_key = os.environ.get("BALAGAN_CORE_ADMIN_KEY")
+    core_url = document.get("node_agent_core_url")
+    node_name = document.get("node_agent_name")
+    if not all(isinstance(value, str) and value for value in (admin_key, core_url, node_name)):
+        raise SystemExit(
+            "provide BALAGAN_NODE_ENROLLMENT_TOKEN or BALAGAN_CORE_ADMIN_KEY "
+            "with node_agent_core_url and node_agent_name in the vars file"
+        )
+    payload = json.dumps(
+        {"name": node_name, "pool": document.get("node_agent_pool"), "ttl_seconds": 900}
+    ).encode()
+    request = urllib.request.Request(
+        core_url.rstrip("/") + "/api/v1/enrollment-tokens",
+        data=payload,
+        headers={"Content-Type": "application/json", "X-Admin-Key": admin_key},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        token = json.load(response)["token"]
+
+if not isinstance(token, str) or len(token) < 32:
+    raise SystemExit("node enrollment token must contain at least 32 characters")
+output_path.write_text(json.dumps({"node_agent_enrollment_token": token}), encoding="utf-8")
+output_path.chmod(0o600)
+PY
 
 "$python_bin" -m build --wheel --outdir "$artifact_dir/vpn-agent" "$repo_dir/nodes/vpn-agent"
 "$python_bin" -m build --wheel --outdir "$artifact_dir/node-agent" "$repo_dir/nodes/node-agent"
@@ -48,6 +113,7 @@ fi
 ansible_args=(
   --inventory "$inventory"
   --extra-vars "@$vars_file"
+  --extra-vars "@$enrollment_vars"
   --extra-vars "vpn_agent_wheel_path=$vpn_wheel"
   --extra-vars "vpn_agent_wheel_sha256=$(digest "$vpn_wheel")"
   --extra-vars "node_agent_wheel_path=$node_wheel"

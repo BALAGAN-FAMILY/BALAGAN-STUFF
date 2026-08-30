@@ -1,6 +1,6 @@
 # Текущее состояние BALAGAN
 
-Срез состояния: 25 августа 2026 года. Это точка после успешного
+Срез состояния: 30 августа 2026 года. Это точка после успешного
 canary-развёртывания, проверки клиентом Happ, включения production adapter
 ЮKassa и rollout двух продуктовых уровней с телеметрией трафика. Документ описывает фактически
 работающий новый runtime path; исторические `backend`, `sub_hub`,
@@ -108,7 +108,7 @@ Telegram Bot показывает один актуальный экран гл�
 Anywhere.
 
 Production release paths после rollout: Core
-`/opt/balagan/core/releases/20260825-tiers-traffic`, Billing
+`/opt/balagan/core/releases/20260830-mtls-rotation-v2`, Billing
 `/opt/balagan/billing/releases/20260825-admin-subscriptions-ad0439d`, Telegram Bot
 `/opt/balagan/telegram-bot/releases/20260825-welcome-d76ffb4`. Core применил
 migrations `0004` и `0005`, Billing — `billing_0004`. Перед переключением создан
@@ -281,6 +281,13 @@ report.
   Во время preflight обнаружен истёкший node mTLS certificate. Сертификат
   перевыпущен тем же Core CA на тот же публичный ключ и node identity, после чего
   WSS восстановился без перерегистрации ноды или изменения VPN-конфигураций.
+- 30 августа Core получил закрытый mTLS endpoint ротации identity, а на ноде
+  установлен ежедневный systemd timer. Проверка выпустила новый сертификат на
+  прежние private key и node identity со сроком до 29 сентября 2026 года,
+  перезапустила только Node Agent и восстановила WSS. Нода осталась `active`,
+  `connected` и синхронизированной на revision `84/84`; VPN UUID, inbound и
+  пользовательские конфигурации не менялись. Штатное окно renewal — семь дней,
+  срок выпуска Core — 30 дней.
 
 Обезличенные fixtures из `contracts/fixtures` по-прежнему имеют отметку
 `HAPP_IMPORT_NOT_VERIFIED`: проверка реального клиента относится только к URI,
@@ -314,6 +321,7 @@ curl --fail http://127.0.0.1:8090/health
 systemctl is-active balagan-node-agent x-ui \
   vpn-agent@xhttp-direct vpn-agent@xhttp-cdn vpn-agent@grpc vpn-agent@vless-tcp
 systemctl status balagan-node-healthcheck.timer
+systemctl status balagan-node-certificate-renew.timer
 curl --fail http://127.0.0.1:9101/health
 curl --fail http://127.0.0.1:9102/health
 curl --fail http://127.0.0.1:9103/health
@@ -356,9 +364,6 @@ pinned wheel-артефакты и последовательно выполня
   healthcheck уже независимы на уровне systemd.
 - Offsite backup, внешний канал алертов, production secret store/rotation,
   observation window и расширение fleet.
-- Автоматическая ротация node mTLS certificate до истечения. Текущий сертификат
-  действует до 24 сентября 2026 года; ручное перевыпускание не является
-  приемлемым постоянным процессом.
 - Наблюдение за стабильностью выбранного `vkvideo.ru` как REALITY target;
   автоматический preflight блокирует rollout при потере TLS 1.3/H2, а известный
   отказавший `www.microsoft.com` внесён в denylist.

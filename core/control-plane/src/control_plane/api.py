@@ -28,6 +28,7 @@ from .messages import envelope, timestamp
 from .models import Node, User
 from .schemas import (
     BulkRefreshResponse,
+    CertificateRotationRequest,
     CreateNodeRequest,
     CreateUserRequest,
     EnrollmentRequest,
@@ -121,6 +122,23 @@ def build_router(
     ) -> dict[str, Any]:
         try:
             return enrollment(session).enroll(request)
+        except Exception as exc:
+            _raise_domain(exc)
+
+    @router.post("/control/v1/certificate/rotate")
+    def rotate_node_certificate(
+        request: CertificateRotationRequest,
+        session: Session = Depends(get_session),
+        trusted_node_id: str | None = Header(
+            default=None, alias=settings.trusted_node_header
+        ),
+    ) -> dict[str, Any]:
+        if trusted_node_id is None:
+            raise HTTPException(
+                status_code=403, detail="verified node identity required"
+            )
+        try:
+            return enrollment(session).rotate(trusted_node_id, request)
         except Exception as exc:
             _raise_domain(exc)
 
