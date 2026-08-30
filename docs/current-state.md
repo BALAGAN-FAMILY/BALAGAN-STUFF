@@ -18,10 +18,10 @@ canary-развёртывания, проверки клиентом Happ, вк�
 `127.0.0.1:8090`, PostgreSQL — только loopback. Telegram Bot работает через
 long polling и не открывает входящий порт.
 
-В рабочей ветке подготовлена партнёрская система Billing с неизменяемой
-атрибуцией, recurring-комиссией, промокодами и append-only журналом
-начислений/возвратов/выплат. Production migration `billing_0005` и Bot rollout
-ещё не выполнялись.
+В production развёрнута партнёрская система Billing с неизменяемой атрибуцией,
+recurring-комиссией, промокодами и append-only журналом
+начислений/возвратов/выплат. Billing и Telegram Bot работают на release
+`20260830-affiliates-6ebbd7f`, база обновлена до `billing_0005`.
 
 В production работает сквозная телеметрия трафика для Happ: `clientStats` 3x-ui →
 локальные inbound-агенты → Node Agent → исходящий WSS → накопительные счётчики
@@ -47,7 +47,8 @@ webhook не требует ручной выдачи — pending orders све�
 вызывает идемпотентный Core API, а durable notification доставляет subscription
 URL пользователю.
 
-На Core развёрнут Billing/Bot release `d6c7418`. Credentials ЮKassa проверены
+Базовый rollout ЮKassa выполнялся на Billing/Bot release `d6c7418`; текущий
+affiliate release указан выше. Credentials ЮKassa проверены
 read-only запросом API. Production smoke создал настоящий pending checkout на
 200 ₽ без списания; checkout получен на домене ЮKassa. Контролируемый поддельный
 `payment.succeeded` не изменил order: обратный GET вернул фактический `pending`,
@@ -79,7 +80,7 @@ Billing и Core разворачиваются совместно, чтобы en
 подписку, выдавать тариф, приостанавливать доступ и просматривать журнал действий.
 Все изменяющие операции проходят через
 Billing API и записываются в `admin_actions`; Bot не обращается к PostgreSQL
-напрямую. Billing обновлён до migration `billing_0003`.
+напрямую. Billing обновлён до migration `billing_0005`.
 
 Служебная выдача принимает числовой Telegram ID ещё не зарегистрированного
 пользователя: Billing автоматически создаёт customer и запускает тот же durable
