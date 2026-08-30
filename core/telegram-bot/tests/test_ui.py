@@ -61,9 +61,7 @@ def test_tariff_buttons_use_billing_prices() -> None:
 
 
 def test_public_tariff_ui_does_not_expose_transport_name() -> None:
-    regions = Plan(
-        "reg_m1", "Регионы · 1 месяц", 30, 30_000, "regions"
-    )
+    regions = Plan("reg_m1", "Регионы · 1 месяц", 30, 30_000, "regions")
     rendered = "\n".join(
         [
             choose_plan(),
@@ -83,9 +81,7 @@ def test_subscription_is_copy_button_not_public_url_button() -> None:
 
 
 def test_main_menu_and_expiry_format() -> None:
-    labels = [
-        button.text for row in main_menu().inline_keyboard for button in row
-    ]
+    labels = [button.text for row in main_menu().inline_keyboard for button in row]
     assert "💳 Оплата" in labels
     assert "🌐 Мой VPN" not in labels
     assert "📱 Инструкция" in labels
@@ -106,9 +102,7 @@ def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
     assert "🛠 Админ" not in public_labels
     assert "🛠 Админ" in admin_labels
     actions = {
-        button.callback_data
-        for row in admin_panel().inline_keyboard
-        for button in row
+        button.callback_data for row in admin_panel().inline_keyboard for button in row
     }
     assert actions == {
         "admin:stats",
@@ -116,6 +110,7 @@ def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
         "admin:grant",
         "admin:suspend",
         "admin:audit",
+        "admin:partners",
         "goto:main",
     }
 
@@ -155,9 +150,7 @@ def test_live_payment_has_external_checkout_and_status_check() -> None:
         "https://yookassa.example/checkout/1",
         "regions",
     )
-    assert keyboard.inline_keyboard[0][0].url == (
-        "https://yookassa.example/checkout/1"
-    )
+    assert keyboard.inline_keyboard[0][0].url == ("https://yookassa.example/checkout/1")
     assert keyboard.inline_keyboard[1][0].callback_data == (
         "paycheck:00000000-0000-4000-8000-000000000001"
     )
@@ -177,18 +170,14 @@ def test_inline_keyboards_contain_only_unique_actions() -> None:
 
 
 def test_admin_customer_can_copy_private_subscription() -> None:
-    keyboard = admin_customer(
-        123456789, "https://core.example/subscriptions/secret"
-    )
+    keyboard = admin_customer(123456789, "https://core.example/subscriptions/secret")
     button = keyboard.inline_keyboard[0][0]
     assert button.text == "📋 Скопировать подписку пользователя"
     assert button.copy_text is not None
 
 
 def test_active_main_menu_contains_native_copy_button() -> None:
-    keyboard = main_menu(
-        subscription_url="https://core.example/subscriptions/secret"
-    )
+    keyboard = main_menu(subscription_url="https://core.example/subscriptions/secret")
     button = keyboard.inline_keyboard[0][0]
     assert button.text == "📋 Скопировать подписку"
     assert button.copy_text is not None

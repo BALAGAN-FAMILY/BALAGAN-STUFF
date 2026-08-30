@@ -25,6 +25,15 @@ class PaymentSnapshot:
     test: bool
 
 
+@dataclass(frozen=True)
+class RefundSnapshot:
+    refund_id: str
+    payment_id: str
+    status: str
+    amount_kopecks: int
+    currency: str
+
+
 class PaymentProvider(Protocol):
     name: str
 
@@ -38,6 +47,8 @@ class PaymentProvider(Protocol):
     ) -> PaymentSnapshot: ...
 
     def get_payment(self, payment_id: str) -> PaymentSnapshot: ...
+
+    def get_refund(self, refund_id: str) -> RefundSnapshot: ...
 
     def close(self) -> None: ...
 
@@ -92,6 +103,9 @@ class TestProvider:
             currency="RUB",
             description="",
         )
+
+    def get_refund(self, refund_id: str) -> RefundSnapshot:
+        raise PaymentProviderError(f"unknown test refund: {refund_id}")
 
     def close(self) -> None:
         pass
@@ -149,6 +163,29 @@ class YooKassaProvider:
 
     def get_payment(self, payment_id: str) -> PaymentSnapshot:
         return self._request("GET", f"/payments/{payment_id}")
+
+    def get_refund(self, refund_id: str) -> RefundSnapshot:
+        try:
+            response = self.http.get(f"/refunds/{refund_id}")
+        except httpx.RequestError as exc:
+            raise PaymentProviderError("YooKassa is unavailable") from exc
+        if response.status_code >= 400:
+            raise PaymentProviderError(f"YooKassa returned HTTP {response.status_code}")
+        try:
+            payload = response.json()
+            amount = payload["amount"]
+            value = Decimal(str(amount["value"])) * 100
+            if value != value.to_integral_value():
+                raise ValueError("refund amount has sub-kopeck precision")
+            return RefundSnapshot(
+                refund_id=str(payload["id"]),
+                payment_id=str(payload["payment_id"]),
+                status=str(payload["status"]),
+                amount_kopecks=int(value),
+                currency=str(amount["currency"]),
+            )
+        except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+            raise PaymentProviderError("YooKassa returned an invalid refund") from exc
 
     def _request(self, method: str, path: str, **kwargs) -> PaymentSnapshot:
         try:

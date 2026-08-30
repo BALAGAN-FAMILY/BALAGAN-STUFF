@@ -101,9 +101,7 @@ async def test_admin_calls_carry_actor_and_do_not_expose_subscription() -> None:
         headers={"X-Service-Key": "synthetic-key"},
         transport=httpx.MockTransport(handler),
     )
-    await client.admin_grant(
-        123_456_789, 7_500_000_001, "m1", "admin:request-1"
-    )
+    await client.admin_grant(123_456_789, 7_500_000_001, "m1", "admin:request-1")
     found = await client.admin_customer("@tester")
     assert found == {"telegram_id": 7_500_000_001}
     await client.admin_suspend(123_456_789, 7_500_000_001)

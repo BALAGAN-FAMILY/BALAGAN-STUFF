@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
@@ -23,6 +24,13 @@ class AdminStates(StatesGroup):
     waiting_suspend_target = State()
 
 
+def _start_ref_code(text: str | None) -> str | None:
+    parts = (text or "").split(maxsplit=1)
+    if len(parts) != 2 or not parts[1].startswith("ref_"):
+        return None
+    return parts[1].removeprefix("ref_") or None
+
+
 def _private(message: Message) -> bool:
     return message.chat.type == "private" and message.from_user is not None
 
@@ -42,9 +50,7 @@ async def _admin_customer(billing: BillingClient, query: str) -> dict | None:
     return await billing.admin_customer(query)
 
 
-def _main_keyboard(
-    customer: dict | None, settings: Settings, telegram_id: int
-):
+def _main_keyboard(customer: dict | None, settings: Settings, telegram_id: int):
     return keyboards.main_menu(
         is_admin=_admin(telegram_id, settings),
         subscription_url=texts.active_subscription_url(customer),
@@ -67,7 +73,9 @@ async def start(
     await dashboard.delete_user_message(message)
     customer = None
     try:
-        await billing.register(user.id, user.username, user.full_name)
+        await billing.register(
+            user.id, user.username, user.full_name, _start_ref_code(message.text)
+        )
         customer = await billing.customer(user.id)
         current = texts.main_menu(customer)
     except BillingError:
@@ -78,6 +86,153 @@ async def start(
         current_text=current,
         current_markup=_main_keyboard(customer, settings, user.id),
     )
+
+
+@router.message(Command("promo"))
+async def promo(
+    message: Message, billing: BillingClient, dashboard: Dashboard, state: FSMContext
+) -> None:
+    if not _private(message):
+        return
+    user = message.from_user
+    assert user is not None
+    await state.clear()
+    await dashboard.delete_user_message(message)
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) != 2:
+        text = "Введите промокод так: <code>/promo ARTEM</code>"
+    else:
+        try:
+            result = await billing.apply_promo(user.id, parts[1])
+            text = (
+                "✅ Промокод применён."
+                if result.get("status") == "applied"
+                else "Партнёр уже был закреплён ранее."
+            )
+        except BillingError:
+            text = "⚠️ Промокод недействителен или отключён."
+    await dashboard.show_from_message(message, user.id, text, keyboards.main_only())
+
+
+@router.message(Command("partner"))
+async def partner(
+    message: Message, billing: BillingClient, dashboard: Dashboard, state: FSMContext
+) -> None:
+    if not _private(message):
+        return
+    user = message.from_user
+    assert user is not None
+    await state.clear()
+    await dashboard.delete_user_message(message)
+    try:
+        data = await billing.partner(user.id)
+    except BillingError:
+        data = None
+    if data is None:
+        text = "⚠️ Партнёрская программа доступна только зарегистрированным партнёрам."
+    else:
+        bot = await message.bot.get_me()
+        text = texts.partner_stats(data, bot.username or "")
+    await dashboard.show_from_message(message, user.id, text, keyboards.main_only())
+
+
+@router.message(Command("partner_create"))
+async def admin_partner_create(
+    message: Message,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not _private(message) or not _admin(message.from_user.id, settings):
+        return
+    parts = (message.text or "").split(maxsplit=5)
+    try:
+        telegram_id = int(parts[1])
+        ref_code = parts[2]
+        percent = Decimal(parts[3])
+        promo_code = None if parts[4] == "-" else parts[4]
+        name = parts[5]
+        basis_points = int(percent * 100)
+        data = await billing.admin_create_partner(
+            telegram_id, name, ref_code, promo_code, basis_points
+        )
+        text = texts.partner_admin_item(data)
+    except (IndexError, ValueError, InvalidOperation, BillingError):
+        text = texts.partner_admin_help()
+    await dashboard.delete_user_message(message)
+    await dashboard.show_from_message(
+        message, message.from_user.id, text, keyboards.admin_panel()
+    )
+
+
+@router.message(Command("partner_toggle"))
+async def admin_partner_toggle(
+    message: Message,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not _private(message) or not _admin(message.from_user.id, settings):
+        return
+    parts = (message.text or "").split(maxsplit=2)
+    try:
+        data = await billing.admin_partner(parts[1])
+        if data is None:
+            raise BillingError("partner not found")
+        data = await billing.admin_partner_active(parts[1], not data["is_active"])
+        text = texts.partner_admin_item(data)
+    except (IndexError, BillingError):
+        text = texts.partner_admin_help()
+    await dashboard.delete_user_message(message)
+    await dashboard.show_from_message(
+        message, message.from_user.id, text, keyboards.admin_panel()
+    )
+
+
+@router.message(Command("partner_payout"))
+async def admin_partner_payout(
+    message: Message,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not _private(message) or not _admin(message.from_user.id, settings):
+        return
+    parts = (message.text or "").split(maxsplit=2)
+    try:
+        amount = Decimal(parts[2])
+        kopecks = int(amount * 100)
+        await billing.admin_partner_payout(
+            parts[1], kopecks, f"telegram:{message.chat.id}:{message.message_id}"
+        )
+        data = await billing.admin_partner(parts[1])
+        text = texts.partner_admin_item(data or {})
+    except (IndexError, InvalidOperation, BillingError):
+        text = texts.partner_admin_help()
+    await dashboard.delete_user_message(message)
+    await dashboard.show_from_message(
+        message, message.from_user.id, text, keyboards.admin_panel()
+    )
+
+
+@router.callback_query(F.data == "admin:partners")
+async def admin_partners(
+    call: CallbackQuery,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message) or not _admin(call.from_user.id, settings):
+        return
+    try:
+        items = await billing.admin_partners()
+        text = texts.partner_admin_list(items)
+    except BillingError:
+        text = texts.error_unavailable()
+    await dashboard.show_from_callback(
+        call.message, call.from_user.id, text, keyboards.admin_panel()
+    )
+    await call.answer()
 
 
 @router.message(Command("menu"))
@@ -247,9 +402,7 @@ async def check_payment(
     checkout_url = order.get("checkout_url")
     markup = keyboards.main_only()
     if status == "pending" and checkout_url:
-        markup = keyboards.payment(
-            order_id, checkout_url, order.get("access_tier")
-        )
+        markup = keyboards.payment(order_id, checkout_url, order.get("access_tier"))
     await dashboard.show_from_callback(
         call.message,
         call.from_user.id,
@@ -775,8 +928,7 @@ async def admin_suspend_target(
     await dashboard.show_from_message(
         message,
         user.id,
-        texts.admin_customer(customer)
-        + "\n\n⚠️ Подтвердите остановку доступа.",
+        texts.admin_customer(customer) + "\n\n⚠️ Подтвердите остановку доступа.",
         keyboards.admin_suspend_confirmation(customer["telegram_id"]),
     )
 
@@ -808,8 +960,7 @@ async def admin_suspend_confirm(
     await dashboard.show_from_callback(
         call.message,
         call.from_user.id,
-        texts.admin_customer(customer)
-        + "\n\n⚠️ Подтвердите остановку доступа.",
+        texts.admin_customer(customer) + "\n\n⚠️ Подтвердите остановку доступа.",
         keyboards.admin_suspend_confirmation(telegram_id),
     )
     await call.answer()
@@ -839,8 +990,7 @@ async def admin_suspend_do(
     await dashboard.show_from_callback(
         call.message,
         call.from_user.id,
-        "✅ <b>Доступ остановлен</b>\n\n"
-        + texts.admin_customer(customer),
+        "✅ <b>Доступ остановлен</b>\n\n" + texts.admin_customer(customer),
         keyboards.admin_panel(),
     )
     await call.answer("Доступ остановлен")

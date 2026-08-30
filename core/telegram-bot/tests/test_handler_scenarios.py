@@ -31,6 +31,7 @@ from balagan_bot.handlers import (
     instructions,
     menu,
     plans,
+    promo,
     start,
     support,
     terms_command,
@@ -99,9 +100,15 @@ class FakeBilling:
         self.grants = 0
         self.suspensions = 0
         self.orders = 0
+        self.registrations: list[tuple] = []
+        self.promos: list[tuple[int, str]] = []
 
     async def register(self, *args) -> None:
-        _ = args
+        self.registrations.append(args)
+
+    async def apply_promo(self, telegram_id: int, promo_code: str) -> dict:
+        self.promos.append((telegram_id, promo_code))
+        return {"status": "applied"}
 
     async def customer(self, telegram_id: int) -> dict:
         _ = telegram_id
@@ -225,11 +232,27 @@ async def test_all_public_message_scenarios_use_one_dashboard() -> None:
 
     assert len(dashboard.resets) == 1
     assert dashboard.resets[0]["current_text"].startswith("<b>Главное меню")
-    assert dashboard.resets[0]["current_markup"].inline_keyboard[0][
-        0
-    ].copy_text is not None
+    assert (
+        dashboard.resets[0]["current_markup"].inline_keyboard[0][0].copy_text
+        is not None
+    )
     assert len(dashboard.messages) == 7
     assert dashboard.deleted == 8
+
+
+async def test_start_passes_only_valid_ref_payload_and_promo_uses_billing() -> None:
+    billing = FakeBilling()
+    dashboard = FakeDashboard()
+    state = FakeState()
+    settings = _settings()
+
+    await start(_message("/start ref_artem01"), billing, settings, dashboard, state)
+    await start(_message("/start ordinary"), billing, settings, dashboard, state)
+    await promo(_message("/promo ARTEM"), billing, dashboard, state)
+
+    assert billing.registrations[0][-1] == "artem01"
+    assert billing.registrations[1][-1] is None
+    assert billing.promos == [(123_456_789, "ARTEM")]
 
 
 async def test_all_public_callback_scenarios_edit_current_card() -> None:
@@ -293,9 +316,7 @@ async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:
     await admin_search_finish(
         _message("@synthetic_user"), billing, settings, dashboard, state
     )
-    await admin_grant_target(
-        _message("123456789"), billing, settings, dashboard, state
-    )
+    await admin_grant_target(_message("123456789"), billing, settings, dashboard, state)
     await admin_suspend_target(
         _message("123456789"), billing, settings, dashboard, state
     )
@@ -308,9 +329,7 @@ async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:
     await admin_stats(stats_call, billing, settings, dashboard)
     audit_call = FakeCall(callback_message, "admin:audit")
     await admin_audit(audit_call, billing, settings, dashboard)
-    grant_call = FakeCall(
-        callback_message, "admin:grant_plan:123456789:reg_m1:intent1"
-    )
+    grant_call = FakeCall(callback_message, "admin:grant_plan:123456789:reg_m1:intent1")
     await admin_grant_plan(grant_call, billing, settings, dashboard)
     status_call = FakeCall(
         callback_message,

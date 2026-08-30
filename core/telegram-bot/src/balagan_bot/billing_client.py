@@ -33,7 +33,11 @@ class BillingClient:
         )
 
     async def register(
-        self, telegram_id: int, username: str | None, full_name: str | None
+        self,
+        telegram_id: int,
+        username: str | None,
+        full_name: str | None,
+        ref_code: str | None = None,
     ) -> None:
         await self._request(
             "POST",
@@ -42,6 +46,68 @@ class BillingClient:
                 "telegram_id": telegram_id,
                 "username": username,
                 "full_name": full_name,
+                "ref_code": ref_code,
+            },
+        )
+
+    async def apply_promo(self, telegram_id: int, promo_code: str) -> dict:
+        return await self._request(
+            "POST",
+            "/api/v1/promos",
+            json={"telegram_id": telegram_id, "promo_code": promo_code},
+        )
+
+    async def partner(self, telegram_id: int) -> dict | None:
+        return await self._request(
+            "GET", f"/api/v1/partners/{telegram_id}", allow_not_found=True
+        )
+
+    async def admin_partners(self) -> list[dict]:
+        return await self._request("GET", "/internal/v1/admin/partners")
+
+    async def admin_partner(self, ref_code: str) -> dict | None:
+        return await self._request(
+            "GET",
+            f"/internal/v1/admin/partners/{ref_code}",
+            allow_not_found=True,
+        )
+
+    async def admin_create_partner(
+        self,
+        telegram_id: int | None,
+        name: str,
+        ref_code: str,
+        promo_code: str | None,
+        commission_basis_points: int,
+    ) -> dict:
+        return await self._request(
+            "POST",
+            "/internal/v1/admin/partners",
+            json={
+                "telegram_id": telegram_id,
+                "name": name,
+                "ref_code": ref_code,
+                "promo_code": promo_code,
+                "commission_basis_points": commission_basis_points,
+            },
+        )
+
+    async def admin_partner_active(self, ref_code: str, is_active: bool) -> dict:
+        return await self._request(
+            "POST",
+            f"/internal/v1/admin/partners/{ref_code}/active",
+            json={"is_active": is_active},
+        )
+
+    async def admin_partner_payout(
+        self, ref_code: str, amount_kopecks: int, idempotency_key: str
+    ) -> dict:
+        return await self._request(
+            "POST",
+            f"/internal/v1/admin/partners/{ref_code}/payouts",
+            json={
+                "amount_kopecks": amount_kopecks,
+                "idempotency_key": idempotency_key,
             },
         )
 
@@ -112,9 +178,7 @@ class BillingClient:
             allow_not_found=True,
         )
 
-    async def admin_suspend(
-        self, actor_telegram_id: int, telegram_id: int
-    ) -> dict:
+    async def admin_suspend(self, actor_telegram_id: int, telegram_id: int) -> dict:
         return await self._request(
             "POST",
             f"/internal/v1/admin/customers/{telegram_id}/suspend",

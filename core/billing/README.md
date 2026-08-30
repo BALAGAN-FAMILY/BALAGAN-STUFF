@@ -1,5 +1,9 @@
 # BALAGAN Billing
 
+Billing также является source of truth партнёрской программы: migration
+`billing_0005`, неизменяемая атрибуция customers, recurring rewards, refund и
+payout journal. Полный контракт описан в `docs/affiliate.md`.
+
 Независимый Billing API для Telegram UI: тарифы, durable orders, payment events,
 provisioning retry и notification outbox. Он обращается к Core только по HTTP и
 не импортирует его код.

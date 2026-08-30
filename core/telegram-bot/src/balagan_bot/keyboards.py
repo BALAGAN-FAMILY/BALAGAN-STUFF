@@ -29,22 +29,16 @@ def main_menu(
         [
             [
                 InlineKeyboardButton(text="💳 Оплата", callback_data="goto:buy"),
-                InlineKeyboardButton(
-                    text="📱 Инструкция", callback_data="goto:help"
-                ),
+                InlineKeyboardButton(text="📱 Инструкция", callback_data="goto:help"),
             ],
             [
-                InlineKeyboardButton(
-                    text="💬 Поддержка", callback_data="goto:support"
-                ),
+                InlineKeyboardButton(text="💬 Поддержка", callback_data="goto:support"),
                 InlineKeyboardButton(text="❔ FAQ", callback_data="goto:faq"),
             ],
         ]
     )
     if is_admin:
-        rows.append(
-            [InlineKeyboardButton(text="🛠 Админ", callback_data="admin:menu")]
-        )
+        rows.append([InlineKeyboardButton(text="🛠 Админ", callback_data="admin:menu")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -68,7 +62,10 @@ def admin_panel() -> InlineKeyboardMarkup:
             [
                 InlineKeyboardButton(
                     text="🧾 Журнал действий", callback_data="admin:audit"
-                )
+                ),
+                InlineKeyboardButton(
+                    text="🤝 Партнёры", callback_data="admin:partners"
+                ),
             ],
             [
                 InlineKeyboardButton(
@@ -108,11 +105,7 @@ def admin_customer(
                     callback_data=f"admin:suspend_confirm:{telegram_id}",
                 ),
             ],
-            [
-                InlineKeyboardButton(
-                    text="🛠 Админ-панель", callback_data="admin:menu"
-                )
-            ],
+            [InlineKeyboardButton(text="🛠 Админ-панель", callback_data="admin:menu")],
         ]
     )
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -147,11 +140,7 @@ def admin_grant_status(order_id: str) -> InlineKeyboardMarkup:
                     callback_data=f"admin:order:{order_id}",
                 )
             ],
-            [
-                InlineKeyboardButton(
-                    text="🛠 Админ-панель", callback_data="admin:menu"
-                )
-            ],
+            [InlineKeyboardButton(text="🛠 Админ-панель", callback_data="admin:menu")],
         ]
     )
 
@@ -165,11 +154,7 @@ def admin_suspend_confirmation(telegram_id: int) -> InlineKeyboardMarkup:
                     callback_data=f"admin:suspend_do:{telegram_id}",
                 )
             ],
-            [
-                InlineKeyboardButton(
-                    text="🛠 Отмена", callback_data="admin:menu"
-                )
-            ],
+            [InlineKeyboardButton(text="🛠 Отмена", callback_data="admin:menu")],
         ]
     )
 
@@ -214,9 +199,7 @@ def plan_buttons(plans: list[Plan], *, access_tier: str) -> InlineKeyboardMarkup
                 )
             ]
         )
-    rows.append(
-        [InlineKeyboardButton(text="« Выбор тарифа", callback_data="goto:buy")]
-    )
+    rows.append([InlineKeyboardButton(text="« Выбор тарифа", callback_data="goto:buy")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

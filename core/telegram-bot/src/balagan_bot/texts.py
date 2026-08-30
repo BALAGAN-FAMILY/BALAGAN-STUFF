@@ -61,9 +61,7 @@ def main_menu(customer: dict | None) -> str:
     lines.append("")
     if _active(customer):
         lines.append(f"Тариф: {tier_name}")
-    lines.extend(
-        ["Сервер: 🇳🇱 Нидерланды", "Подключения: XHTTP · gRPC · VLESS"]
-    )
+    lines.extend(["Сервер: 🇳🇱 Нидерланды", "Подключения: XHTTP · gRPC · VLESS"])
     return "\n".join(lines)
 
 
@@ -178,6 +176,64 @@ def admin_menu() -> str:
     return "🛠 <b>Админ-панель</b>\n\nВыберите действие."
 
 
+def partner_stats(data: dict, bot_username: str) -> str:
+    link = f"https://t.me/{bot_username}?start=ref_{data['ref_code']}"
+    promo = html.escape(str(data.get("promo_code") or "—"))
+    return (
+        "🤝 <b>Партнёрская программа</b>\n\n"
+        f"Приведено пользователей: {data['referred_users']}\n"
+        f"Оплативших: {data['paying_users']}\n"
+        f"Успешных платежей: {data['successful_payments']}\n\n"
+        f"Выручка: {_rubles(data['revenue_kopecks'])}\n"
+        f"Начислено комиссии: {_rubles(data['reward_kopecks'])}\n"
+        f"Выплачено: {_rubles(data['paid_out_kopecks'])}\n"
+        f"Доступно к выплате: {_rubles(data['balance_kopecks'])}\n\n"
+        f"Ваша ссылка:\n<code>{html.escape(link)}</code>\n\n"
+        f"Промокод: <code>{promo}</code>"
+    )
+
+
+def partner_admin_item(data: dict) -> str:
+    if not data:
+        return partner_admin_help()
+    state = "включён" if data.get("is_active") else "отключён"
+    return (
+        f"🤝 <b>{html.escape(str(data.get('name') or 'Партнёр'))}</b>\n"
+        f"Код: <code>{html.escape(str(data.get('ref_code') or '—'))}</code>\n"
+        f"Статус: {state}\n"
+        f"Рефералов: {data.get('referred_users', 0)}\n"
+        f"Платежей: {data.get('successful_payments', 0)}\n"
+        f"Баланс: {_rubles(int(data.get('balance_kopecks', 0)))}"
+    )
+
+
+def partner_admin_list(items: list[dict]) -> str:
+    rows = ["🤝 <b>Партнёры</b>", ""]
+    rows.extend(partner_admin_item(item) for item in items[:20])
+    if not items:
+        rows.append("Партнёров пока нет.")
+    elif len(items) > 20:
+        rows.append(f"Показаны первые 20 из {len(items)}.")
+    rows.extend(["", partner_admin_help()])
+    return "\n\n".join(rows)
+
+
+def partner_admin_help() -> str:
+    return (
+        "Команды:\n"
+        "<code>/partner_create TELEGRAM_ID REF_CODE ПРОЦЕНТ ПРОМО ИМЯ</code>\n"
+        "Вместо промокода можно указать <code>-</code>.\n"
+        "<code>/partner_toggle REF_CODE</code>\n"
+        "<code>/partner_payout REF_CODE СУММА_РУБ</code>"
+    )
+
+
+def _rubles(kopecks: int) -> str:
+    rubles, remainder = divmod(int(kopecks), 100)
+    formatted = f"{rubles:,}".replace(",", " ")
+    return f"{formatted} ₽" if remainder == 0 else f"{formatted},{remainder:02d} ₽"
+
+
 def admin_stats(data: dict) -> str:
     return (
         "📊 <b>Сводка BALAGAN</b>\n\n"
@@ -235,11 +291,7 @@ def admin_customer(data: dict) -> str:
         "suspended": "⛔ остановлена",
         "none": "— подписки нет",
     }.get(data.get("entitlement_status"), "—")
-    tier = (
-        "Для регионов"
-        if data.get("access_tier") == "regions"
-        else "Обычный VPN"
-    )
+    tier = "Для регионов" if data.get("access_tier") == "regions" else "Обычный VPN"
     subscription = "доступна" if data.get("subscription_url") else "нет"
     return (
         "📋 <b>Карточка пользователя</b>\n\n"
@@ -306,6 +358,4 @@ def _format_date(raw: str | None) -> str:
 def _format_datetime(raw: str | None) -> str:
     if not raw:
         return "—"
-    return datetime.fromisoformat(raw.replace("Z", "+00:00")).strftime(
-        "%d.%m %H:%M"
-    )
+    return datetime.fromisoformat(raw.replace("Z", "+00:00")).strftime("%d.%m %H:%M")

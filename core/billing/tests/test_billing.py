@@ -166,9 +166,7 @@ def test_multiple_paid_orders_reserve_cumulative_expiry_before_worker() -> None:
         service.upsert_customer(123456789, "test", "Test User")
         orders = []
         for index, plan_code in enumerate(("reg_m1", "reg_m3", "reg_m12"), start=1):
-            order, _ = service.create_order(
-                123456789, plan_code, f"cumulative-{index}"
-            )
+            order, _ = service.create_order(123456789, plan_code, f"cumulative-{index}")
             service.confirm_test_payment(order.id, provider.token(order.id))
             orders.append(order)
 

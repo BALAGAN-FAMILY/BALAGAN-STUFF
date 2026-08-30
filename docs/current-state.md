@@ -18,6 +18,11 @@ canary-развёртывания, проверки клиентом Happ, вк�
 `127.0.0.1:8090`, PostgreSQL — только loopback. Telegram Bot работает через
 long polling и не открывает входящий порт.
 
+В рабочей ветке подготовлена партнёрская система Billing с неизменяемой
+атрибуцией, recurring-комиссией, промокодами и append-only журналом
+начислений/возвратов/выплат. Production migration `billing_0005` и Bot rollout
+ещё не выполнялись.
+
 В production работает сквозная телеметрия трафика для Happ: `clientStats` 3x-ui →
 локальные inbound-агенты → Node Agent → исходящий WSS → накопительные счётчики
 Core → `subscription-userinfo`. Счётчики не сбрасываются при перезапуске агентов,

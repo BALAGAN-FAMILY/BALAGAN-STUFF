@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from .config import Settings, get_settings
 from .core_client import CoreClient
 from .database import Base, create_database_engine, create_session_factory
-from .models import Customer, Order, Plan
+from .models import Customer, Order, Partner, Plan
 from .plans import seed_plans
 from .provider import PaymentProvider, TestProvider, YooKassaProvider
 from .schemas import (
@@ -25,6 +25,10 @@ from .schemas import (
     AdminSuspendRequest,
     CustomerRequest,
     OrderRequest,
+    PartnerPayoutRequest,
+    PartnerRequest,
+    PartnerToggleRequest,
+    PromoRequest,
     TestPaymentRequest,
 )
 from .service import (
@@ -102,9 +106,27 @@ def create_app(
     @app.post("/api/v1/customers", dependencies=[Depends(auth)])
     def customer(request: CustomerRequest, db: Session = Depends(session)) -> dict:
         item = BillingService(db, provider).upsert_customer(
-            request.telegram_id, request.username, request.full_name
+            request.telegram_id, request.username, request.full_name, request.ref_code
         )
         return {"customer_id": item.id, "telegram_id": item.telegram_id}
+
+    @app.post("/api/v1/promos", dependencies=[Depends(auth)])
+    def apply_promo(request: PromoRequest, db: Session = Depends(session)) -> dict:
+        try:
+            attributed = BillingService(db, provider).apply_partner_promo(
+                request.telegram_id, request.promo_code
+            )
+        except BillingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"status": "applied" if attributed else "already_attributed"}
+
+    @app.get("/api/v1/partners/{telegram_id}", dependencies=[Depends(auth)])
+    def partner_stats(telegram_id: int, db: Session = Depends(session)) -> dict:
+        service = BillingService(db, provider)
+        partner = service.partner_for_telegram(telegram_id)
+        if partner is None:
+            raise HTTPException(status_code=404, detail="partner not found")
+        return service.partner_stats(partner)
 
     @app.get("/api/v1/plans", dependencies=[Depends(auth)])
     def plans(db: Session = Depends(session)) -> list[dict]:
@@ -126,9 +148,7 @@ def create_app(
         if config.provider == "test" and request.telegram_id not in set(
             config.test_payer_ids
         ):
-            raise HTTPException(
-                status_code=403, detail="test payments are restricted"
-            )
+            raise HTTPException(status_code=403, detail="test payments are restricted")
         try:
             order, checkout = BillingService(db, provider).create_order(
                 request.telegram_id, request.plan_code, request.idempotency_key
@@ -163,19 +183,87 @@ def create_app(
             raise HTTPException(status_code=404, detail="webhook is disabled")
         if payload.get("type") != "notification":
             return {"status": "ignored"}
-        if payload.get("event") not in {"payment.succeeded", "payment.canceled"}:
+        event = payload.get("event")
+        if event not in {"payment.succeeded", "payment.canceled", "refund.succeeded"}:
             return {"status": "ignored"}
         payment = payload.get("object")
         payment_id = payment.get("id") if isinstance(payment, dict) else None
         if not isinstance(payment_id, str) or not payment_id:
             return {"status": "ignored"}
         try:
-            order = BillingService(db, provider).reconcile_provider_payment(payment_id)
+            service = BillingService(db, provider)
+            order = (
+                service.reconcile_refund(payment_id)
+                if event == "refund.succeeded"
+                else service.reconcile_provider_payment(payment_id)
+            )
         except PaymentProviderUnavailable as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except BillingError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"status": "ok" if order is not None else "ignored"}
+
+    @app.post("/internal/v1/admin/partners", dependencies=[Depends(auth)])
+    def admin_create_partner(
+        request: PartnerRequest, db: Session = Depends(session)
+    ) -> dict:
+        try:
+            partner = BillingService(db, provider).create_partner(
+                **request.model_dump()
+            )
+        except BillingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return _partner(BillingService(db, provider), partner)
+
+    @app.get("/internal/v1/admin/partners", dependencies=[Depends(auth)])
+    def admin_partners(db: Session = Depends(session)) -> list[dict]:
+        service = BillingService(db, provider)
+        return [_partner(service, item) for item in service.list_partners()]
+
+    @app.get("/internal/v1/admin/partners/{ref_code}", dependencies=[Depends(auth)])
+    def admin_partner(ref_code: str, db: Session = Depends(session)) -> dict:
+        service = BillingService(db, provider)
+        try:
+            return _partner(service, service._partner_by_ref(ref_code))
+        except BillingError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post(
+        "/internal/v1/admin/partners/{ref_code}/active",
+        dependencies=[Depends(auth)],
+    )
+    def admin_partner_active(
+        ref_code: str,
+        request: PartnerToggleRequest,
+        db: Session = Depends(session),
+    ) -> dict:
+        service = BillingService(db, provider)
+        try:
+            return _partner(
+                service, service.set_partner_active(ref_code, request.is_active)
+            )
+        except BillingError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post(
+        "/internal/v1/admin/partners/{ref_code}/payouts",
+        dependencies=[Depends(auth)],
+    )
+    def admin_partner_payout(
+        ref_code: str,
+        request: PartnerPayoutRequest,
+        db: Session = Depends(session),
+    ) -> dict:
+        try:
+            item = BillingService(db, provider).register_partner_payout(
+                ref_code,
+                request.amount_kopecks,
+                request.idempotency_key,
+                request.comment,
+            )
+        except BillingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"transaction_id": item.id, "amount_kopecks": item.amount_kopecks}
 
     @app.get("/internal/v1/notifications", dependencies=[Depends(auth)])
     def notifications(db: Session = Depends(session)) -> list[dict]:
@@ -197,7 +285,7 @@ def create_app(
     @app.post("/internal/v1/admin/grants", dependencies=[Depends(auth)])
     def admin_grant(request: AdminGrantRequest, db: Session = Depends(session)) -> dict:
         service = BillingService(db, provider)
-        service.upsert_customer(request.telegram_id, None, None)
+        service.upsert_customer(request.telegram_id, None, None, mark_started=False)
         order = service.create_admin_grant_order(
             request.telegram_id, request.plan_code, request.idempotency_key
         )
@@ -231,9 +319,7 @@ def create_app(
         ]
 
     @app.get("/internal/v1/admin/customers", dependencies=[Depends(auth)])
-    def admin_customer_search(
-        query: str, db: Session = Depends(session)
-    ) -> dict:
+    def admin_customer_search(query: str, db: Session = Depends(session)) -> dict:
         item = BillingService(db, provider).find_customer(query)
         if item is None:
             raise HTTPException(status_code=404, detail="customer not found")
@@ -284,8 +370,7 @@ def create_app(
         if not test_provider.verify(order_id, token):
             raise HTTPException(status_code=403, detail="invalid payment signature")
         confirm_url = (
-            f"{config.public_url.rstrip('/')}/test-pay/{order_id}/confirm"
-            f"?token={token}"
+            f"{config.public_url.rstrip('/')}/test-pay/{order_id}/confirm?token={token}"
         )
         return (
             "<html><body><h1>BALAGAN test payment</h1>"
@@ -366,6 +451,10 @@ def _order(order: Order, checkout_url: str | None = None) -> dict:
         "checkout_url": checkout_url,
         "target_expires_at": order.target_expires_at,
     }
+
+
+def _partner(service: BillingService, partner: Partner) -> dict:
+    return service.partner_stats(partner)
 
 
 def _customer(customer: Customer, *, include_private: bool = True) -> dict:
