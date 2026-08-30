@@ -15,7 +15,6 @@ from .models import (
     Notification,
     Order,
     Partner,
-    PartnerTransaction,
     PaymentEvent,
     Plan,
     ProvisionJob,
@@ -322,8 +321,6 @@ class BillingService:
             provider_event_id=provider_event_id,
             event_type=event_type,
         )
-        if event_type == "payment.succeeded":
-            self._create_partner_reward(customer, order)
         moment = now_utc()
         reserved = _aware(
             self.session.scalar(
@@ -347,40 +344,6 @@ class BillingService:
         except IntegrityError:
             self.session.rollback()
             self.session.get(Order, order.id)
-
-    def _create_partner_reward(self, customer: Customer, order: Order) -> None:
-        if customer.partner_id is None:
-            return
-        partner = self.session.get(Partner, customer.partner_id)
-        if partner is None or not partner.is_active:
-            return
-        if partner.commission_model == "first_payment":
-            previous = self.session.scalar(
-                select(PartnerTransaction.id).where(
-                    PartnerTransaction.customer_id == customer.id,
-                    PartnerTransaction.type == "reward",
-                )
-            )
-            if previous is not None:
-                return
-        if partner.commission_model == "fixed":
-            amount = partner.fixed_amount_kopecks or 0
-        else:
-            amount = order.amount_kopecks * partner.commission_basis_points // 10_000
-        if amount <= 0:
-            return
-        self.session.add(
-            PartnerTransaction(
-                partner_id=partner.id,
-                customer_id=customer.id,
-                order_id=order.id,
-                external_reference=order.provider_payment_id,
-                amount_kopecks=amount,
-                source_amount_kopecks=order.amount_kopecks,
-                type="reward",
-                comment=f"Комиссия за заказ {order.id}",
-            )
-        )
 
     def reconcile_refund(self, refund_id: str) -> Order | None:
         try:
@@ -412,71 +375,6 @@ class BillingService:
             provider_event_id=event_id,
             event_type="refund.succeeded",
         )
-        reward = self.session.scalar(
-            select(PartnerTransaction)
-            .where(
-                PartnerTransaction.order_id == order.id,
-                PartnerTransaction.type == "reward",
-            )
-            .with_for_update()
-        )
-        if reward is None:
-            self.session.commit()
-            return order
-        existing = self.session.scalar(
-            select(PartnerTransaction).where(
-                PartnerTransaction.external_reference == refund.refund_id,
-                PartnerTransaction.type == "refund",
-            )
-        )
-        if existing is not None:
-            self.session.commit()
-            return order
-        reversed_amount = abs(
-            self.session.scalar(
-                select(
-                    func.coalesce(func.sum(PartnerTransaction.amount_kopecks), 0)
-                ).where(
-                    PartnerTransaction.order_id == order.id,
-                    PartnerTransaction.type == "refund",
-                )
-            )
-            or 0
-        )
-        previously_refunded = (
-            self.session.scalar(
-                select(
-                    func.coalesce(func.sum(PartnerTransaction.source_amount_kopecks), 0)
-                ).where(
-                    PartnerTransaction.order_id == order.id,
-                    PartnerTransaction.type == "refund",
-                )
-            )
-            or 0
-        )
-        total_refunded = min(
-            order.amount_kopecks, previously_refunded + refund.amount_kopecks
-        )
-        target_reversal = (
-            reward.amount_kopecks * total_refunded // max(order.amount_kopecks, 1)
-        )
-        amount = min(
-            target_reversal - reversed_amount,
-            reward.amount_kopecks - reversed_amount,
-        )
-        if amount > 0:
-            self.session.add(
-                PartnerTransaction(
-                    partner_id=reward.partner_id,
-                    customer_id=reward.customer_id,
-                    order_id=order.id,
-                    external_reference=refund.refund_id,
-                    amount_kopecks=-amount,
-                    source_amount_kopecks=refund.amount_kopecks,
-                    type="refund",
-                    comment=f"Возврат по заказу {order.id}",
-                )
-            )
         self.session.commit()
         return order
 
@@ -487,22 +385,12 @@ class BillingService:
         name: str,
         ref_code: str,
         promo_code: str | None,
-        commission_basis_points: int,
-        commission_model: str = "recurring_percent",
-        fixed_amount_kopecks: int | None = None,
     ) -> Partner:
-        if not 0 <= commission_basis_points <= 10_000:
-            raise BillingError("commission must be between 0 and 100 percent")
-        if commission_model not in {"recurring_percent", "first_payment", "fixed"}:
-            raise BillingError("unsupported commission model")
         partner = Partner(
             telegram_id=telegram_id,
             name=name.strip(),
             ref_code=_normalize_ref_code(ref_code),
             promo_code=_normalize_promo_code(promo_code) if promo_code else None,
-            commission_basis_points=commission_basis_points,
-            commission_model=commission_model,
-            fixed_amount_kopecks=fixed_amount_kopecks,
         )
         self.session.add(partner)
         try:
@@ -519,42 +407,6 @@ class BillingService:
         partner.is_active = is_active
         self.session.commit()
         return partner
-
-    def register_partner_payout(
-        self, ref_code: str, amount_kopecks: int, reference: str, comment: str | None
-    ) -> PartnerTransaction:
-        previous = self.session.scalar(
-            select(PartnerTransaction).where(
-                PartnerTransaction.external_reference == reference,
-                PartnerTransaction.type == "payout",
-            )
-        )
-        if previous is not None:
-            return previous
-        partner = self.session.scalar(
-            select(Partner)
-            .where(Partner.ref_code == _normalize_ref_code(ref_code))
-            .with_for_update()
-        )
-        if partner is None:
-            raise BillingError("partner not found")
-        stats = self.partner_stats(partner)
-        if amount_kopecks <= 0 or amount_kopecks > stats["balance_kopecks"]:
-            raise BillingError("payout exceeds available balance")
-        item = PartnerTransaction(
-            partner_id=partner.id,
-            external_reference=reference,
-            amount_kopecks=-amount_kopecks,
-            type="payout",
-            comment=comment,
-        )
-        self.session.add(item)
-        try:
-            self.session.commit()
-        except IntegrityError as exc:
-            self.session.rollback()
-            raise BillingError("payout reference already exists") from exc
-        return item
 
     def partner_for_telegram(self, telegram_id: int) -> Partner | None:
         return self.session.scalar(
@@ -573,66 +425,9 @@ class BillingService:
         return partner
 
     def partner_stats(self, partner: Partner) -> dict[str, int | str | None | bool]:
-        paid_statuses = ["paid", "provisioning", "retry_wait", "active"]
         referred = select(Customer.id).where(Customer.partner_id == partner.id)
-        paid_orders = select(Order).where(
-            Order.customer_id.in_(referred),
-            Order.provider != "admin",
-            Order.status.in_(paid_statuses),
-        )
-        tx_amount = func.coalesce(func.sum(PartnerTransaction.amount_kopecks), 0)
-        reward = (
-            self.session.scalar(
-                select(tx_amount).where(
-                    PartnerTransaction.partner_id == partner.id,
-                    PartnerTransaction.type == "reward",
-                )
-            )
-            or 0
-        )
-        payout = abs(
-            self.session.scalar(
-                select(tx_amount).where(
-                    PartnerTransaction.partner_id == partner.id,
-                    PartnerTransaction.type == "payout",
-                )
-            )
-            or 0
-        )
-        balance = (
-            self.session.scalar(
-                select(tx_amount).where(PartnerTransaction.partner_id == partner.id)
-            )
-            or 0
-        )
         referred_users = (
             self.session.scalar(select(func.count()).select_from(referred.subquery()))
-            or 0
-        )
-        paying_users = (
-            self.session.scalar(
-                select(func.count(func.distinct(Order.customer_id))).where(
-                    Order.customer_id.in_(referred),
-                    Order.provider != "admin",
-                    Order.status.in_(paid_statuses),
-                )
-            )
-            or 0
-        )
-        successful_payments = (
-            self.session.scalar(
-                select(func.count()).select_from(paid_orders.subquery())
-            )
-            or 0
-        )
-        revenue = (
-            self.session.scalar(
-                select(func.coalesce(func.sum(Order.amount_kopecks), 0)).where(
-                    Order.customer_id.in_(referred),
-                    Order.provider != "admin",
-                    Order.status.in_(paid_statuses),
-                )
-            )
             or 0
         )
         return {
@@ -641,15 +436,8 @@ class BillingService:
             "name": partner.name,
             "ref_code": partner.ref_code,
             "promo_code": partner.promo_code,
-            "commission_basis_points": partner.commission_basis_points,
             "is_active": partner.is_active,
             "referred_users": referred_users,
-            "paying_users": paying_users,
-            "successful_payments": successful_payments,
-            "revenue_kopecks": revenue,
-            "reward_kopecks": reward,
-            "paid_out_kopecks": payout,
-            "balance_kopecks": balance,
         }
 
     def _record_event(

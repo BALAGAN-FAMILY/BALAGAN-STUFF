@@ -25,7 +25,6 @@ from .schemas import (
     AdminSuspendRequest,
     CustomerRequest,
     OrderRequest,
-    PartnerPayoutRequest,
     PartnerRequest,
     PartnerToggleRequest,
     PromoRequest,
@@ -244,26 +243,6 @@ def create_app(
             )
         except BillingError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-    @app.post(
-        "/internal/v1/admin/partners/{ref_code}/payouts",
-        dependencies=[Depends(auth)],
-    )
-    def admin_partner_payout(
-        ref_code: str,
-        request: PartnerPayoutRequest,
-        db: Session = Depends(session),
-    ) -> dict:
-        try:
-            item = BillingService(db, provider).register_partner_payout(
-                ref_code,
-                request.amount_kopecks,
-                request.idempotency_key,
-                request.comment,
-            )
-        except BillingError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return {"transaction_id": item.id, "amount_kopecks": item.amount_kopecks}
 
     @app.get("/internal/v1/notifications", dependencies=[Depends(auth)])
     def notifications(db: Session = Depends(session)) -> list[dict]:

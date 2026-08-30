@@ -181,13 +181,7 @@ def partner_stats(data: dict, bot_username: str) -> str:
     promo = html.escape(str(data.get("promo_code") or "—"))
     return (
         "🤝 <b>Партнёрская программа</b>\n\n"
-        f"Приведено пользователей: {data['referred_users']}\n"
-        f"Оплативших: {data['paying_users']}\n"
-        f"Успешных платежей: {data['successful_payments']}\n\n"
-        f"Выручка: {_rubles(data['revenue_kopecks'])}\n"
-        f"Начислено комиссии: {_rubles(data['reward_kopecks'])}\n"
-        f"Выплачено: {_rubles(data['paid_out_kopecks'])}\n"
-        f"Доступно к выплате: {_rubles(data['balance_kopecks'])}\n\n"
+        f"Приведено пользователей: <b>{data['referred_users']}</b>\n\n"
         f"Ваша ссылка:\n<code>{html.escape(link)}</code>\n\n"
         f"Промокод: <code>{promo}</code>"
     )
@@ -201,9 +195,7 @@ def partner_admin_item(data: dict) -> str:
         f"🤝 <b>{html.escape(str(data.get('name') or 'Партнёр'))}</b>\n"
         f"Код: <code>{html.escape(str(data.get('ref_code') or '—'))}</code>\n"
         f"Статус: {state}\n"
-        f"Рефералов: {data.get('referred_users', 0)}\n"
-        f"Платежей: {data.get('successful_payments', 0)}\n"
-        f"Баланс: {_rubles(int(data.get('balance_kopecks', 0)))}"
+        f"Приведено пользователей: <b>{data.get('referred_users', 0)}</b>"
     )
 
 
@@ -221,10 +213,9 @@ def partner_admin_list(items: list[dict]) -> str:
 def partner_admin_help() -> str:
     return (
         "Команды:\n"
-        "<code>/partner_create TELEGRAM_ID REF_CODE ПРОЦЕНТ ПРОМО ИМЯ</code>\n"
+        "<code>/partner_create TELEGRAM_ID REF_CODE ПРОМО ИМЯ</code>\n"
         "Вместо промокода можно указать <code>-</code>.\n"
-        "<code>/partner_toggle REF_CODE</code>\n"
-        "<code>/partner_payout REF_CODE СУММА_РУБ</code>"
+        "<code>/partner_toggle REF_CODE</code>"
     )
 
 

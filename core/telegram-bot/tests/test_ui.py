@@ -20,6 +20,8 @@ from balagan_bot.texts import (
     active_subscription_url,
     choose_duration,
     choose_plan,
+    partner_admin_help,
+    partner_stats,
     public_payment_notice,
 )
 from balagan_bot.texts import payment as payment_text
@@ -113,6 +115,24 @@ def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
         "admin:partners",
         "goto:main",
     }
+
+
+def test_partner_ui_is_referral_counter_only() -> None:
+    rendered = partner_stats(
+        {
+            "ref_code": "partner",
+            "promo_code": "PARTNER",
+            "referred_users": 7,
+        },
+        "balagan_vpn_bot",
+    )
+    assert "Приведено пользователей: <b>7</b>" in rendered
+    assert "Комис" not in rendered
+    assert "Баланс" not in rendered
+    assert "Платеж" not in rendered
+    help_text = partner_admin_help()
+    assert "ПРОЦЕНТ" not in help_text
+    assert "partner_payout" not in help_text
 
 
 def test_pre_start_description_lists_features_without_intro_or_link() -> None:

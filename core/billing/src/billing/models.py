@@ -8,12 +8,10 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
-    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
-    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -151,44 +149,4 @@ class Partner(Timestamps, Base):
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     ref_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     promo_code: Mapped[str | None] = mapped_column(String(64), unique=True)
-    commission_basis_points: Mapped[int] = mapped_column(Integer, nullable=False)
-    commission_model: Mapped[str] = mapped_column(
-        String(24), default="recurring_percent", nullable=False
-    )
-    fixed_amount_kopecks: Mapped[int | None] = mapped_column(Integer)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-
-
-class PartnerTransaction(Base):
-    __tablename__ = "partner_transactions"
-    __table_args__ = (
-        UniqueConstraint(
-            "external_reference", "type", name="uq_partner_tx_external_type"
-        ),
-        Index(
-            "uq_partner_reward_order",
-            "order_id",
-            unique=True,
-            postgresql_where=text("type = 'reward'"),
-            sqlite_where=text("type = 'reward'"),
-        ),
-    )
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    partner_id: Mapped[str] = mapped_column(
-        ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
-    )
-    customer_id: Mapped[str | None] = mapped_column(
-        ForeignKey("customers.id", ondelete="RESTRICT")
-    )
-    order_id: Mapped[str | None] = mapped_column(
-        ForeignKey("orders.id", ondelete="RESTRICT")
-    )
-    external_reference: Mapped[str | None] = mapped_column(String(128))
-    amount_kopecks: Mapped[int] = mapped_column(Integer, nullable=False)
-    source_amount_kopecks: Mapped[int | None] = mapped_column(Integer)
-    type: Mapped[str] = mapped_column(String(16), nullable=False)
-    comment: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=now_utc, nullable=False
-    )

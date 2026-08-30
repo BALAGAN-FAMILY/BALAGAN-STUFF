@@ -78,7 +78,6 @@ class BillingClient:
         name: str,
         ref_code: str,
         promo_code: str | None,
-        commission_basis_points: int,
     ) -> dict:
         return await self._request(
             "POST",
@@ -88,7 +87,6 @@ class BillingClient:
                 "name": name,
                 "ref_code": ref_code,
                 "promo_code": promo_code,
-                "commission_basis_points": commission_basis_points,
             },
         )
 
@@ -97,18 +95,6 @@ class BillingClient:
             "POST",
             f"/internal/v1/admin/partners/{ref_code}/active",
             json={"is_active": is_active},
-        )
-
-    async def admin_partner_payout(
-        self, ref_code: str, amount_kopecks: int, idempotency_key: str
-    ) -> dict:
-        return await self._request(
-            "POST",
-            f"/internal/v1/admin/partners/{ref_code}/payouts",
-            json={
-                "amount_kopecks": amount_kopecks,
-                "idempotency_key": idempotency_key,
-            },
         )
 
     async def plans(self) -> list[Plan]:

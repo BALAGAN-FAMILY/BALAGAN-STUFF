@@ -4,9 +4,8 @@ PostgreSQL 16 на Core Server. Доступна только на `127.0.0.1:54
 База: `balagan`, пользователь: `balagan`.
 
 > Актуальный production runtime использует также отдельную БД
-> `balagan_billing`. Её партнёрские таблицы `partners` и
-> `partner_transactions`, а также поля атрибуции `customers` описаны в
-> `docs/affiliate.md` и migration `billing_0005`. Этот раздел ниже сохраняет
+> `balagan_billing`. Её таблица `partners` и поля атрибуции `customers` описаны
+> в `docs/affiliate.md` и migrations `billing_0005`–`billing_0006`. Этот раздел ниже сохраняет
 > историческую схему старого Backend.
 
 ---

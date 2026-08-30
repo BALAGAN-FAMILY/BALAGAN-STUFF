@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
@@ -145,19 +144,17 @@ async def admin_partner_create(
 ) -> None:
     if not _private(message) or not _admin(message.from_user.id, settings):
         return
-    parts = (message.text or "").split(maxsplit=5)
+    parts = (message.text or "").split(maxsplit=4)
     try:
         telegram_id = int(parts[1])
         ref_code = parts[2]
-        percent = Decimal(parts[3])
-        promo_code = None if parts[4] == "-" else parts[4]
-        name = parts[5]
-        basis_points = int(percent * 100)
+        promo_code = None if parts[3] == "-" else parts[3]
+        name = parts[4]
         data = await billing.admin_create_partner(
-            telegram_id, name, ref_code, promo_code, basis_points
+            telegram_id, name, ref_code, promo_code
         )
         text = texts.partner_admin_item(data)
-    except (IndexError, ValueError, InvalidOperation, BillingError):
+    except (IndexError, ValueError, BillingError):
         text = texts.partner_admin_help()
     await dashboard.delete_user_message(message)
     await dashboard.show_from_message(
@@ -182,32 +179,6 @@ async def admin_partner_toggle(
         data = await billing.admin_partner_active(parts[1], not data["is_active"])
         text = texts.partner_admin_item(data)
     except (IndexError, BillingError):
-        text = texts.partner_admin_help()
-    await dashboard.delete_user_message(message)
-    await dashboard.show_from_message(
-        message, message.from_user.id, text, keyboards.admin_panel()
-    )
-
-
-@router.message(Command("partner_payout"))
-async def admin_partner_payout(
-    message: Message,
-    billing: BillingClient,
-    settings: Settings,
-    dashboard: Dashboard,
-) -> None:
-    if not _private(message) or not _admin(message.from_user.id, settings):
-        return
-    parts = (message.text or "").split(maxsplit=2)
-    try:
-        amount = Decimal(parts[2])
-        kopecks = int(amount * 100)
-        await billing.admin_partner_payout(
-            parts[1], kopecks, f"telegram:{message.chat.id}:{message.message_id}"
-        )
-        data = await billing.admin_partner(parts[1])
-        text = texts.partner_admin_item(data or {})
-    except (IndexError, InvalidOperation, BillingError):
         text = texts.partner_admin_help()
     await dashboard.delete_user_message(message)
     await dashboard.show_from_message(

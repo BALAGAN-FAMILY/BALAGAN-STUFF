@@ -23,21 +23,11 @@ class PartnerRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     ref_code: str = Field(min_length=3, max_length=64)
     promo_code: str | None = Field(default=None, min_length=3, max_length=64)
-    commission_basis_points: int = Field(ge=0, le=10_000)
-    commission_model: str = "recurring_percent"
-    fixed_amount_kopecks: int | None = Field(default=None, ge=0)
 
 
 class PartnerToggleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     is_active: bool
-
-
-class PartnerPayoutRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    amount_kopecks: int = Field(gt=0)
-    idempotency_key: str = Field(min_length=8, max_length=128)
-    comment: str | None = Field(default=None, max_length=512)
 
 
 class OrderRequest(BaseModel):

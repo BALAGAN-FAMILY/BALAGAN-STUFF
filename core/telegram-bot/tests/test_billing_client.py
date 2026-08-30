@@ -76,6 +76,31 @@ async def test_confirm_test_payment_is_bound_to_telegram_user() -> None:
     await client.close()
 
 
+async def test_admin_partner_creation_has_no_financial_fields() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/internal/v1/admin/partners"
+        assert json.loads(request.content) == {
+            "telegram_id": 123,
+            "name": "Partner Name",
+            "ref_code": "partner",
+            "promo_code": "PARTNER",
+        }
+        return httpx.Response(200, json={"ref_code": "partner"})
+
+    client = BillingClient("https://billing.example", "synthetic-key")
+    await client.http.aclose()
+    client.http = httpx.AsyncClient(
+        base_url="https://billing.example",
+        headers={"X-Service-Key": "synthetic-key"},
+        transport=httpx.MockTransport(handler),
+    )
+    result = await client.admin_create_partner(
+        123, "Partner Name", "partner", "PARTNER"
+    )
+    assert result == {"ref_code": "partner"}
+    await client.close()
+
+
 async def test_admin_calls_carry_actor_and_do_not_expose_subscription() -> None:
     seen: list[str] = []
 
