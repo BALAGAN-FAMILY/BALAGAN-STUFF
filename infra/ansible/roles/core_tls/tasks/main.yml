@@ -1,0 +1,87 @@
+---
+- name: Validate public Core domain
+  ansible.builtin.assert:
+    that:
+      - core_domain is match('^[a-z0-9][a-z0-9.-]{2,252}$')
+      - core_public_url is match('^https://')
+      - core_acme_email is match('^[^@ ]+@[^@ ]+$')
+
+- name: Create ACME and TLS directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: ["{{ core_acme_webroot }}", "{{ core_tls_dir }}"]
+
+- name: Create Core private CA
+  ansible.builtin.command:
+    argv: [openssl, req, -x509, -newkey, rsa:4096, -sha256, -days, '3650', -nodes, -keyout, "{{ core_ca_key }}", -out, "{{ core_ca_cert }}", -subj, "/CN=BALAGAN Core CA"]
+    creates: "{{ core_ca_cert }}"
+  no_log: true
+
+- name: Protect Core private CA key
+  ansible.builtin.file:
+    path: "{{ core_ca_key }}"
+    owner: root
+    group: balaganshik
+    mode: "0640"
+
+- name: Install temporary ACME Nginx configuration
+  ansible.builtin.copy:
+    dest: /etc/nginx/sites-available/balagan-acme.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      server {
+          listen 80;
+          server_name {{ core_domain }};
+          location ^~ /.well-known/acme-challenge/ { root {{ core_acme_webroot }}; }
+          location / { return 404; }
+      }
+
+- name: Enable temporary ACME Nginx configuration
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/balagan-acme.conf
+    dest: /etc/nginx/sites-enabled/balagan-acme.conf
+    state: link
+
+- name: Remove default Nginx site before ACME validation
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+
+- name: Start Nginx for ACME validation
+  ansible.builtin.service:
+    name: nginx
+    state: restarted
+
+- name: Obtain public certificate with Certbot webroot
+  ansible.builtin.command:
+    argv: [certbot, certonly, --non-interactive, --agree-tos, --email, "{{ core_acme_email }}", --webroot, --webroot-path, "{{ core_acme_webroot }}", --keep-until-expiring, --cert-name, "{{ core_domain }}", --domain, "{{ core_domain }}"]
+  register: core_certbot
+  changed_when: "'not due for renewal' not in core_certbot.stdout"
+
+- name: Install Nginx Core configuration
+  ansible.builtin.template:
+    src: core.conf.j2
+    dest: /etc/nginx/sites-available/balagan-core.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Remove temporary ACME configuration
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/balagan-acme.conf
+    state: absent
+  notify: Reload nginx
+
+- name: Enable Nginx Core configuration
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/balagan-core.conf
+    dest: /etc/nginx/sites-enabled/balagan-core.conf
+    state: link
+  notify: Reload nginx

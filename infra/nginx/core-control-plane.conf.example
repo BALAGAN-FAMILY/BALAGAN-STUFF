@@ -1,6 +1,6 @@
 map $ssl_client_s_dn $balagan_node_id {
     default "";
-    "~^CN=(?<node_uuid>[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:,|$)" $node_uuid;
+    "~^CN=(?<node_id>[1-9][0-9]*)(?:,|$)" $node_id;
 }
 
 map $http_upgrade $connection_upgrade {
@@ -80,7 +80,7 @@ server {
         proxy_pass http://balagan_core;
     }
 
-    location ~ ^/control/v1/nodes/[0-9a-f-]+/desired-state$ {
+    location ~ ^/control/v1/nodes/[1-9][0-9]*/desired-state$ {
         if ($ssl_client_verify != SUCCESS) { return 403; }
         if ($balagan_node_id = "") { return 403; }
 

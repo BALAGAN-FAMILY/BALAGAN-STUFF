@@ -56,7 +56,7 @@ async def test_enrollment_keeps_private_key_local_and_deletes_token(
         return httpx.Response(
             201,
             json={
-                "node_id": "00000000-0000-4000-8000-000000000010",
+                "node_id": 10,
                 "certificate": {"certificate_chain_pem": certificate},
             },
         )
@@ -65,7 +65,7 @@ async def test_enrollment_keeps_private_key_local_and_deletes_token(
     result = await EnrollmentClient("https://core.example", store, client).enroll(
         token_path, "test-node", "0.1.0"
     )
-    assert result["node_id"] == "00000000-0000-4000-8000-000000000010"
+    assert result["node_id"] == 10
     assert not token_path.exists()
     assert store.private_key_path.exists()
     assert store.certificate_path.exists()
@@ -113,7 +113,7 @@ async def test_certificate_rotation_reuses_identity_key_when_due(tmp_path: Path)
     original_csr = store.create_csr("test-node")
     store.save_certificate(_certificate_for_csr(original_csr))
     original_key = store.private_key_path.read_bytes()
-    node_id = "00000000-0000-4000-8000-000000000010"
+    node_id = "10"
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -156,7 +156,7 @@ async def test_certificate_rotation_skips_certificate_outside_window(
     renewed = await CertificateRotationClient(
         "https://core.example", store, client
     ).renew_if_due(
-        node_id="00000000-0000-4000-8000-000000000010",
+        node_id="10",
         requested_name="test-node",
         renew_before_days=1,
     )

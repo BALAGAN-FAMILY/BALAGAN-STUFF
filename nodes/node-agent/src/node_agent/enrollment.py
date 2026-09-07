@@ -73,7 +73,7 @@ class EnrollmentClient:
             result = response.json()
             certificate = result.get("certificate", {}).get("certificate_chain_pem")
             node_id = result.get("node_id")
-            if not isinstance(certificate, str) or not isinstance(node_id, str):
+            if not isinstance(certificate, str) or not isinstance(node_id, int):
                 raise EnrollmentError("Core returned an incomplete enrollment response")
             self.identity_store.save_certificate(certificate)
             token_path.unlink()
@@ -140,7 +140,7 @@ class CertificateRotationClient:
             certificate = result.get("certificate", {}).get(
                 "certificate_chain_pem"
             )
-            if result.get("node_id") != node_id or not isinstance(certificate, str):
+            if str(result.get("node_id")) != str(node_id) or not isinstance(certificate, str):
                 raise EnrollmentError("Core returned an incomplete rotation response")
             self.identity_store.save_certificate(certificate)
             return True

@@ -1,0 +1,18 @@
+core_os_user: balaganshik
+core_os_group: balaganshik
+core_ssh_port: 22
+core_packages:
+  - ca-certificates
+  - curl
+  - git
+  - gnupg
+  - nginx
+  - openssl
+  - python3
+  - ufw
+  - certbot
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin

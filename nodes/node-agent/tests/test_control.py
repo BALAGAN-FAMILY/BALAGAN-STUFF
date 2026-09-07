@@ -13,7 +13,7 @@ from node_agent.control import ControlClient, _stream_url, build_ssl_context
 from node_agent.journal import CommandJournal
 from node_agent.service import NodeAgentService
 
-NODE_ID = "00000000-0000-4000-8000-000000000010"
+NODE_ID = "10"
 
 
 class FakeAdapter:

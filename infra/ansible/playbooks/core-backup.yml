@@ -1,0 +1,9 @@
+---
+- name: Install BALAGAN Core backup timer
+  hosts: core
+  become: true
+  gather_facts: false
+  vars_files:
+    - ../inventory/core-vars.yml
+  roles:
+    - core_backup

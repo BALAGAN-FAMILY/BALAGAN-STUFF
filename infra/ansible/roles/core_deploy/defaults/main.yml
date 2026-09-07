@@ -1,0 +1,2 @@
+core_compose_file: /opt/balagan/BALAGAN-STUFF/docker-compose.yml
+core_env_file: /opt/balagan/BALAGAN-STUFF/.env

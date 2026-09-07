@@ -7,7 +7,7 @@ from typing import Any
 
 def envelope(
     *,
-    node_id: str,
+    node_id: str | int,
     message_type: str,
     payload: dict[str, Any],
     correlation_id: str | None = None,
@@ -19,7 +19,7 @@ def envelope(
         "api_version": api_version,
         "type": message_type,
         "message_id": str(uuid.uuid4()),
-        "node_id": node_id,
+        "node_id": int(node_id),
         "timestamp": timestamp(),
         "payload": payload,
     }

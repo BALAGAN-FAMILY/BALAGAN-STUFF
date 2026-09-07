@@ -1,0 +1,4 @@
+core_tls_dir: /etc/balagan/tls
+core_ca_cert: /etc/balagan/core/ca.pem
+core_ca_key: /etc/balagan/core/ca.key
+core_acme_webroot: /var/www/acme

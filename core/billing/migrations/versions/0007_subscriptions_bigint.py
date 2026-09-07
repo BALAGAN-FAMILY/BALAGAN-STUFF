@@ -49,7 +49,7 @@ def upgrade() -> None:
 
     for table in (
         "notifications", "payment_events", "provision_jobs", "orders",
-        "subscriptions", "partners", "customers", "plans",
+        "subscriptions", "customers", "partners", "plans",
     ):
         if table not in tables:
             continue

@@ -35,7 +35,7 @@ async def test_legacy_adapter_maps_generic_commands_and_auth(tmp_path: Path) -> 
         if request.url.path != "/health":
             assert request.headers["Authorization"] == "Bearer local-token"
         if request.url.path == "/users":
-            assert request.read() == b'{"uuid":"00000000-0000-4000-8000-000000000001"}'
+            assert request.read() == b'{"uuid":"1"}'
             return httpx.Response(
                 200, json={"success": True, "config": "vless://synthetic"}
             )
@@ -46,7 +46,7 @@ async def test_legacy_adapter_maps_generic_commands_and_auth(tmp_path: Path) -> 
                     "success": True,
                     "samples": [
                         {
-                            "uuid": "00000000-0000-4000-8000-000000000001",
+                            "uuid": "1",
                             "upload_bytes": 12,
                             "download_bytes": 34,
                         }
@@ -62,18 +62,18 @@ async def test_legacy_adapter_maps_generic_commands_and_auth(tmp_path: Path) -> 
     await adapter.health()
     assert await adapter.traffic() == [
         {
-            "uuid": "00000000-0000-4000-8000-000000000001",
+            "uuid": "1",
             "upload_bytes": 12,
             "download_bytes": 34,
         }
     ]
     created = await adapter.execute(
-        "user.upsert", "00000000-0000-4000-8000-000000000001"
+        "user.upsert", "1"
     )
-    await adapter.execute("user.disable", "00000000-0000-4000-8000-000000000001")
-    await adapter.execute("user.enable", "00000000-0000-4000-8000-000000000001")
+    await adapter.execute("user.disable", "1")
+    await adapter.execute("user.enable", "1")
     config = await adapter.execute(
-        "client_configs.get", "00000000-0000-4000-8000-000000000001"
+        "client_configs.get", "1"
     )
     assert created.client_config == "vless://synthetic"
     assert config.effect == "applied"
@@ -81,9 +81,9 @@ async def test_legacy_adapter_maps_generic_commands_and_auth(tmp_path: Path) -> 
         ("GET", "/health"),
         ("GET", "/traffic"),
         ("POST", "/users"),
-        ("POST", "/users/00000000-0000-4000-8000-000000000001/disable"),
-        ("POST", "/users/00000000-0000-4000-8000-000000000001/enable"),
-        ("GET", "/users/00000000-0000-4000-8000-000000000001/config"),
+        ("POST", "/users/1/disable"),
+        ("POST", "/users/1/enable"),
+        ("GET", "/users/1/config"),
     ]
     await client.aclose()
 
@@ -99,7 +99,7 @@ async def test_delete_absent_is_normalized_to_success(tmp_path: Path) -> None:
     )
     adapter = LegacyVpnAgentV0(_descriptor(token), client)
     result = await adapter.execute(
-        "user.delete", "00000000-0000-4000-8000-000000000001"
+        "user.delete", "1"
     )
     assert result.effect == "deleted"
     await client.aclose()
@@ -118,13 +118,13 @@ async def test_legacy_5xx_is_retryable_and_unknown_command_is_permanent(
     )
     adapter = LegacyVpnAgentV0(_descriptor(token), client)
     with pytest.raises(AdapterError) as transient:
-        await adapter.execute("user.upsert", "00000000-0000-4000-8000-000000000001")
+        await adapter.execute("user.upsert", "1")
     assert transient.value.retryable is True
     assert transient.value.code == "TEMPORARILY_UNAVAILABLE"
 
     with pytest.raises(AdapterError) as permanent:
         await adapter.execute(
-            "protocol-specific-shell", "00000000-0000-4000-8000-000000000001"
+            "protocol-specific-shell", "1"
         )
     assert permanent.value.retryable is False
     assert permanent.value.code == "UNSUPPORTED_CAPABILITY"

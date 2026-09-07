@@ -1,0 +1,27 @@
+---
+- name: Checkout Core repository as balaganshik
+  ansible.builtin.git:
+    repo: "{{ core_repo_url }}"
+    dest: "{{ core_install_dir }}"
+    version: "{{ core_repo_version }}"
+    update: true
+  become_user: balaganshik
+
+- name: Render Core environment file
+  ansible.builtin.template:
+    src: core.env.j2
+    dest: "{{ core_env_file }}"
+    owner: balaganshik
+    group: balaganshik
+    mode: "0600"
+  no_log: true
+
+- name: Build and start Core stack as balaganshik
+  community.docker.docker_compose_v2:
+    project_src: "{{ core_install_dir }}"
+    files: [docker-compose.yml]
+    env_files: ["{{ core_env_file }}"]
+    build: always
+    state: present
+    services: [postgres, core, billing, telegram_bot]
+  become_user: balaganshik

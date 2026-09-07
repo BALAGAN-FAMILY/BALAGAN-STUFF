@@ -1,0 +1,52 @@
+---
+- name: Install Core backup script
+  ansible.builtin.copy:
+    dest: /usr/local/sbin/balagan-core-backup
+    owner: root
+    group: root
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      set -eu
+      umask 077
+      stamp=$(date -u +%Y%m%dT%H%M%SZ)
+      install -d -o balaganshik -g balaganshik {{ core_backup_dir }}
+      cd /opt/balagan/BALAGAN-STUFF
+      docker compose --env-file .env exec -T postgres pg_dump -U postgres -Fc balagan > {{ core_backup_dir }}/balagan-$stamp.dump
+      docker compose --env-file .env exec -T postgres pg_dump -U postgres -Fc balagan_billing > {{ core_backup_dir }}/balagan_billing-$stamp.dump
+      find {{ core_backup_dir }} -type f -mtime +30 -delete
+
+- name: Install backup systemd service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/balagan-core-backup.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=BALAGAN Core PostgreSQL backup
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/balagan-core-backup
+
+- name: Install backup systemd timer
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/balagan-core-backup.timer
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Daily BALAGAN Core PostgreSQL backup
+      [Timer]
+      OnCalendar={{ core_backup_schedule }}
+      Persistent=true
+      [Install]
+      WantedBy=timers.target
+
+- name: Enable Core backup timer
+  ansible.builtin.systemd:
+    name: balagan-core-backup.timer
+    enabled: true
+    state: started
+    daemon_reload: true

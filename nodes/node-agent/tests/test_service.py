@@ -11,7 +11,7 @@ from node_agent.journal import CommandJournal
 from node_agent.service import NodeAgentService
 
 REPO = Path(__file__).resolve().parents[3]
-NODE_ID = "00000000-0000-4000-8000-000000000010"
+NODE_ID = "10"
 
 
 class FakeAdapter:
@@ -33,7 +33,7 @@ class FakeAdapter:
             raise AdapterError("DEPENDENCY_UNAVAILABLE", "offline", retryable=True)
         return [
             {
-                "uuid": "00000000-0000-4000-8000-000000000001",
+                "uuid": "1",
                 "upload_bytes": 12,
                 "download_bytes": 34,
             }

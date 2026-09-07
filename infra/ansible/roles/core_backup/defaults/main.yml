@@ -1,0 +1,2 @@
+core_backup_dir: /var/backups/balagan
+core_backup_schedule: '*-*-* 03:00:00'

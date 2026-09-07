@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -9,8 +10,9 @@ import pytest
 
 from node_agent.descriptors import InboundDescriptor
 
-NODE_ID = "00000000-0000-4000-8000-000000000010"
-USER_ID = "00000000-0000-4000-8000-000000000001"
+NODE_ID = "10"
+USER_ID = "1"
+COMMAND_IDS = itertools.count(1)
 
 
 def make_command(
@@ -23,7 +25,7 @@ def make_command(
     targets: list[str] | None = None,
 ) -> dict:
     payload = {
-        "command_id": command_id or str(uuid.uuid4()),
+        "command_id": command_id or str(next(COMMAND_IDS)),
         "command_type": command_type,
         "issued_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "deadline": (datetime.now(UTC) + timedelta(minutes=5))

@@ -38,6 +38,7 @@ logs/
 backups/
 data/
 secrets/
+infra/ansible/inventory/core-vars.yml
 
 # === Ключи и сертификаты ===
 *.pem

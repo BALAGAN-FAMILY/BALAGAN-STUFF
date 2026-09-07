@@ -143,7 +143,7 @@ class NodeAgentService:
             message_type="command_ack",
             correlation_id=correlation_id,
             payload={
-                "command_id": acceptance.command_id,
+                "command_id": _wire_command_id(acceptance.command_id),
                 "status": "accepted",
                 "accepted_at": timestamp(),
                 "duplicate": acceptance.duplicate,
@@ -194,7 +194,7 @@ class NodeAgentService:
                 )
                 continue
             try:
-                adapter_result = await adapter.execute(command_type, user_id)
+                adapter_result = await adapter.execute(command_type, str(user_id))
                 effects.append(
                     {
                         "inbound_instance_id": instance_id,
@@ -248,7 +248,7 @@ class NodeAgentService:
                 message.get("correlation_id") or message.get("message_id")
             ),
             payload={
-                "command_id": command_id,
+                "command_id": _wire_command_id(command_id),
                 "status": status,
                 "desired_revision": desired_revision,
                 "applied_revision": applied_revision,
@@ -409,7 +409,10 @@ class NodeAgentService:
                 upload = raw.get("upload_bytes")
                 download = raw.get("download_bytes")
                 if (
-                    not isinstance(user_id, str)
+                    not isinstance(user_id, (str, int))
+                    or isinstance(user_id, bool)
+                    or not str(user_id).isdigit()
+                    or int(user_id) < 1
                     or not isinstance(upload, int)
                     or isinstance(upload, bool)
                     or upload < 0
@@ -421,7 +424,7 @@ class NodeAgentService:
                 samples.append(
                     {
                         "inbound_instance_id": instance_id,
-                        "user_id": user_id,
+                        "user_id": int(user_id),
                         "upload_bytes": upload,
                         "download_bytes": download,
                     }
@@ -479,7 +482,7 @@ class NodeAgentService:
             message_type="command_ack",
             correlation_id=correlation_id,
             payload={
-                "command_id": command_id,
+                "command_id": _wire_command_id(command_id),
                 "status": "rejected",
                 "accepted_at": timestamp(),
                 "duplicate": False,
@@ -493,3 +496,7 @@ class NodeAgentService:
             },
         )
         return AcceptedCommand(None, ack, rejected=True)
+
+
+def _wire_command_id(command_id: str) -> int:
+    return int(command_id) if command_id.isdigit() and int(command_id) > 0 else 1

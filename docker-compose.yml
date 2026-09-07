@@ -28,6 +28,8 @@ services:
       BALAGAN_CORE_ADMIN_API_KEY: ${BALAGAN_CORE_ADMIN_API_KEY:?BALAGAN_CORE_ADMIN_API_KEY is required}
       BALAGAN_CORE_CLIENT_CONFIG_FERNET_KEY: ${BALAGAN_CORE_CLIENT_CONFIG_FERNET_KEY:?BALAGAN_CORE_CLIENT_CONFIG_FERNET_KEY is required}
     command: ["sh", "-c", "alembic upgrade head && uvicorn control_plane.main:app --host 0.0.0.0 --port 8080"]
+    volumes:
+      - /etc/balagan/core:/etc/balagan/core:ro
     ports: ["127.0.0.1:8080:8080"]
     networks: [balagan_net]
 

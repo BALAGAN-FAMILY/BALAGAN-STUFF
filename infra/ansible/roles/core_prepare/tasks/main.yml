@@ -1,0 +1,78 @@
+---
+- name: Validate supported Core host
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution == 'Ubuntu'
+      - ansible_distribution_version is version('22.04', '>=')
+      - core_os_user == 'balaganshik'
+    fail_msg: Core deployment requires Ubuntu 22.04+ and balaganshik.
+
+- name: Install Docker repository prerequisites
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, gnupg]
+    state: present
+    update_cache: true
+
+- name: Install Docker signing key directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install Docker signing key
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Configure Docker apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb [arch={{ ansible_architecture | replace('x86_64', 'amd64') }} signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable"
+    filename: docker
+    state: present
+
+- name: Install host packages and Docker Compose
+  ansible.builtin.apt:
+    name: "{{ core_packages }}"
+    state: present
+    update_cache: true
+
+- name: Create Core service account
+  ansible.builtin.user:
+    name: "{{ core_os_user }}"
+    group: "{{ core_os_group }}"
+    groups: docker
+    append: true
+    shell: /usr/sbin/nologin
+    system: true
+    create_home: true
+
+- name: Create Core directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /opt/balagan, owner: balaganshik, group: balaganshik, mode: '0750'}
+    - {path: /etc/balagan, owner: root, group: balaganshik, mode: '0750'}
+    - {path: /etc/balagan/core, owner: root, group: balaganshik, mode: '0750'}
+    - {path: /var/backups/balagan, owner: balaganshik, group: balaganshik, mode: '0700'}
+
+- name: Allow SSH and public HTTPS through UFW
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: ["{{ core_ssh_port }}", "80", "443"]
+
+- name: Enable restrictive UFW defaults
+  community.general.ufw:
+    state: enabled
+    policy: deny
+    direction: incoming

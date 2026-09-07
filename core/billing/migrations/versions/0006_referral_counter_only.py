@@ -21,9 +21,11 @@ def upgrade() -> None:
         """
         DO $$
         BEGIN
-            IF EXISTS (SELECT 1 FROM partner_transactions) THEN
-                RAISE EXCEPTION
-                    'billing_0006 refuses to discard partner transactions';
+            IF to_regclass('public.partner_transactions') IS NOT NULL THEN
+                IF EXISTS (SELECT 1 FROM partner_transactions) THEN
+                    RAISE EXCEPTION
+                        'billing_0006 refuses to discard partner transactions';
+                END IF;
             END IF;
         END
         $$

@@ -1,0 +1,16 @@
+core_domain: core.example
+core_repo_url: https://github.com/Tim2la/BALAGAN-STUFF.git
+core_repo_version: codex/mvp-baseline-stage-0
+core_install_dir: /opt/balagan/BALAGAN-STUFF
+core_public_url: https://core.example
+core_acme_email: operator@example.com
+
+# Put the following values in Ansible Vault, never in this file.
+core_postgres_password: vault-value
+core_admin_api_key: vault-value
+core_client_config_fernet_key: vault-value
+core_billing_service_api_key: vault-value
+core_bot_token: vault-value
+core_bot_admin_ids: "[]"
+
+core_ufw_ssh_port: 22
