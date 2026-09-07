@@ -3,7 +3,8 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-RUN useradd --system --uid 10001 --create-home --shell /usr/sbin/nologin balaganshik
+RUN groupadd --system --gid 10001 balaganshik \
+    && useradd --system --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin balaganshik
 WORKDIR /app
 COPY pyproject.toml README.md /app/
 COPY src /app/src

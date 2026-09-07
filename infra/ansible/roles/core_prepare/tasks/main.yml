@@ -41,10 +41,17 @@
     state: present
     update_cache: true
 
+- name: Create fixed service group for container volume permissions
+  ansible.builtin.group:
+    name: "{{ core_os_group }}"
+    gid: 10001
+    system: true
+
 - name: Create Core service account
   ansible.builtin.user:
     name: "{{ core_os_user }}"
     group: "{{ core_os_group }}"
+    uid: 10001
     groups: docker
     append: true
     shell: /usr/sbin/nologin
