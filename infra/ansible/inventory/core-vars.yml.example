@@ -10,6 +10,8 @@ core_postgres_password: vault-value
 core_admin_api_key: vault-value
 core_client_config_fernet_key: vault-value
 core_billing_service_api_key: vault-value
+core_billing_yookassa_shop_id: vault-value
+core_billing_yookassa_secret_key: vault-value
 core_bot_token: vault-value
 core_bot_admin_ids: "[]"
 
