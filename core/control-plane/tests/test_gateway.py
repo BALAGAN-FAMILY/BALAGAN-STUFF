@@ -39,7 +39,7 @@ def test_node_initiated_stream_negotiates_and_persists_capabilities(
         assert response.status_code == 201
         node = response.json()
         with client.websocket_connect(
-            "/control/v1/stream", headers={"x-balagan-node-id": node["id"]}
+                "/control/v1/stream", headers={"x-balagan-node-id": str(node["id"])}
         ) as websocket:
             websocket.send_json(
                 _envelope(
@@ -104,7 +104,7 @@ def test_stream_accepts_traffic_report(engine, settings) -> None:
             headers={"X-Admin-Key": "synthetic-admin-key"},
         ).json()
         with client.websocket_connect(
-            "/control/v1/stream", headers={"x-balagan-node-id": node["id"]}
+                "/control/v1/stream", headers={"x-balagan-node-id": str(node["id"])}
         ) as websocket:
             websocket.send_json(
                 _envelope(

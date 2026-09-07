@@ -65,6 +65,23 @@ def main_menu(customer: dict | None) -> str:
     return "\n".join(lines)
 
 
+def subscriptions_list(items: list[dict]) -> str:
+    if not items:
+        return "<b>Подписки</b>\n\nУ вас пока нет подписок."
+    lines = ["<b>Ваши подписки</b>", ""]
+    for item in items:
+        status = item.get("status", "—")
+        expires = _format_date(item.get("expires_at"))
+        source = item.get("issued_by", "—")
+        lines.append(
+            f"<b>{html.escape(str(item.get('plan_code', '—')))}</b> · "
+            f"{html.escape(str(status))}\n"
+            f"До: <b>{expires}</b> · Источник: {html.escape(str(source))}"
+        )
+    lines.append("\nНажмите кнопку подписки, чтобы скопировать ссылку.")
+    return "\n\n".join(lines)
+
+
 def choose_plan() -> str:
     return (
         "<b>Выберите тариф</b>\n\n"
@@ -94,7 +111,7 @@ def choose_duration(access_tier: str) -> str:
 
 
 def payment(plan: Plan) -> str:
-    monthly = plan.price_kopecks / 100 / max(plan.duration_days / 30, 1)
+    monthly = plan.price_rubles / max(plan.duration_days / 30, 1)
     return (
         f"<b>BALAGAN — {html.escape(plan.display_name)}</b>\n\n"
         f"Стоимость: <b>{plan.price_rubles} ₽</b>\n"
@@ -293,7 +310,6 @@ def admin_customer(data: dict) -> str:
         f"Тариф: <b>{tier}</b>\n"
         f"Действует до: <b>{_format_date(data.get('entitlement_expires_at'))}</b>\n"
         f"Ссылка подписки: <b>{subscription}</b>\n"
-        f"Core user: {'да' if data.get('core_user_id') else 'нет'}"
     )
 
 

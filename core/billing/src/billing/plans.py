@@ -1,3 +1,4 @@
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import Plan
@@ -16,18 +17,18 @@ LEGACY_PLAN_CODES = frozenset({"m1", "m3", "m12"})
 
 def seed_plans(session: Session) -> None:
     for code, name, tier, days, price, order in DEFAULT_PLANS:
-        plan = session.get(Plan, code)
+        plan = session.scalar(select(Plan).where(Plan.code == code))
         if plan is None:
             plan = Plan(code=code)
             session.add(plan)
         plan.display_name = name
         plan.access_tier = tier
         plan.duration_days = days
-        plan.price_kopecks = price
+        plan.price_rubles = price
         plan.sort_order = order
         plan.active = True
     for code in LEGACY_PLAN_CODES:
-        legacy = session.get(Plan, code)
+        legacy = session.scalar(select(Plan).where(Plan.code == code))
         if legacy is not None:
             legacy.active = False
     session.commit()

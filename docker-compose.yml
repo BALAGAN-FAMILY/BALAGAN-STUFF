@@ -1,117 +1,88 @@
 services:
   postgres:
-    image: postgres:16-alpine
-    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: infra/postgres/Dockerfile
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-balagan}
+      POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      POSTGRES_DB: ${POSTGRES_DB:-balagan}
+      POSTGRES_DB: balagan
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/10-databases.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-balagan} -d ${POSTGRES_DB:-balagan}"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d balagan"]
       interval: 10s
       timeout: 5s
       retries: 5
-    networks:
-      - balagan_net
+    networks: [balagan_net]
 
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+  core:
+    build: {context: ./core/control-plane}
     restart: unless-stopped
     depends_on:
-      postgres:
-        condition: service_healthy
+      postgres: {condition: service_healthy}
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-balagan}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-balagan}
-      APP_ENV: ${APP_ENV:-production}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      ROBOKASSA_MERCHANT_LOGIN: ${ROBOKASSA_MERCHANT_LOGIN:?ROBOKASSA_MERCHANT_LOGIN is required}
-      ROBOKASSA_PASSWORD1: ${ROBOKASSA_PASSWORD1:?ROBOKASSA_PASSWORD1 is required}
-      ROBOKASSA_PASSWORD2: ${ROBOKASSA_PASSWORD2:?ROBOKASSA_PASSWORD2 is required}
-      ROBOKASSA_TEST_MODE: ${ROBOKASSA_TEST_MODE:-false}
-      EXPIRY_CHECK_INTERVAL_SECONDS: ${EXPIRY_CHECK_INTERVAL_SECONDS:-300}
-      ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY is required}
-    ports:
-      # Слушать только на localhost — доступ снаружи через Nginx
-      - "127.0.0.1:8000:8000"
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    networks:
-      - balagan_net
+      BALAGAN_CORE_DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@postgres:5432/balagan
+      BALAGAN_CORE_PUBLIC_URL: ${BALAGAN_CORE_PUBLIC_URL:-http://localhost:8080}
+      BALAGAN_CORE_ADMIN_API_KEY: ${BALAGAN_CORE_ADMIN_API_KEY:?BALAGAN_CORE_ADMIN_API_KEY is required}
+      BALAGAN_CORE_CLIENT_CONFIG_FERNET_KEY: ${BALAGAN_CORE_CLIENT_CONFIG_FERNET_KEY:?BALAGAN_CORE_CLIENT_CONFIG_FERNET_KEY is required}
+    command: ["sh", "-c", "alembic upgrade head && uvicorn control_plane.main:app --host 0.0.0.0 --port 8080"]
+    ports: ["127.0.0.1:8080:8080"]
+    networks: [balagan_net]
+
+  billing:
+    build: {context: ./core/billing}
+    restart: unless-stopped
+    depends_on:
+      postgres: {condition: service_healthy}
+      core: {condition: service_started}
+    environment:
+      BALAGAN_BILLING_APP_ENV: ${BALAGAN_BILLING_APP_ENV:-test}
+      BALAGAN_BILLING_DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@postgres:5432/balagan_billing
+      BALAGAN_BILLING_PUBLIC_URL: ${BALAGAN_BILLING_PUBLIC_URL:-http://localhost:8090}
+      BALAGAN_BILLING_SERVICE_API_KEY: ${BALAGAN_BILLING_SERVICE_API_KEY:?BALAGAN_BILLING_SERVICE_API_KEY is required}
+      BALAGAN_BILLING_PROVIDER: ${BALAGAN_BILLING_PROVIDER:-test}
+      BALAGAN_BILLING_TEST_SIGNING_KEY: ${BALAGAN_BILLING_TEST_SIGNING_KEY:-local-test-signing-key}
+      BALAGAN_BILLING_TEST_PAYER_IDS: ${BALAGAN_BILLING_TEST_PAYER_IDS:-[123456789]}
+      BALAGAN_BILLING_CORE_URL: http://core:8080
+      BALAGAN_BILLING_CORE_ADMIN_KEY: ${BALAGAN_CORE_ADMIN_API_KEY:?BALAGAN_CORE_ADMIN_API_KEY is required}
+    ports: ["127.0.0.1:8090:8090"]
+    networks: [balagan_net]
 
   telegram_bot:
-    build:
-      context: ./telegram_bot
-      dockerfile: Dockerfile
+    build: {context: ./core/telegram-bot}
     restart: unless-stopped
     depends_on:
-      backend:
-        condition: service_healthy
+      billing: {condition: service_started}
     environment:
-      BOT_TOKEN: ${BOT_TOKEN:?BOT_TOKEN is required}
-      BACKEND_URL: http://backend:8000
-      SUB_HUB_URL: ${SUB_HUB_PUBLIC_URL:-http://sub_hub:2097}
-      ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY is required}
-      ADMIN_IDS: ${ADMIN_IDS:-[]}
-      SUPPORT_URL: ${SUPPORT_URL:-https://t.me/balagan_support}
-      APP_ENV: ${APP_ENV:-production}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-    networks:
-      - balagan_net
+      BALAGAN_BOT_TOKEN: ${BALAGAN_BOT_TOKEN:?BALAGAN_BOT_TOKEN is required}
+      BALAGAN_BOT_BILLING_URL: http://billing:8090
+      BALAGAN_BOT_BILLING_SERVICE_KEY: ${BALAGAN_BILLING_SERVICE_API_KEY:?BALAGAN_BILLING_SERVICE_API_KEY is required}
+      BALAGAN_BOT_ADMIN_IDS: ${BALAGAN_BOT_ADMIN_IDS:-[]}
+      BALAGAN_BOT_UI_STATE_PATH: /var/lib/balagan-telegram-bot/ui-state.sqlite3
+    volumes: [bot_state:/var/lib/balagan-telegram-bot]
+    networks: [balagan_net]
 
-  sub_hub:
-    build:
-      context: ./sub_hub
-      dockerfile: Dockerfile
-    restart: unless-stopped
-    depends_on:
-      backend:
-        condition: service_healthy
-    environment:
-      BACKEND_INTERNAL_URL: http://backend:8000
-      PUBLIC_BASE_URL: ${SUB_HUB_PUBLIC_URL:?SUB_HUB_PUBLIC_URL is required}
-      APP_ENV: ${APP_ENV:-production}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-    ports:
-      - "0.0.0.0:2097:2097"
-    networks:
-      - balagan_net
+  node_agent:
+    build: {context: ./nodes/node-agent}
+    profiles: [node]
+    user: "10001:10001"
+    volumes: [./nodes/runtime/node-agent:/etc/balagan/node-agent]
+    networks: [balagan_net]
 
-  provisioner:
-    build:
-      context: ./provisioner
-      dockerfile: Dockerfile
-    restart: unless-stopped
-    depends_on:
-      backend:
-        condition: service_healthy
-    environment:
-      BACKEND_URL: http://backend:8000
-      PANEL_USERNAME: ${PANEL_USERNAME:?PANEL_USERNAME is required}
-      PANEL_PASSWORD: ${PANEL_PASSWORD:?PANEL_PASSWORD is required}
-      POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-5}
-      RECONCILE_INTERVAL_SECONDS: ${RECONCILE_INTERVAL_SECONDS:-1800}
-      APP_ENV: ${APP_ENV:-production}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-    networks:
-      - balagan_net
+  vpn_agent:
+    build: {context: ./nodes/vpn-agent}
+    profiles: [node]
+    user: "10001:10001"
+    volumes:
+      - ./nodes/runtime/vpn-agents:/etc/vpn-agents:ro
+      - ./nodes/runtime/xui_api_config.json:/opt/xui_api_config.json:ro
+    networks: [balagan_net]
 
 volumes:
   postgres_data:
-    name: balagan_postgres_data
+  bot_state:
 
 networks:
   balagan_net:

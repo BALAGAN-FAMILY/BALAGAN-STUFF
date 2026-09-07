@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime
 from typing import Any
 
@@ -20,13 +19,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
 
+BIGINT_ID = BigInteger().with_variant(Integer(), "sqlite")
+
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
-
-
-def uuid4() -> str:
-    return str(uuid.uuid4())
 
 
 class TimestampMixin:
@@ -42,7 +39,8 @@ class User(TimestampMixin, Base):
     __tablename__ = "users"
     __table_args__ = (Index("ix_users_active_expiry", "status", "expires_at"),)
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     generation: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     access_tier: Mapped[str] = mapped_column(
@@ -61,8 +59,8 @@ class User(TimestampMixin, Base):
 class Subscription(TimestampMixin, Base):
     __tablename__ = "subscriptions"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
-    user_id: Mapped[str] = mapped_column(
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
@@ -77,7 +75,7 @@ class IdempotencyRecord(TimestampMixin, Base):
 
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     operation: Mapped[str] = mapped_column(String(64), nullable=False)
-    user_id: Mapped[str] = mapped_column(
+    user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     encrypted_token: Mapped[str] = mapped_column(Text, nullable=False)
@@ -86,7 +84,7 @@ class IdempotencyRecord(TimestampMixin, Base):
 class Node(TimestampMixin, Base):
     __tablename__ = "nodes"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(63), unique=True, nullable=False)
     pool: Mapped[str | None] = mapped_column(String(63))
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
@@ -104,8 +102,8 @@ class Node(TimestampMixin, Base):
 class NodeCredential(TimestampMixin, Base):
     __tablename__ = "node_credentials"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
-    node_id: Mapped[str] = mapped_column(
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    node_id: Mapped[int] = mapped_column(
         ForeignKey("nodes.id", ondelete="CASCADE"), nullable=False
     )
     fingerprint: Mapped[str] = mapped_column(String(71), unique=True, nullable=False)
@@ -120,7 +118,7 @@ class NodeCredential(TimestampMixin, Base):
 class EnrollmentToken(TimestampMixin, Base):
     __tablename__ = "enrollment_tokens"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     requested_name: Mapped[str] = mapped_column(String(63), nullable=False)
     pool: Mapped[str | None] = mapped_column(String(63))
@@ -137,8 +135,8 @@ class InboundInstance(TimestampMixin, Base):
     __tablename__ = "inbound_instances"
     __table_args__ = (UniqueConstraint("node_id", "instance_id"),)
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
-    node_id: Mapped[str] = mapped_column(
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    node_id: Mapped[int] = mapped_column(
         ForeignKey("nodes.id", ondelete="CASCADE"), nullable=False
     )
     instance_id: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -157,12 +155,12 @@ class UserAssignment(TimestampMixin, Base):
         Index("ix_assignments_reconcile", "desired_status", "actual_status"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
-    user_id: Mapped[str] = mapped_column(
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     user_generation: Mapped[int] = mapped_column(Integer, nullable=False)
-    inbound_instance_id: Mapped[str] = mapped_column(
+    inbound_instance_id: Mapped[int] = mapped_column(
         ForeignKey("inbound_instances.id", ondelete="CASCADE"), nullable=False
     )
     desired_status: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -178,8 +176,8 @@ class ClientConfig(TimestampMixin, Base):
     __tablename__ = "client_configs"
     __table_args__ = (UniqueConstraint("assignment_id", "content_hash"),)
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
-    assignment_id: Mapped[str] = mapped_column(
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    assignment_id: Mapped[int] = mapped_column(
         ForeignKey("user_assignments.id", ondelete="CASCADE"), nullable=False
     )
     config_type: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -194,11 +192,11 @@ class Command(TimestampMixin, Base):
     __tablename__ = "commands"
     __table_args__ = (Index("ix_commands_retry", "status", "available_at"),)
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
-    node_id: Mapped[str] = mapped_column(
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    node_id: Mapped[int] = mapped_column(
         ForeignKey("nodes.id", ondelete="CASCADE"), nullable=False
     )
-    user_id: Mapped[str | None] = mapped_column(
+    user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE")
     )
     user_generation: Mapped[int | None] = mapped_column(Integer)
@@ -217,8 +215,8 @@ class Command(TimestampMixin, Base):
 class CommandOutbox(TimestampMixin, Base):
     __tablename__ = "command_outbox"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
-    command_id: Mapped[str] = mapped_column(
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    command_id: Mapped[int] = mapped_column(
         ForeignKey("commands.id", ondelete="CASCADE"), unique=True, nullable=False
     )
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
@@ -233,8 +231,8 @@ class NodeReport(TimestampMixin, Base):
     __tablename__ = "node_reports"
     __table_args__ = (UniqueConstraint("node_id", "report_type"),)
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
-    node_id: Mapped[str] = mapped_column(
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    node_id: Mapped[int] = mapped_column(
         ForeignKey("nodes.id", ondelete="CASCADE"), nullable=False
     )
     report_type: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -250,11 +248,11 @@ class TrafficCounter(TimestampMixin, Base):
     __tablename__ = "traffic_counters"
     __table_args__ = (UniqueConstraint("user_id", "inbound_instance_id"),)
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
-    user_id: Mapped[str] = mapped_column(
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    inbound_instance_id: Mapped[str] = mapped_column(
+    inbound_instance_id: Mapped[int] = mapped_column(
         ForeignKey("inbound_instances.id", ondelete="CASCADE"), nullable=False
     )
     last_upload_bytes: Mapped[int] = mapped_column(
@@ -270,7 +268,7 @@ class TrafficCounter(TimestampMixin, Base):
 class AuditLog(Base):
     __tablename__ = "audit_log"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
     actor: Mapped[str] = mapped_column(String(128), nullable=False)
     operation: Mapped[str] = mapped_column(String(128), nullable=False)
     target_type: Mapped[str] = mapped_column(String(64), nullable=False)

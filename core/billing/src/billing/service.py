@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .core_client import CoreClient
 from .models import (
-    AdminAction,
     Customer,
     Notification,
     Order,
@@ -18,6 +17,7 @@ from .models import (
     PaymentEvent,
     Plan,
     ProvisionJob,
+    Subscription,
     now_utc,
 )
 from .provider import (
@@ -127,7 +127,7 @@ class BillingService:
         )
         if previous is not None:
             return previous, self._checkout(previous)
-        plan = self.session.get(Plan, plan_code)
+        plan = self.session.scalar(select(Plan).where(Plan.code == plan_code))
         if plan is None or not plan.active:
             raise BillingError("plan not found")
         self._ensure_tier_can_be_purchased(customer, plan.access_tier)
@@ -137,7 +137,7 @@ class BillingService:
             plan_code=plan.code,
             access_tier=plan.access_tier,
             duration_days=plan.duration_days,
-            amount_kopecks=plan.price_kopecks,
+            amount_rubles=plan.price_rubles,
             provider=self.provider.name,
             provider_payment_id=None,
         )
@@ -155,8 +155,8 @@ class BillingService:
                 self.provider, TestProvider
             ):
                 payment = self.provider.create_payment(
-                    order_id=order.id,
-                    amount_kopecks=order.amount_kopecks,
+                    order_id=str(order.id),
+                    amount_kopecks=order.amount_rubles * 100,
                     currency=order.currency,
                     description=f"BALAGAN VPN: {order.duration_days} days",
                 )
@@ -177,8 +177,8 @@ class BillingService:
                 self.session.commit()
             raise PaymentProviderUnavailable("payment provider unavailable") from exc
 
-    def reconcile_order(self, order_id: str) -> tuple[Order, str | None]:
-        order = self.session.get(Order, order_id)
+    def reconcile_order(self, order_id: int | str) -> tuple[Order, str | None]:
+        order = self.session.get(Order, int(order_id))
         if order is None:
             raise BillingError("order not found")
         if order.provider != self.provider.name:
@@ -237,21 +237,21 @@ class BillingService:
     def _validate_identity(self, order: Order, payment: PaymentSnapshot) -> None:
         if order.provider_payment_id not in {None, payment.payment_id}:
             raise BillingError("provider payment id mismatch")
-        if payment.order_id != order.id:
+        if payment.order_id != str(order.id):
             raise BillingError("provider order id mismatch")
-        if payment.amount_kopecks != order.amount_kopecks:
+        if payment.amount_kopecks != order.amount_rubles * 100:
             raise BillingError("provider payment amount mismatch")
         if payment.currency != order.currency:
             raise BillingError("provider payment currency mismatch")
         if self.provider.name == "yookassa" and payment.test:
             raise BillingError("test YooKassa payment is forbidden")
 
-    def confirm_test_payment(self, order_id: str, token: str) -> Order:
+    def confirm_test_payment(self, order_id: int | str, token: str) -> Order:
         if not isinstance(self.provider, TestProvider):
             raise BillingError("test payment provider is disabled")
         if not self.provider.verify(order_id, token):
             raise BillingError("invalid payment signature")
-        order = self.session.get(Order, order_id)
+        order = self.session.get(Order, int(order_id))
         if order is None:
             raise BillingError("order not found")
         if order.status in {"paid", "provisioning", "retry_wait", "active"}:
@@ -279,7 +279,7 @@ class BillingService:
         )
         if previous is not None:
             return previous
-        plan = self.session.get(Plan, plan_code)
+        plan = self.session.scalar(select(Plan).where(Plan.code == plan_code))
         if plan is None or not plan.active:
             raise BillingError("plan not found")
         self._ensure_tier_can_be_purchased(customer, plan.access_tier)
@@ -289,7 +289,7 @@ class BillingService:
             plan_code=plan.code,
             access_tier=plan.access_tier,
             duration_days=plan.duration_days,
-            amount_kopecks=plan.price_kopecks,
+            amount_rubles=plan.price_rubles,
             provider="admin",
             provider_payment_id=None,
         )
@@ -324,20 +324,29 @@ class BillingService:
         moment = now_utc()
         reserved = _aware(
             self.session.scalar(
-                select(func.max(Order.target_expires_at)).where(
-                    Order.customer_id == customer.id,
-                    Order.id != order.id,
-                    Order.status.in_(["paid", "provisioning", "retry_wait", "active"]),
+                select(func.max(Subscription.expires_at)).where(
+                    Subscription.telegram_id == customer.telegram_id,
+                    Subscription.status.in_(["pending", "active"]),
                 )
             )
         )
         bases = [moment]
-        for candidate in (customer.entitlement_expires_at, reserved):
+        for candidate in (reserved,):
             aware = _aware(candidate)
             if aware is not None:
                 bases.append(aware)
         order.target_expires_at = max(bases) + timedelta(days=order.duration_days)
         order.status = "paid"
+        subscription = Subscription(
+            telegram_id=customer.telegram_id,
+            status="pending",
+            plan_code=order.plan_code,
+            issued_by="admin" if order.provider == "admin" else order.provider,
+            expires_at=order.target_expires_at,
+        )
+        self.session.add(subscription)
+        self.session.flush()
+        order.subscription_id = subscription.id
         self.session.add(ProvisionJob(order_id=order.id))
         try:
             self.session.commit()
@@ -466,7 +475,7 @@ class BillingService:
             )
         )
 
-    def acknowledge_notification(self, notification_id: str) -> None:
+    def acknowledge_notification(self, notification_id: int | str) -> None:
         item = self.session.get(Notification, notification_id)
         if item is None:
             raise BillingError("notification not found")
@@ -476,32 +485,16 @@ class BillingService:
     def _ensure_tier_can_be_purchased(
         self, customer: Customer, requested_tier: str
     ) -> None:
-        expiry = _aware(customer.entitlement_expires_at)
-        if (
-            customer.entitlement_status == "active"
-            and expiry is not None
-            and expiry > now_utc()
-            and customer.access_tier != requested_tier
-        ):
-            raise BillingError("access tier can only change after expiry")
-        reserved_tier = self.session.scalar(
-            select(Order.access_tier).where(
-                Order.customer_id == customer.id,
-                Order.status.in_(["pending", "paid", "provisioning", "retry_wait"]),
-                Order.access_tier != requested_tier,
-            )
-        )
-        if reserved_tier is not None:
-            raise BillingError("another access tier order is already pending")
+        _ = customer, requested_tier
 
     def admin_stats(self) -> dict[str, int]:
         moment = now_utc()
         return {
             "customers": self.session.scalar(select(func.count(Customer.id))) or 0,
             "active_entitlements": self.session.scalar(
-                select(func.count(Customer.id)).where(
-                    Customer.entitlement_status == "active",
-                    Customer.entitlement_expires_at > moment,
+                select(func.count(Subscription.id)).where(
+                    Subscription.status == "active",
+                    Subscription.expires_at > moment,
                 )
             )
             or 0,
@@ -537,58 +530,17 @@ class BillingService:
             .limit(1)
         )
 
-    def record_admin_action(
-        self,
-        *,
-        actor_telegram_id: int,
-        target_telegram_id: int,
-        action: str,
-        reference_id: str | None = None,
-        details: str | None = None,
-        once: bool = False,
-    ) -> None:
-        if once and reference_id is not None:
-            previous = self.session.scalar(
-                select(AdminAction).where(
-                    AdminAction.action == action,
-                    AdminAction.reference_id == reference_id,
-                )
-            )
-            if previous is not None:
-                return
-        self.session.add(
-            AdminAction(
-                actor_telegram_id=actor_telegram_id,
-                target_telegram_id=target_telegram_id,
-                action=action,
-                reference_id=reference_id,
-                details=details,
-            )
-        )
-        self.session.commit()
-
-    def list_admin_actions(self, limit: int = 10) -> list[AdminAction]:
-        return list(
-            self.session.scalars(
-                select(AdminAction).order_by(AdminAction.created_at.desc()).limit(limit)
-            )
-        )
-
     def suspend_customer(
         self, customer: Customer, core: CoreClient, *, actor_telegram_id: int
     ) -> Customer:
-        if customer.core_user_id is None:
+        core_user = core.get_user_by_telegram_id(customer.telegram_id)
+        if core_user is None:
             raise BillingError("customer has no Core user")
-        core.suspend_user(user_id=customer.core_user_id)
-        customer.entitlement_status = "suspended"
-        self.session.add(
-            AdminAction(
-                actor_telegram_id=actor_telegram_id,
-                target_telegram_id=customer.telegram_id,
-                action="entitlement.suspend",
-                reference_id=customer.core_user_id,
-            )
-        )
+        core.suspend_user(user_id=core_user.user_id)
+        self.session.query(Subscription).filter(
+            Subscription.telegram_id == customer.telegram_id,
+            Subscription.status == "active",
+        ).update({Subscription.status: "suspended"})
         self.session.commit()
         return customer
 
@@ -622,37 +574,55 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
         job.status = "provisioning"
         session.commit()
         try:
-            current_expiry = _aware(customer.entitlement_expires_at)
-            if current_expiry is None:
-                target = max(_aware(order.target_expires_at) or now_utc(), now_utc())
-            else:
-                target = max(current_expiry, now_utc()) + timedelta(
-                    days=order.duration_days
+            subscription = session.get(Subscription, order.subscription_id)
+            if subscription is None:
+                raise BillingError("subscription not found")
+            active_expiry = _aware(
+                session.scalar(
+                    select(func.max(Subscription.expires_at)).where(
+                        Subscription.telegram_id == customer.telegram_id,
+                        Subscription.status.in_(["pending", "active"]),
+                    )
                 )
+            )
+            target = max(active_expiry or now_utc(), now_utc())
             order.target_expires_at = target
-            if customer.core_user_id is None:
+            active_plan_codes = list(
+                session.scalars(
+                    select(Subscription.plan_code).where(
+                        Subscription.telegram_id == customer.telegram_id,
+                        Subscription.status.in_(["pending", "active"]),
+                    )
+                )
+            )
+            effective_tier = (
+                "regions"
+                if any(code.startswith("reg_") for code in active_plan_codes)
+                else order.access_tier
+            )
+            core_user = core.get_user_by_telegram_id(customer.telegram_id)
+            if core_user is None:
                 core_user = core.create_user(
                     order_id=order.id,
                     telegram_id=customer.telegram_id,
                     expires_at=target,
-                    access_tier=order.access_tier,
+                    access_tier=effective_tier,
                 )
-                customer.core_user_id = core_user.user_id
-                customer.subscription_url = core_user.subscription_url
             else:
-                core.set_entitlement(
-                    user_id=customer.core_user_id,
+                core_user = core.set_entitlement(
+                    user_id=core_user.user_id,
                     order_id=order.id,
                     expires_at=target,
-                    access_tier=order.access_tier,
+                    access_tier=effective_tier,
                 )
-            if not customer.subscription_url or "<stable-token-redacted>" in (
-                customer.subscription_url
+            if not core_user.subscription_url or "<stable-token-redacted>" in (
+                core_user.subscription_url
             ):
                 raise BillingError("customer subscription URL is unavailable")
-            customer.entitlement_expires_at = target
-            customer.entitlement_status = "active"
-            customer.access_tier = order.access_tier
+            subscription.expires_at = target
+            subscription.subscription_url = core_user.subscription_url
+            subscription.issued_at = subscription.issued_at or now_utc()
+            subscription.status = "active"
             order.status = "active"
             order.last_error = None
             job.status = "done"
@@ -666,7 +636,7 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
                             "order_id": order.id,
                             "plan_code": order.plan_code,
                             "expires_at": target.isoformat(),
-                            "subscription_url": customer.subscription_url,
+                            "subscription_url": subscription.subscription_url,
                         },
                         separators=(",", ":"),
                     ),

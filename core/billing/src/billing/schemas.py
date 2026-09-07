@@ -39,7 +39,7 @@ class OrderRequest(BaseModel):
 
 class AckRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    notification_id: str
+    notification_id: int
 
 
 class TestPaymentRequest(BaseModel):
@@ -65,15 +65,15 @@ class PlanResponse(BaseModel):
     display_name: str
     access_tier: str
     duration_days: int
-    price_kopecks: int
+    price_rubles: int
 
 
 class OrderResponse(BaseModel):
-    order_id: str
+    order_id: int
     status: str
     plan_code: str
     access_tier: str
-    amount_kopecks: int
+    amount_rubles: int
     currency: str
     checkout_url: str | None = None
     target_expires_at: datetime | None = None

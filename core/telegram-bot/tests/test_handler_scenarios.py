@@ -8,7 +8,6 @@ from aiogram.types import Chat, Message, User
 from balagan_bot.billing_client import Plan
 from balagan_bot.config import Settings
 from balagan_bot.handlers import (
-    admin_audit,
     admin_grant_command,
     admin_grant_plan,
     admin_grant_status,
@@ -81,7 +80,6 @@ class FakeBilling:
             "telegram_id": 123_456_789,
             "username": "synthetic_user",
             "full_name": "Synthetic User",
-            "core_user_id": "00000000-0000-4000-8000-000000000001",
             "subscription_url": "https://core.example/subscriptions/synthetic",
             "entitlement_status": "active",
             "entitlement_expires_at": (
@@ -137,16 +135,6 @@ class FakeBilling:
             "provisioning": 0,
             "retry_wait": 0,
         }
-
-    async def admin_actions(self) -> list[dict]:
-        return [
-            {
-                "actor_telegram_id": 123_456_789,
-                "target_telegram_id": 7_500_000_001,
-                "action": "entitlement.grant",
-                "created_at": datetime.now(UTC).isoformat(),
-            }
-        ]
 
     async def admin_grant(self, *args) -> dict:
         _ = args
@@ -327,8 +315,6 @@ async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:
     callback_message = _callback_message()
     stats_call = FakeCall(callback_message, "admin:stats")
     await admin_stats(stats_call, billing, settings, dashboard)
-    audit_call = FakeCall(callback_message, "admin:audit")
-    await admin_audit(audit_call, billing, settings, dashboard)
     grant_call = FakeCall(callback_message, "admin:grant_plan:123456789:reg_m1:intent1")
     await admin_grant_plan(grant_call, billing, settings, dashboard)
     status_call = FakeCall(
@@ -341,7 +327,7 @@ async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:
 
     assert billing.grants == 2
     assert billing.suspensions == 1
-    assert len(dashboard.messages) == 10
+    assert len(dashboard.messages) == 9
     search_keyboard = dashboard.markups[1]
     assert search_keyboard.inline_keyboard[0][0].copy_text is not None
 

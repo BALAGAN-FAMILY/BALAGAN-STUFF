@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import random
 import secrets
-import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
@@ -78,11 +77,18 @@ class CoreService:
     def create_user(
         self,
         *,
+        telegram_id: int | None = None,
         expires_at: datetime | None = None,
         access_tier: str = "regions",
         labels: dict[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> tuple[User, str]:
+        if telegram_id is not None:
+            existing = self.session.scalar(
+                select(User).where(User.telegram_id == telegram_id)
+            )
+            if existing is not None and idempotency_key is None:
+                raise InvalidTransition("telegram user already exists")
         if idempotency_key is not None:
             if not 8 <= len(idempotency_key) <= 128:
                 raise InvalidTransition("idempotency key length must be 8..128")
@@ -96,6 +102,7 @@ class CoreService:
         normalized_expiry = self._future_expiry(expires_at) if expires_at else None
         normalized_tier = self._access_tier(access_tier)
         user = User(
+            telegram_id=telegram_id,
             status="active",
             generation=1,
             expires_at=normalized_expiry,
@@ -137,9 +144,15 @@ class CoreService:
         self.session.commit()
         return user, raw_token
 
+    def get_user_by_telegram_id(self, telegram_id: int) -> User:
+        user = self.session.scalar(select(User).where(User.telegram_id == telegram_id))
+        if user is None:
+            raise NotFound("user not found")
+        return user
+
     def set_entitlement(
         self,
-        user_id: str,
+        user_id: int,
         *,
         expires_at: datetime,
         access_tier: str = "regions",
@@ -205,7 +218,7 @@ class CoreService:
         self.session.commit()
         return user
 
-    def suspend_user(self, user_id: str, now: datetime | None = None) -> User:
+    def suspend_user(self, user_id: int, now: datetime | None = None) -> User:
         user = self._user(user_id)
         if user.status == "suspended":
             return user
@@ -229,7 +242,7 @@ class CoreService:
         self.session.commit()
         return user
 
-    def enable_user(self, user_id: str) -> User:
+    def enable_user(self, user_id: int) -> User:
         user = self._user(user_id)
         if user.status == "active":
             return user
@@ -252,7 +265,7 @@ class CoreService:
         self.session.commit()
         return user
 
-    def refresh_user_configs(self, user_id: str) -> User:
+    def refresh_user_configs(self, user_id: int) -> User:
         user = self._user(user_id)
         if user.status != "active":
             raise InvalidTransition("only active users can refresh client configs")
@@ -353,7 +366,7 @@ class CoreService:
             self.suspend_user(user.id, now=moment)
         return len(users)
 
-    def force_delete_user(self, user_id: str) -> User:
+    def force_delete_user(self, user_id: int) -> User:
         user = self._user(user_id)
         if user.status == "deleted":
             return user
@@ -603,7 +616,11 @@ class CoreService:
         return len(nodes)
 
     def accept_command_ack(self, node_id: str, payload: dict[str, Any]) -> None:
-        command = self.session.get(Command, str(payload.get("command_id")))
+        try:
+            command_id = int(payload.get("command_id"))
+        except (TypeError, ValueError):
+            raise NotFound("command not found for node") from None
+        command = self.session.get(Command, command_id)
         if command is None or command.node_id != node_id:
             raise NotFound("command not found for node")
         if (
@@ -617,7 +634,11 @@ class CoreService:
         self.session.commit()
 
     def apply_command_result(self, node_id: str, payload: dict[str, Any]) -> Command:
-        command = self.session.get(Command, str(payload.get("command_id")))
+        try:
+            command_id = int(payload.get("command_id"))
+        except (TypeError, ValueError):
+            raise NotFound("command not found for node") from None
+        command = self.session.get(Command, command_id)
         if command is None or command.node_id != node_id:
             raise NotFound("command not found for node")
         if command.status in TERMINAL_COMMAND_STATES and command.result is not None:
@@ -971,9 +992,20 @@ class CoreService:
         targets: list[str],
         user_payload: dict[str, Any] | None,
     ) -> Command:
-        command_id = str(uuid.uuid4())
         issued_at = utcnow()
         deadline = issued_at + timedelta(seconds=self.command_deadline_seconds)
+        command = Command(
+            node_id=node.id,
+            user_id=user.id,
+            user_generation=user.generation,
+            command_type=command_type,
+            desired_revision=node.desired_revision,
+            payload={},
+            deadline=deadline,
+        )
+        self.session.add(command)
+        self.session.flush()
+        command_id = command.id
         payload: dict[str, Any] = {
             "command_id": command_id,
             "command_type": command_type,
@@ -994,21 +1026,11 @@ class CoreService:
         message = envelope(
             node_id=node.id,
             message_type="command",
-            correlation_id=command_id,
+            correlation_id=str(command_id),
             payload=payload,
         )
-        command = Command(
-            id=command_id,
-            node_id=node.id,
-            user_id=user.id,
-            user_generation=user.generation,
-            command_type=command_type,
-            desired_revision=node.desired_revision,
-            payload=message,
-            deadline=deadline,
-        )
-        self.session.add(command)
-        self.session.add(CommandOutbox(command_id=command_id))
+        command.payload = message
+        self.session.add(CommandOutbox(command_id=command.id))
         return command
 
     @staticmethod
@@ -1053,14 +1075,14 @@ class CoreService:
         ):
             config.published = False
 
-    def _user(self, user_id: str) -> User:
-        user = self.session.get(User, user_id)
+    def _user(self, user_id: int | str) -> User:
+        user = self.session.get(User, int(user_id))
         if user is None:
             raise NotFound("user not found")
         return user
 
-    def _node(self, node_id: str) -> Node:
-        node = self.session.get(Node, node_id)
+    def _node(self, node_id: int | str) -> Node:
+        node = self.session.get(Node, int(node_id))
         if node is None or node.status != "active":
             raise NotFound("active node not found")
         return node

@@ -15,7 +15,7 @@ async def test_client_sends_service_key_and_parses_plans() -> None:
                     "code": "m1",
                     "display_name": "1 месяц",
                     "duration_days": 30,
-                    "price_kopecks": 20_000,
+                    "price_rubles": 200,
                 }
             ],
         )
@@ -41,7 +41,7 @@ async def test_create_order_contains_unique_request_key() -> None:
             json={
                 "order_id": "order-1",
                 "status": "pending",
-                "amount_kopecks": 20_000,
+                "amount_rubles": 200,
                 "checkout_url": "https://billing.example/test-pay/order-1",
             },
         )
@@ -112,8 +112,6 @@ async def test_admin_calls_carry_actor_and_do_not_expose_subscription() -> None:
         if request.url.path.endswith("/suspend"):
             assert json.loads(request.content) == {"actor_telegram_id": 123_456_789}
             return httpx.Response(200, json={"entitlement_status": "suspended"})
-        if request.url.path.endswith("/actions"):
-            return httpx.Response(200, json=[{"action": "entitlement.grant"}])
         if request.url.path.endswith("/orders/order-1"):
             return httpx.Response(200, json={"order_id": "order-1", "status": "active"})
         assert request.url.params["query"] == "@tester"
@@ -130,13 +128,11 @@ async def test_admin_calls_carry_actor_and_do_not_expose_subscription() -> None:
     found = await client.admin_customer("@tester")
     assert found == {"telegram_id": 7_500_000_001}
     await client.admin_suspend(123_456_789, 7_500_000_001)
-    assert await client.admin_actions() == [{"action": "entitlement.grant"}]
     assert (await client.order("order-1"))["status"] == "active"
     assert seen == [
         "/internal/v1/admin/grants",
         "/internal/v1/admin/customers",
         "/internal/v1/admin/customers/7500000001/suspend",
-        "/internal/v1/admin/actions",
         "/api/v1/orders/order-1",
     ]
     await client.close()

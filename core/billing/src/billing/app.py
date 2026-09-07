@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from .config import Settings, get_settings
 from .core_client import CoreClient
 from .database import Base, create_database_engine, create_session_factory
-from .models import Customer, Order, Partner, Plan
+from .models import Customer, Order, Partner, Plan, Subscription
 from .plans import seed_plans
 from .provider import PaymentProvider, TestProvider, YooKassaProvider
 from .schemas import (
@@ -135,7 +135,7 @@ def create_app(
                 "display_name": item.display_name,
                 "access_tier": item.access_tier,
                 "duration_days": item.duration_days,
-                "price_kopecks": item.price_kopecks,
+                "price_rubles": item.price_rubles,
             }
             for item in db.scalars(
                 select(Plan).where(Plan.active.is_(True)).order_by(Plan.sort_order)
@@ -163,10 +163,25 @@ def create_app(
         item = db.scalar(select(Customer).where(Customer.telegram_id == telegram_id))
         if item is None:
             raise HTTPException(status_code=404, detail="customer not found")
+        _attach_subscriptions(db, item)
         return _customer(item)
 
+    @app.get(
+        "/api/v1/customers/{telegram_id}/subscriptions",
+        dependencies=[Depends(auth)],
+    )
+    def customer_subscriptions(
+        telegram_id: int, db: Session = Depends(session)
+    ) -> list[dict]:
+        items = db.scalars(
+            select(Subscription)
+            .where(Subscription.telegram_id == telegram_id)
+            .order_by(Subscription.created_at.desc())
+        )
+        return [_subscription(item) for item in items]
+
     @app.get("/api/v1/orders/{order_id}", dependencies=[Depends(auth)])
-    def get_order(order_id: str, db: Session = Depends(session)) -> dict:
+    def get_order(order_id: int, db: Session = Depends(session)) -> dict:
         try:
             order, checkout = BillingService(db, provider).reconcile_order(order_id)
         except PaymentProviderUnavailable as exc:
@@ -268,40 +283,18 @@ def create_app(
         order = service.create_admin_grant_order(
             request.telegram_id, request.plan_code, request.idempotency_key
         )
-        service.record_admin_action(
-            actor_telegram_id=request.actor_telegram_id,
-            target_telegram_id=request.telegram_id,
-            action="entitlement.grant",
-            reference_id=order.id,
-            details=request.plan_code,
-            once=True,
-        )
         return _order(order)
 
     @app.get("/internal/v1/admin/stats", dependencies=[Depends(auth)])
     def admin_stats(db: Session = Depends(session)) -> dict:
         return BillingService(db, provider).admin_stats()
 
-    @app.get("/internal/v1/admin/actions", dependencies=[Depends(auth)])
-    def admin_actions(db: Session = Depends(session)) -> list[dict]:
-        return [
-            {
-                "action_id": item.id,
-                "actor_telegram_id": item.actor_telegram_id,
-                "target_telegram_id": item.target_telegram_id,
-                "action": item.action,
-                "reference_id": item.reference_id,
-                "details": item.details,
-                "created_at": item.created_at.isoformat(),
-            }
-            for item in BillingService(db, provider).list_admin_actions()
-        ]
-
     @app.get("/internal/v1/admin/customers", dependencies=[Depends(auth)])
     def admin_customer_search(query: str, db: Session = Depends(session)) -> dict:
         item = BillingService(db, provider).find_customer(query)
         if item is None:
             raise HTTPException(status_code=404, detail="customer not found")
+        _attach_subscriptions(db, item)
         return _customer(item, include_private=True)
 
     @app.post(
@@ -325,6 +318,7 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=502, detail="Core unavailable") from exc
+        _attach_subscriptions(db, item)
         return _customer(item, include_private=False)
 
     @app.post(
@@ -332,7 +326,7 @@ def create_app(
         dependencies=[Depends(auth)],
     )
     def confirm_internal_test_payment(
-        order_id: str,
+        order_id: int,
         request: TestPaymentRequest,
         db: Session = Depends(session),
     ) -> dict:
@@ -344,7 +338,7 @@ def create_app(
         return _order(confirmed)
 
     @app.get("/test-pay/{order_id}", response_class=HTMLResponse)
-    def test_checkout(order_id: str, token: str) -> str:
+    def test_checkout(order_id: int, token: str) -> str:
         test_provider = _test_provider(provider)
         if not test_provider.verify(order_id, token):
             raise HTTPException(status_code=403, detail="invalid payment signature")
@@ -359,7 +353,7 @@ def create_app(
         )
 
     @app.post("/test-pay/{order_id}/confirm", response_class=HTMLResponse)
-    def confirm(order_id: str, token: str, db: Session = Depends(session)) -> str:
+    def confirm(order_id: int, token: str, db: Session = Depends(session)) -> str:
         _test_provider(provider)
         _authorized_test_order(config, db, order_id)
         try:
@@ -403,7 +397,7 @@ def _test_provider(provider: PaymentProvider) -> TestProvider:
 def _authorized_test_order(
     config: Settings,
     db: Session,
-    order_id: str,
+    order_id: int,
     telegram_id: int | None = None,
 ) -> Order:
     order = db.get(Order, order_id)
@@ -425,7 +419,7 @@ def _order(order: Order, checkout_url: str | None = None) -> dict:
         "status": order.status,
         "plan_code": order.plan_code,
         "access_tier": order.access_tier,
-        "amount_kopecks": order.amount_kopecks,
+        "amount_rubles": order.amount_rubles,
         "currency": order.currency,
         "checkout_url": checkout_url,
         "target_expires_at": order.target_expires_at,
@@ -437,17 +431,53 @@ def _partner(service: BillingService, partner: Partner) -> dict:
 
 
 def _customer(customer: Customer, *, include_private: bool = True) -> dict:
+    subscriptions = list(
+        customer.__dict__.get("_subscriptions", ())
+    )
+    active = [
+        item for item in subscriptions if item.status == "active" and item.expires_at
+    ]
+    latest = max(active, key=lambda item: item.expires_at) if active else None
+    suspended = any(item.status == "suspended" for item in subscriptions)
     data = {
         "customer_id": customer.id,
         "telegram_id": customer.telegram_id,
         "username": customer.username,
         "full_name": customer.full_name,
-        "core_user_id": customer.core_user_id,
-        "entitlement_status": customer.entitlement_status,
-        "entitlement_expires_at": customer.entitlement_expires_at,
-        "access_tier": customer.access_tier,
-        "has_subscription": bool(customer.subscription_url),
+        "entitlement_status": "active" if latest else ("suspended" if suspended else "none"),
+        "entitlement_expires_at": latest.expires_at if latest else None,
+        "access_tier": (
+            "regions"
+            if any(item.plan_code.startswith("reg_") for item in active)
+            else ("standard" if active else None)
+        ),
+        "has_subscription": bool(latest and latest.subscription_url),
     }
     if include_private:
-        data["subscription_url"] = customer.subscription_url
+        data["subscription_url"] = latest.subscription_url if latest else None
     return data
+
+
+def _attach_subscriptions(db: Session, customer: Customer) -> None:
+    customer.__dict__["_subscriptions"] = list(
+        db.scalars(
+            select(Subscription).where(
+                Subscription.telegram_id == customer.telegram_id
+            )
+        )
+    )
+
+
+def _subscription(item: Subscription) -> dict:
+    return {
+        "subscription_id": item.id,
+        "telegram_id": item.telegram_id,
+        "status": item.status,
+        "plan_code": item.plan_code,
+        "subscription_url": item.subscription_url,
+        "issued_at": item.issued_at,
+        "created_at": item.created_at,
+        "updated_at": item.updated_at,
+        "expires_at": item.expires_at,
+        "issued_by": item.issued_by,
+    }

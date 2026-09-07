@@ -61,16 +61,18 @@ class TestProvider:
         self.public_url = public_url.rstrip("/")
         self.signing_key = signing_key.encode()
 
-    def payment_id(self, order_id: str) -> str:
+    def payment_id(self, order_id: int | str) -> str:
         return f"test:{order_id}"
 
-    def token(self, order_id: str) -> str:
-        return hmac.new(self.signing_key, order_id.encode(), hashlib.sha256).hexdigest()
+    def token(self, order_id: int | str) -> str:
+        return hmac.new(
+            self.signing_key, str(order_id).encode(), hashlib.sha256
+        ).hexdigest()
 
-    def checkout_url(self, order_id: str) -> str:
+    def checkout_url(self, order_id: int | str) -> str:
         return f"{self.public_url}/test-pay/{order_id}?token={self.token(order_id)}"
 
-    def verify(self, order_id: str, token: str) -> bool:
+    def verify(self, order_id: int | str, token: str) -> bool:
         return hmac.compare_digest(token, self.token(order_id))
 
     def create_payment(

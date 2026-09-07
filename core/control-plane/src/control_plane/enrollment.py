@@ -119,7 +119,7 @@ class EnrollmentAuthority:
     def rotate(
         self, node_id: str, request: CertificateRotationRequest
     ) -> dict[str, Any]:
-        node = self.session.get(Node, node_id)
+        node = self.session.get(Node, int(node_id))
         if node is None:
             raise NotFound("node not found")
         if node.status != "active":
@@ -157,7 +157,7 @@ class EnrollmentAuthority:
         certificate = (
             x509.CertificateBuilder()
             .subject_name(
-                x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, node_id)])
+                x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, str(node_id))])
             )
             .issuer_name(ca_certificate.subject)
             .public_key(csr.public_key())

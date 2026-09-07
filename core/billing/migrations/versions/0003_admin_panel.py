@@ -30,26 +30,15 @@ def upgrade() -> None:
                 server_default="none",
             ),
         )
-        op.execute(
-            "UPDATE customers SET entitlement_status = 'active' "
-            "WHERE core_user_id IS NOT NULL "
-            "AND entitlement_expires_at > CURRENT_TIMESTAMP"
-        )
-    if "admin_actions" not in set(inspector.get_table_names()):
-        op.create_table(
-            "admin_actions",
-            sa.Column("id", sa.String(length=36), nullable=False),
-            sa.Column("actor_telegram_id", sa.BigInteger(), nullable=False),
-            sa.Column("target_telegram_id", sa.BigInteger(), nullable=False),
-            sa.Column("action", sa.String(length=32), nullable=False),
-            sa.Column("reference_id", sa.String(length=36), nullable=True),
-            sa.Column("details", sa.Text(), nullable=True),
-            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-            sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-            sa.PrimaryKeyConstraint("id"),
-        )
+        if "core_user_id" in customer_columns and "entitlement_expires_at" in customer_columns:
+            op.execute(
+                "UPDATE customers SET entitlement_status = 'active' "
+                "WHERE core_user_id IS NOT NULL "
+                "AND entitlement_expires_at > CURRENT_TIMESTAMP"
+            )
+    if "admin_actions" in set(inspector.get_table_names()):
+        op.drop_table("admin_actions")
 
 
 def downgrade() -> None:
-    op.drop_table("admin_actions")
-    op.drop_column("customers", "entitlement_status")
+    pass

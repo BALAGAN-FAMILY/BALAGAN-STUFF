@@ -16,13 +16,8 @@ class Plan:
     code: str
     display_name: str
     duration_days: int
-    price_kopecks: int
+    price_rubles: int
     access_tier: str = "regions"
-
-    @property
-    def price_rubles(self) -> int:
-        return self.price_kopecks // 100
-
 
 class BillingClient:
     def __init__(self, base_url: str, service_key: str) -> None:
@@ -119,13 +114,18 @@ class BillingClient:
             "GET", f"/api/v1/customers/{telegram_id}", allow_not_found=True
         )
 
-    async def order(self, order_id: str) -> dict:
+    async def subscriptions(self, telegram_id: int) -> list[dict]:
+        return await self._request(
+            "GET", f"/api/v1/customers/{telegram_id}/subscriptions"
+        )
+
+    async def order(self, order_id: int) -> dict:
         return await self._request("GET", f"/api/v1/orders/{order_id}")
 
     async def notifications(self) -> list[dict]:
         return await self._request("GET", "/internal/v1/notifications")
 
-    async def acknowledge(self, notification_id: str) -> None:
+    async def acknowledge(self, notification_id: int) -> None:
         await self._request(
             "POST",
             "/internal/v1/notifications/ack",
@@ -153,9 +153,6 @@ class BillingClient:
     async def admin_stats(self) -> dict:
         return await self._request("GET", "/internal/v1/admin/stats")
 
-    async def admin_actions(self) -> list[dict]:
-        return await self._request("GET", "/internal/v1/admin/actions")
-
     async def admin_customer(self, query: str) -> dict | None:
         return await self._request(
             "GET",
@@ -171,7 +168,7 @@ class BillingClient:
             json={"actor_telegram_id": actor_telegram_id},
         )
 
-    async def confirm_test_payment(self, telegram_id: int, order_id: str) -> dict:
+    async def confirm_test_payment(self, telegram_id: int, order_id: int) -> dict:
         return await self._request(
             "POST",
             f"/internal/v1/test-payments/{order_id}/confirm",

@@ -12,12 +12,12 @@ from billing.config import Settings
 from billing.core_client import CoreUser
 from billing.database import Base, create_session_factory
 from billing.models import (
-    AdminAction,
     Customer,
     Notification,
     Order,
     Plan,
     ProvisionJob,
+    Subscription,
     now_utc,
 )
 from billing.plans import seed_plans
@@ -31,36 +31,48 @@ class FakeCore:
         self.creates: list[dict] = []
         self.renewals: list[dict] = []
         self.suspensions: list[dict] = []
+        self.user: CoreUser | None = None
+
+    def get_user_by_telegram_id(self, telegram_id: int) -> CoreUser | None:
+        _ = telegram_id
+        return self.user
 
     def create_user(self, **kwargs) -> CoreUser:
         if self.failures:
             self.failures -= 1
             raise RuntimeError("temporary core failure")
         self.creates.append(kwargs)
-        return CoreUser(
-            user_id="00000000-0000-4000-8000-000000000001",
+        self.user = CoreUser(
+            user_id=1,
             status="active",
             expires_at=kwargs["expires_at"],
             subscription_url="https://core.example/subscriptions/synthetic-token",
         )
+        return self.user
 
     def set_entitlement(self, **kwargs) -> CoreUser:
         self.renewals.append(kwargs)
-        return CoreUser(
+        self.user = CoreUser(
             user_id=kwargs["user_id"],
             status="active",
             expires_at=kwargs["expires_at"],
-            subscription_url="<stable-token-redacted>",
+            subscription_url=(
+                self.user.subscription_url
+                if self.user is not None
+                else "https://core.example/subscriptions/stable"
+            ),
         )
+        return self.user
 
     def suspend_user(self, **kwargs) -> CoreUser:
         self.suspensions.append(kwargs)
-        return CoreUser(
+        self.user = CoreUser(
             user_id=kwargs["user_id"],
             status="suspended",
             expires_at=None,
             subscription_url="https://core.example/subscriptions/stable",
         )
+        return self.user
 
     def close(self) -> None:
         pass
@@ -85,7 +97,7 @@ def test_seeded_tariffs_have_two_access_tiers_and_exact_discounts() -> None:
     with sessions() as session:
         plans = list(session.scalars(select(Plan).order_by(Plan.sort_order)))
     assert [
-        (p.code, p.access_tier, p.duration_days, p.price_kopecks) for p in plans
+        (p.code, p.access_tier, p.duration_days, p.price_rubles) for p in plans
     ] == [
         ("std_m1", "standard", 30, 20_000),
         ("std_m3", "standard", 90, 51_000),
@@ -110,21 +122,13 @@ def test_telegram_identifiers_support_modern_64_bit_values() -> None:
     engine.dispose()
 
 
-def test_active_customer_cannot_switch_access_tier_before_expiry() -> None:
+def test_customer_can_have_multiple_access_tiers() -> None:
     engine, sessions, provider = setup_billing()
     with sessions() as session:
         service = BillingService(session, provider)
         customer = service.upsert_customer(123456789, "test", "Test User")
-        customer.entitlement_status = "active"
-        customer.entitlement_expires_at = now_utc() + timedelta(days=30)
-        customer.access_tier = "regions"
-        session.commit()
-
-        with pytest.raises(BillingError, match="only change after expiry"):
-            service.create_order(123456789, "std_m1", "switch-tier-1")
-
-        order, _ = service.create_order(123456789, "reg_m1", "renew-tier-1")
-        assert order.access_tier == "regions"
+        order, _ = service.create_order(123456789, "std_m1", "switch-tier-1")
+        assert order.access_tier == "standard"
     engine.dispose()
 
 
@@ -153,8 +157,10 @@ def test_payment_is_idempotent_and_provisions_automatically() -> None:
         )
         notifications = list(session.scalars(select(Notification)))
         assert stored is not None and stored.status == "active"
-        assert customer is not None and customer.core_user_id is not None
-        assert customer.subscription_url is not None
+        subscriptions = list(session.scalars(select(Subscription)))
+        assert customer is not None
+        assert len(subscriptions) == 1
+        assert subscriptions[0].subscription_url is not None
         assert len(notifications) == 1
     engine.dispose()
 
@@ -185,11 +191,12 @@ def test_multiple_paid_orders_reserve_cumulative_expiry_before_worker() -> None:
             select(Customer).where(Customer.telegram_id == 123456789)
         )
         assert customer is not None
-        assert customer.entitlement_expires_at is not None
-        assert customer.subscription_url == (
+        subscription = session.scalar(select(Subscription))
+        assert subscription is not None and subscription.expires_at is not None
+        assert subscription.subscription_url == (
             "https://core.example/subscriptions/synthetic-token"
         )
-        final_expiry = customer.entitlement_expires_at.replace(
+        final_expiry = subscription.expires_at.replace(
             tzinfo=targets[2].tzinfo  # type: ignore[union-attr]
         )
         assert final_expiry == targets[2]
@@ -202,15 +209,27 @@ def test_retrying_older_order_extends_current_entitlement() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         customer = service.upsert_customer(123456789, "test", "Test User")
-        customer.core_user_id = "00000000-0000-4000-8000-000000000001"
-        customer.subscription_url = "https://core.example/subscriptions/stable"
-        customer.entitlement_expires_at = current_expiry
+        session.add(Subscription(
+            telegram_id=customer.telegram_id,
+            status="active",
+            plan_code="reg_m1",
+            subscription_url="https://core.example/subscriptions/stable",
+            expires_at=current_expiry,
+            issued_by="admin",
+        ))
+        session.commit()
         order, _ = service.create_order(123456789, "reg_m1", "older-retry")
         service.confirm_test_payment(order.id, provider.token(order.id))
         order.target_expires_at = now_utc() + timedelta(days=30)
         session.commit()
 
     core = FakeCore()
+    core.user = CoreUser(
+        user_id=1,
+        status="active",
+        expires_at=current_expiry,
+        subscription_url="https://core.example/subscriptions/stable",
+    )
     assert process_one_job(sessions, core) is True
     expected_expiry = current_expiry + timedelta(days=30)
     assert core.renewals[0]["expires_at"] == expected_expiry
@@ -221,7 +240,8 @@ def test_retrying_older_order_extends_current_entitlement() -> None:
         )
         assert stored is not None
         assert customer is not None
-        assert customer.subscription_url == (
+        subscription = session.scalar(select(Subscription))
+        assert subscription is not None and subscription.subscription_url == (
             "https://core.example/subscriptions/stable"
         )
         assert stored.target_expires_at is not None
@@ -257,15 +277,25 @@ def test_redacted_core_url_is_never_sent_as_subscription() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         customer = service.upsert_customer(123, None, "Broken URL User")
-        customer.core_user_id = "00000000-0000-4000-8000-000000000001"
-        customer.subscription_url = (
-            "https://core.example/subscriptions/<stable-token-redacted>"
-        )
-        customer.entitlement_expires_at = now_utc() + timedelta(days=30)
+        session.add(Subscription(
+            telegram_id=customer.telegram_id,
+            status="active",
+            plan_code="reg_m1",
+            subscription_url="https://core.example/subscriptions/<stable-token-redacted>",
+            expires_at=now_utc() + timedelta(days=30),
+            issued_by="admin",
+        ))
         order, _ = service.create_order(123, "reg_m1", "redacted-url-retry")
         service.confirm_test_payment(order.id, provider.token(order.id))
 
-    assert process_one_job(sessions, FakeCore()) is True
+    core = FakeCore()
+    core.user = CoreUser(
+        user_id=1,
+        status="active",
+        expires_at=now_utc() + timedelta(days=30),
+        subscription_url="https://core.example/subscriptions/<stable-token-redacted>",
+    )
+    assert process_one_job(sessions, core) is True
     with sessions() as session:
         stored = session.get(Order, order.id)
         job = session.get(ProvisionJob, order.id)
@@ -318,7 +348,7 @@ def test_checkout_confirmation_preserves_public_url_prefix() -> None:
         test_payer_ids=[123456789],
         core_admin_key="core-key",
     )
-    order_id = "order-with-public-prefix"
+    order_id = 123
     app = create_app(settings, engine=engine, core_client=FakeCore())
     response = TestClient(app).get(
         f"/test-pay/{order_id}", params={"token": provider.token(order_id)}
@@ -464,10 +494,6 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         "https://core.example/subscriptions/"
     )
 
-    audit = client.get("/internal/v1/admin/actions", headers=headers)
-    assert audit.status_code == 200
-    assert [item["action"] for item in audit.json()] == ["entitlement.grant"]
-
     suspended = client.post(
         "/internal/v1/admin/customers/7500000001/suspend",
         headers=headers,
@@ -497,16 +523,6 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
     )
     assert restored.status_code == 200
     assert restored.json()["entitlement_status"] == "active"
-    with sessions() as session:
-        actions = list(
-            session.scalars(select(AdminAction).order_by(AdminAction.created_at))
-        )
-        assert [item.action for item in actions] == [
-            "entitlement.grant",
-            "entitlement.suspend",
-            "entitlement.grant",
-        ]
-        assert all(item.actor_telegram_id == 123_456_789 for item in actions)
     engine.dispose()
 
 

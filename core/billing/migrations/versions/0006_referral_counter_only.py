@@ -29,11 +29,15 @@ def upgrade() -> None:
         $$
         """
     )
-    op.drop_table("partner_transactions")
-    op.drop_constraint("ck_partner_commission_range", "partners", type_="check")
-    op.drop_column("partners", "fixed_amount_kopecks")
-    op.drop_column("partners", "commission_model")
-    op.drop_column("partners", "commission_basis_points")
+    tables = set(sa.inspect(op.get_bind()).get_table_names())
+    if "partner_transactions" in tables:
+        op.drop_table("partner_transactions")
+    columns = {item["name"] for item in sa.inspect(op.get_bind()).get_columns("partners")}
+    if "commission_basis_points" in columns:
+        op.drop_constraint("ck_partner_commission_range", "partners", type_="check")
+        op.drop_column("partners", "fixed_amount_kopecks")
+        op.drop_column("partners", "commission_model")
+        op.drop_column("partners", "commission_basis_points")
 
 
 def downgrade() -> None:

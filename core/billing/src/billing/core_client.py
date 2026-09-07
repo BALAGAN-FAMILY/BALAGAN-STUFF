@@ -6,7 +6,7 @@ import httpx
 
 @dataclass(frozen=True)
 class CoreUser:
-    user_id: str
+    user_id: int
     status: str
     expires_at: datetime | None
     subscription_url: str
@@ -21,10 +21,17 @@ class CoreClient:
             timeout=10,
         )
 
+    def get_user_by_telegram_id(self, telegram_id: int) -> CoreUser | None:
+        response = self.http.get(f"/api/v1/users/by-telegram-id/{telegram_id}")
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return _user(response.json())
+
     def create_user(
         self,
         *,
-        order_id: str,
+        order_id: int,
         telegram_id: int,
         expires_at: datetime,
         access_tier: str,
@@ -34,8 +41,9 @@ class CoreClient:
             headers={"Idempotency-Key": f"billing:{order_id}"},
             json={
                 "expires_at": expires_at.isoformat(),
+                "telegram_id": telegram_id,
                 "access_tier": access_tier,
-                "labels": {"telegram_id": str(telegram_id), "order_id": order_id},
+                "labels": {"telegram_id": str(telegram_id), "order_id": str(order_id)},
             },
         )
         response.raise_for_status()
@@ -44,8 +52,8 @@ class CoreClient:
     def set_entitlement(
         self,
         *,
-        user_id: str,
-        order_id: str,
+        user_id: int,
+        order_id: int,
         expires_at: datetime,
         access_tier: str,
     ) -> CoreUser:
@@ -54,13 +62,13 @@ class CoreClient:
             json={
                 "expires_at": expires_at.isoformat(),
                 "access_tier": access_tier,
-                "labels": {"order_id": order_id},
+                "labels": {"order_id": str(order_id)},
             },
         )
         response.raise_for_status()
         return _user(response.json())
 
-    def suspend_user(self, *, user_id: str) -> CoreUser:
+    def suspend_user(self, *, user_id: int) -> CoreUser:
         response = self.http.post(f"/api/v1/users/{user_id}/suspend")
         response.raise_for_status()
         return _user(response.json())
@@ -72,7 +80,7 @@ class CoreClient:
 def _user(data: dict) -> CoreUser:
     expiry = data.get("expires_at")
     return CoreUser(
-        user_id=data["user_id"],
+        user_id=int(data["user_id"]),
         status=data["status"],
         expires_at=datetime.fromisoformat(expiry.replace("Z", "+00:00"))
         if expiry

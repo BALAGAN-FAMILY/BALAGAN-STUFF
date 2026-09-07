@@ -149,6 +149,7 @@ def build_router(
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     ) -> UserResponse:
         user, raw_token = service(session).create_user(
+            telegram_id=request.telegram_id,
             expires_at=request.expires_at,
             access_tier=request.access_tier,
             labels=request.labels,
@@ -156,8 +157,19 @@ def build_router(
         )
         return _user_response(settings, user, raw_token)
 
+    @admin.get("/users/by-telegram-id/{telegram_id}", response_model=UserResponse)
+    def get_user_by_telegram_id(
+        telegram_id: int, session: Session = Depends(get_session)
+    ) -> UserResponse:
+        try:
+            return _user_response(
+                settings, service(session).get_user_by_telegram_id(telegram_id)
+            )
+        except NotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
     @admin.get("/users/{user_id}", response_model=UserResponse)
-    def get_user(user_id: str, session: Session = Depends(get_session)) -> UserResponse:
+    def get_user(user_id: int, session: Session = Depends(get_session)) -> UserResponse:
         user = session.get(User, user_id)
         if user is None:
             raise HTTPException(status_code=404, detail="user not found")
@@ -165,7 +177,7 @@ def build_router(
 
     @admin.post("/users/{user_id}/suspend", response_model=UserResponse)
     def suspend_user(
-        user_id: str, session: Session = Depends(get_session)
+        user_id: int, session: Session = Depends(get_session)
     ) -> UserResponse:
         try:
             return _user_response(settings, service(session).suspend_user(user_id))
@@ -174,7 +186,7 @@ def build_router(
 
     @admin.post("/users/{user_id}/enable", response_model=UserResponse)
     def enable_user(
-        user_id: str, session: Session = Depends(get_session)
+        user_id: int, session: Session = Depends(get_session)
     ) -> UserResponse:
         try:
             return _user_response(settings, service(session).enable_user(user_id))
@@ -183,7 +195,7 @@ def build_router(
 
     @admin.post("/users/{user_id}/refresh-configs", response_model=UserResponse)
     def refresh_user_configs(
-        user_id: str, session: Session = Depends(get_session)
+        user_id: int, session: Session = Depends(get_session)
     ) -> UserResponse:
         try:
             return _user_response(
@@ -204,7 +216,7 @@ def build_router(
 
     @admin.put("/users/{user_id}/entitlement", response_model=UserResponse)
     def set_entitlement(
-        user_id: str,
+        user_id: int,
         request: SetEntitlementRequest,
         session: Session = Depends(get_session),
     ) -> UserResponse:
@@ -297,14 +309,14 @@ def build_router(
             await websocket.close(code=1008, reason="verified node identity required")
             return
         with session_factory() as session:
-            node = session.get(Node, node_id)
+            node = session.get(Node, int(node_id))
             if node is None or node.status != "active":
                 await websocket.close(code=1008, reason="node is not active")
                 return
         await websocket.accept()
         try:
             hello = await websocket.receive_json()
-            if hello.get("type") != "hello" or hello.get("node_id") != node_id:
+            if hello.get("type") != "hello" or str(hello.get("node_id")) != node_id:
                 await websocket.close(
                     code=1002, reason="first message must be matching hello"
                 )
@@ -314,7 +326,7 @@ def build_router(
                 await websocket.close(code=1002, reason="incompatible control API")
                 return
             with session_factory() as session:
-                node = session.get(Node, node_id)
+                node = session.get(Node, int(node_id))
                 if node is None:
                     return
                 node.connected = True
@@ -327,7 +339,7 @@ def build_router(
             )
             await websocket.send_json(
                 envelope(
-                    node_id=node_id,
+                    node_id=int(node_id),
                     message_type="hello_ack",
                     correlation_id=str(hello.get("message_id")),
                     payload={
@@ -352,7 +364,7 @@ def build_router(
             await dispatcher.dispatch_node(node_id)
             while True:
                 message = await websocket.receive_json()
-                if message.get("node_id") != node_id:
+                if str(message.get("node_id")) != node_id:
                     await websocket.send_json(
                         _error(node_id, message, "NODE_ID_MISMATCH")
                     )
@@ -384,7 +396,7 @@ def build_router(
                             )
                             await websocket.send_json(
                                 envelope(
-                                    node_id=node_id,
+                                    node_id=int(node_id),
                                     message_type="resync_required",
                                     correlation_id=str(message.get("message_id")),
                                     payload={
@@ -423,7 +435,7 @@ def build_router(
         finally:
             await gateway.disconnect(node_id, websocket)
             with session_factory() as session:
-                node = session.get(Node, node_id)
+                node = session.get(Node, int(node_id))
                 if node is not None:
                     node.connected = False
                     session.commit()
@@ -457,7 +469,7 @@ def _raise_domain(exc: Exception) -> None:
 
 def _error(node_id: str, message: dict[str, Any], code: str) -> dict[str, Any]:
     return envelope(
-        node_id=node_id,
+        node_id=int(node_id),
         message_type="error",
         correlation_id=str(message.get("message_id", "unknown")),
         payload={

@@ -28,6 +28,9 @@ def main_menu(
     rows.extend(
         [
             [
+                InlineKeyboardButton(text="📋 Подписки", callback_data="goto:subscriptions"),
+            ],
+            [
                 InlineKeyboardButton(text="💳 Оплата", callback_data="goto:buy"),
                 InlineKeyboardButton(text="📱 Инструкция", callback_data="goto:help"),
             ],
@@ -50,6 +53,23 @@ def main_only() -> InlineKeyboardMarkup:
     )
 
 
+def subscriptions(items: list[dict]) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for item in items:
+        url = item.get("subscription_url")
+        if url:
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=f"📋 {item.get('plan_code', 'Подписка')}",
+                        copy_text=CopyTextButton(text=url),
+                    )
+                ]
+            )
+    rows.append([InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def admin_panel() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -60,9 +80,6 @@ def admin_panel() -> InlineKeyboardMarkup:
                 ),
             ],
             [
-                InlineKeyboardButton(
-                    text="🧾 Журнал действий", callback_data="admin:audit"
-                ),
                 InlineKeyboardButton(
                     text="🤝 Партнёры", callback_data="admin:partners"
                 ),
@@ -297,6 +314,6 @@ def _discount(plan: Plan, plans: list[Plan]) -> int:
     months = {30: 1, 90: 3, 365: 12}.get(plan.duration_days)
     if months is None:
         months = max(1, round(plan.duration_days / 30))
-    full_price = base.price_kopecks * months
-    discount_numerator = max(0, full_price - plan.price_kopecks) * 100
+    full_price = base.price_rubles * months
+    discount_numerator = max(0, full_price - plan.price_rubles) * 100
     return (discount_numerator + full_price - 1) // full_price

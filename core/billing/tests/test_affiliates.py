@@ -20,7 +20,7 @@ def _service() -> tuple[Session, BillingService]:
             display_name="Month",
             access_tier="regions",
             duration_days=30,
-            price_kopecks=30_000,
+            price_rubles=30_000,
             sort_order=1,
         )
     )

@@ -15,8 +15,8 @@
     "deadline"
   ],
   "properties": {
-    "command_id": {"type": "string", "format": "uuid"},
-    "node_id": {"type": "string", "format": "uuid"},
+    "command_id": {"type": "integer", "minimum": 1},
+    "node_id": {"type": "integer", "minimum": 1},
     "command_type": {
       "enum": [
         "user.upsert",
@@ -26,7 +26,7 @@
         "client_configs.get"
       ]
     },
-    "user_id": {"type": "string", "format": "uuid"},
+    "user_id": {"type": "integer", "minimum": 1},
     "user_generation": {"type": "integer", "minimum": 1},
     "base_revision": {"type": "integer", "minimum": 0},
     "desired_revision": {"type": "integer", "minimum": 1},

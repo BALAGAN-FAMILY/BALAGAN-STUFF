@@ -270,6 +270,25 @@ async def callback_main(
     await call.answer()
 
 
+@router.callback_query(F.data == "goto:subscriptions")
+async def subscriptions(
+    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    try:
+        items = await billing.subscriptions(call.from_user.id)
+        text = texts.subscriptions_list(items)
+        markup = keyboards.subscriptions(items)
+    except BillingError:
+        text = texts.error_unavailable()
+        markup = keyboards.main_only()
+    await dashboard.show_from_callback(
+        call.message, call.from_user.id, text, markup
+    )
+    await call.answer()
+
+
 @router.callback_query(F.data == "goto:buy")
 async def callback_plans(
     call: CallbackQuery,
@@ -588,32 +607,6 @@ async def admin_stats(
         call.message,
         call.from_user.id,
         texts.admin_stats(data),
-        keyboards.admin_panel(),
-    )
-    await call.answer()
-
-
-@router.callback_query(F.data == "admin:audit")
-async def admin_audit(
-    call: CallbackQuery,
-    billing: BillingClient,
-    settings: Settings,
-    dashboard: Dashboard,
-) -> None:
-    if not isinstance(call.message, Message):
-        return
-    if not _admin(call.from_user.id, settings):
-        await call.answer("Недостаточно прав", show_alert=True)
-        return
-    try:
-        items = await billing.admin_actions()
-    except BillingError:
-        await call.answer(texts.error_unavailable(), show_alert=True)
-        return
-    await dashboard.show_from_callback(
-        call.message,
-        call.from_user.id,
-        texts.admin_audit(items),
         keyboards.admin_panel(),
     )
     await call.answer()

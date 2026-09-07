@@ -14,7 +14,7 @@ class CreateNodeRequest(BaseModel):
 
 
 class NodeResponse(BaseModel):
-    id: str
+    id: int
     name: str
     status: str
     desired_revision: int
@@ -24,13 +24,14 @@ class NodeResponse(BaseModel):
 class CreateUserRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    telegram_id: int | None = Field(default=None, gt=0)
     expires_at: datetime | None = None
     access_tier: Literal["standard", "regions"] = "regions"
     labels: dict[str, str] = Field(default_factory=dict)
 
 
 class UserResponse(BaseModel):
-    user_id: str
+    user_id: int
     status: str
     generation: int
     access_tier: Literal["standard", "regions"] = "regions"
@@ -91,6 +92,6 @@ class EnrollmentTokenResponse(BaseModel):
 
 
 class DesiredStateResponse(BaseModel):
-    node_id: str
+    node_id: int
     desired_revision: int
     assignments: list[dict[str, Any]]
