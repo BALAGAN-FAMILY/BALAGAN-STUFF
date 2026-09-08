@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import BigInteger, create_engine, select
 from sqlalchemy.pool import StaticPool
@@ -22,7 +21,7 @@ from billing.models import (
 )
 from billing.plans import seed_plans
 from billing.provider import TestProvider
-from billing.service import BillingError, BillingService, process_one_job
+from billing.service import BillingService, process_one_job
 
 
 class FakeCore:
@@ -99,12 +98,12 @@ def test_seeded_tariffs_have_two_access_tiers_and_exact_discounts() -> None:
     assert [
         (p.code, p.access_tier, p.duration_days, p.price_rubles) for p in plans
     ] == [
-        ("std_m1", "standard", 30, 20_000),
-        ("std_m3", "standard", 90, 51_000),
-        ("std_m12", "standard", 365, 192_000),
-        ("reg_m1", "regions", 30, 30_000),
-        ("reg_m3", "regions", 90, 76_500),
-        ("reg_m12", "regions", 365, 288_000),
+        ("std_m1", "standard", 30, 200),
+        ("std_m3", "standard", 90, 510),
+        ("std_m12", "standard", 365, 1_920),
+        ("reg_m1", "regions", 30, 300),
+        ("reg_m3", "regions", 90, 765),
+        ("reg_m12", "regions", 365, 2_880),
     ]
     engine.dispose()
 
@@ -126,7 +125,7 @@ def test_customer_can_have_multiple_access_tiers() -> None:
     engine, sessions, provider = setup_billing()
     with sessions() as session:
         service = BillingService(session, provider)
-        customer = service.upsert_customer(123456789, "test", "Test User")
+        service.upsert_customer(123456789, "test", "Test User")
         order, _ = service.create_order(123456789, "std_m1", "switch-tier-1")
         assert order.access_tier == "standard"
     engine.dispose()

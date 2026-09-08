@@ -270,8 +270,31 @@ async def callback_main(
     await call.answer()
 
 
+@router.message(Command("subscriptions"))
+async def subscriptions_message(
+    message: Message,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    if not _private(message):
+        return
+    user = message.from_user
+    assert user is not None
+    await state.clear()
+    await dashboard.delete_user_message(message)
+    try:
+        items = await billing.subscriptions(user.id)
+        text = texts.subscriptions_list(items)
+        markup = keyboards.subscriptions(items)
+    except BillingError:
+        text = texts.error_unavailable()
+        markup = keyboards.main_only()
+    await dashboard.show_from_message(message, user.id, text, markup)
+
+
 @router.callback_query(F.data == "goto:subscriptions")
-async def subscriptions(
+async def callback_subscriptions(
     call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
 ) -> None:
     if not isinstance(call.message, Message):
@@ -283,9 +306,7 @@ async def subscriptions(
     except BillingError:
         text = texts.error_unavailable()
         markup = keyboards.main_only()
-    await dashboard.show_from_callback(
-        call.message, call.from_user.id, text, markup
-    )
+    await dashboard.show_from_callback(call.message, call.from_user.id, text, markup)
     await call.answer()
 
 
@@ -429,6 +450,7 @@ async def confirm_test_payment(
     await call.answer("Тестовая оплата подтверждена")
 
 
+@router.message(Command("help"))
 @router.message(F.text == "📱 Инструкция")
 async def instructions(
     message: Message,

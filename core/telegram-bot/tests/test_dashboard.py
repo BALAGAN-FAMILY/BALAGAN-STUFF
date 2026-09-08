@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from balagan_bot.dashboard import Dashboard, MessagePair
-from balagan_bot.main import sync_profile
+from balagan_bot.main import PUBLIC_COMMANDS, sync_profile
 from balagan_bot.texts import PRE_START_DESCRIPTION
 
 
@@ -38,6 +38,8 @@ class FakeBot:
         self.edited: list[tuple[int, int, str]] = []
         self.deleted: list[tuple[int, int]] = []
         self.description: str | None = None
+        self.commands = None
+        self.menu_button = None
 
     async def send_message(self, chat_id, text, reply_markup=None):
         _ = reply_markup
@@ -57,6 +59,12 @@ class FakeBot:
 
     async def set_my_description(self, description: str) -> None:
         self.description = description
+
+    async def set_my_commands(self, commands) -> None:
+        self.commands = commands
+
+    async def set_chat_menu_button(self, *, menu_button) -> None:
+        self.menu_button = menu_button
 
 
 async def test_dashboard_keeps_one_message_across_restart(tmp_path: Path) -> None:
@@ -133,6 +141,16 @@ async def test_profile_description_is_synchronized() -> None:
     bot = FakeBot()
     await sync_profile(bot)  # type: ignore[arg-type]
     assert bot.description == PRE_START_DESCRIPTION
+    assert bot.commands == PUBLIC_COMMANDS
+    assert [command.command for command in bot.commands] == [
+        "start",
+        "menu",
+        "subscriptions",
+        "plans",
+        "help",
+        "support",
+    ]
+    assert bot.menu_button.type == "commands"
 
 
 def test_handlers_do_not_send_parallel_bot_messages() -> None:

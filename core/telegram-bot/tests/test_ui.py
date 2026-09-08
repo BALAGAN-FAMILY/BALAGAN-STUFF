@@ -10,8 +10,8 @@ from balagan_bot.keyboards import (
     main_menu,
     payment,
     plan_buttons,
-    subscriptions,
     subscription_button,
+    subscriptions,
     tier_buttons,
 )
 from balagan_bot.keyboards import test_payment as payment_test_keyboard
@@ -31,12 +31,12 @@ from balagan_bot.texts import payment as payment_text
 
 def test_tariff_buttons_use_billing_prices() -> None:
     plans = [
-        Plan("std_m1", "Обычный · 1 месяц", 30, 20_000, "standard"),
-        Plan("std_m3", "Обычный · 3 месяца", 90, 51_000, "standard"),
-        Plan("std_m12", "Обычный · 12 месяцев", 365, 192_000, "standard"),
-        Plan("reg_m1", "Регионы · 1 месяц", 30, 30_000, "regions"),
-        Plan("reg_m3", "Регионы · 3 месяца", 90, 76_500, "regions"),
-        Plan("reg_m12", "Регионы · 12 месяцев", 365, 288_000, "regions"),
+        Plan("std_m1", "Обычный · 1 месяц", 30, 200, "standard"),
+        Plan("std_m3", "Обычный · 3 месяца", 90, 510, "standard"),
+        Plan("std_m12", "Обычный · 12 месяцев", 365, 1_920, "standard"),
+        Plan("reg_m1", "Регионы · 1 месяц", 30, 300, "regions"),
+        Plan("reg_m3", "Регионы · 3 месяца", 90, 765, "regions"),
+        Plan("reg_m12", "Регионы · 12 месяцев", 365, 2_880, "regions"),
     ]
     first_step = tier_buttons()
     assert [row[0].text for row in first_step.inline_keyboard] == [
@@ -65,7 +65,7 @@ def test_tariff_buttons_use_billing_prices() -> None:
 
 
 def test_public_tariff_ui_does_not_expose_transport_name() -> None:
-    regions = Plan("reg_m1", "Регионы · 1 месяц", 30, 30_000, "regions")
+    regions = Plan("reg_m1", "Регионы · 1 месяц", 30, 300, "regions")
     rendered = "\n".join(
         [
             choose_plan(),

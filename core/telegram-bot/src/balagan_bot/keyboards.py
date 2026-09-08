@@ -28,7 +28,9 @@ def main_menu(
     rows.extend(
         [
             [
-                InlineKeyboardButton(text="📋 Подписки", callback_data="goto:subscriptions"),
+                InlineKeyboardButton(
+                    text="📋 Подписки", callback_data="goto:subscriptions"
+                ),
             ],
             [
                 InlineKeyboardButton(text="💳 Оплата", callback_data="goto:buy"),
@@ -66,7 +68,9 @@ def subscriptions(items: list[dict]) -> InlineKeyboardMarkup:
                     )
                 ]
             )
-    rows.append([InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")])
+    rows.append(
+        [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")]
+    )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

@@ -32,6 +32,7 @@ from balagan_bot.handlers import (
     plans,
     promo,
     start,
+    subscriptions_message,
     support,
     terms_command,
 )
@@ -88,12 +89,12 @@ class FakeBilling:
             "access_tier": "regions",
         }
         self.plan_data = [
-            Plan("std_m1", "Обычный · 1 месяц", 30, 20_000, "standard"),
-            Plan("std_m3", "Обычный · 3 месяца", 90, 51_000, "standard"),
-            Plan("std_m12", "Обычный · 12 месяцев", 365, 192_000, "standard"),
-            Plan("reg_m1", "Регионы · 1 месяц", 30, 30_000, "regions"),
-            Plan("reg_m3", "Регионы · 3 месяца", 90, 76_500, "regions"),
-            Plan("reg_m12", "Регионы · 12 месяцев", 365, 288_000, "regions"),
+            Plan("std_m1", "Обычный · 1 месяц", 30, 200, "standard"),
+            Plan("std_m3", "Обычный · 3 месяца", 90, 510, "standard"),
+            Plan("std_m12", "Обычный · 12 месяцев", 365, 1_920, "standard"),
+            Plan("reg_m1", "Регионы · 1 месяц", 30, 300, "regions"),
+            Plan("reg_m3", "Регионы · 3 месяца", 90, 765, "regions"),
+            Plan("reg_m12", "Регионы · 12 месяцев", 365, 2_880, "regions"),
         ]
         self.grants = 0
         self.suspensions = 0
@@ -114,6 +115,16 @@ class FakeBilling:
 
     async def plans(self) -> list[Plan]:
         return self.plan_data
+
+    async def subscriptions(self, telegram_id: int) -> list[dict]:
+        _ = telegram_id
+        return [
+            {
+                "status": "active",
+                "subscription_url": self.customer_data["subscription_url"],
+                "expires_at": self.customer_data["entitlement_expires_at"],
+            }
+        ]
 
     async def create_order(self, *args) -> dict:
         _ = args
@@ -211,6 +222,7 @@ async def test_all_public_message_scenarios_use_one_dashboard() -> None:
 
     await start(_message("/start"), billing, settings, dashboard, state)
     await menu(_message("/menu"), billing, settings, dashboard, state)
+    await subscriptions_message(_message("/subscriptions"), billing, dashboard, state)
     await plans(_message("💳 Оплата"), billing, dashboard, state)
     await instructions(_message("📱 Инструкция"), billing, dashboard, state)
     await faq(_message("❔ FAQ"), dashboard, state)
@@ -224,8 +236,8 @@ async def test_all_public_message_scenarios_use_one_dashboard() -> None:
         dashboard.resets[0]["current_markup"].inline_keyboard[0][0].copy_text
         is not None
     )
-    assert len(dashboard.messages) == 7
-    assert dashboard.deleted == 8
+    assert len(dashboard.messages) == 8
+    assert dashboard.deleted == 9
 
 
 async def test_start_passes_only_valid_ref_payload_and_promo_uses_billing() -> None:

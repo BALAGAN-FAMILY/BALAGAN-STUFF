@@ -8,6 +8,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError
+from aiogram.types import BotCommand, MenuButtonCommands
 
 from .billing_client import BillingClient, BillingError
 from .config import Settings, get_settings
@@ -15,6 +16,15 @@ from .dashboard import Dashboard
 from .handlers import router
 from .keyboards import subscription_button
 from .texts import PRE_START_DESCRIPTION, subscription_ready
+
+PUBLIC_COMMANDS = (
+    BotCommand(command="start", description="Запустить бота"),
+    BotCommand(command="menu", description="Главное меню"),
+    BotCommand(command="subscriptions", description="Мои подписки"),
+    BotCommand(command="plans", description="Выбрать тариф"),
+    BotCommand(command="help", description="Инструкция"),
+    BotCommand(command="support", description="Поддержка"),
+)
 
 
 async def notification_worker(
@@ -78,6 +88,8 @@ async def deliver_notification(
 
 async def sync_profile(bot: Bot) -> None:
     await bot.set_my_description(PRE_START_DESCRIPTION)
+    await bot.set_my_commands(PUBLIC_COMMANDS)
+    await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
 
 
 async def main() -> None:

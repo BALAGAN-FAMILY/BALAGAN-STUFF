@@ -212,7 +212,7 @@ def test_webhook_never_trusts_body_amount_and_rechecks_yookassa() -> None:
         assert list(session.scalars(select(ProvisionJob))) == []
 
     assert provider.payment is not None
-    provider.payment = replace(provider.payment, amount_kopecks=3_000_000)
+    provider.payment = replace(provider.payment, amount_kopecks=30_000)
     accepted = client.post("/webhooks/yookassa", json=forged)
     repeated = client.post("/webhooks/yookassa", json=forged)
     assert accepted.status_code == 200
