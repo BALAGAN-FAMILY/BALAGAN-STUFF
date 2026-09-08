@@ -163,7 +163,7 @@ class NodeAgentService:
             return acceptance.result
 
         payload = message["payload"]
-        command_id = payload["command_id"]
+        command_id = str(payload["command_id"])
         command_type = payload["command_type"]
         user = payload.get("user") if command_type == "user.upsert" else payload
         user_id = user["user_id"]

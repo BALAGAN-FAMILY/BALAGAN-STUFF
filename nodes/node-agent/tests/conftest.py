@@ -18,14 +18,14 @@ COMMAND_IDS = itertools.count(1)
 def make_command(
     command_type: str = "user.upsert",
     *,
-    command_id: str | None = None,
+    command_id: int | None = None,
     generation: int = 1,
     base_revision: int = 0,
     desired_revision: int = 1,
     targets: list[str] | None = None,
 ) -> dict:
     payload = {
-        "command_id": command_id or str(next(COMMAND_IDS)),
+        "command_id": command_id or next(COMMAND_IDS),
         "command_type": command_type,
         "issued_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "deadline": (datetime.now(UTC) + timedelta(minutes=5))

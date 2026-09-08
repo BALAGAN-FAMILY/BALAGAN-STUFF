@@ -86,7 +86,7 @@ class CommandJournal:
         payload = message.get("payload")
         if not isinstance(payload, Mapping):
             raise JournalError("command payload must be an object")
-        command_id = _required_string(payload, "command_id")
+        command_id = _command_id(payload)
         command_type = _required_string(payload, "command_type")
         user_id, user_generation = _user_identity(payload)
         desired_revision = payload.get("desired_revision")
@@ -295,6 +295,13 @@ def _required_string(payload: Mapping[str, Any], key: str) -> str:
     if not isinstance(value, str) or not value:
         raise JournalError(f"{key} must be a non-empty string")
     return value
+
+
+def _command_id(payload: Mapping[str, Any]) -> str:
+    value = payload.get("command_id")
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise JournalError("command_id must be a positive integer")
+    return str(value)
 
 
 def _user_identity(payload: Mapping[str, Any]) -> tuple[str, int]:
