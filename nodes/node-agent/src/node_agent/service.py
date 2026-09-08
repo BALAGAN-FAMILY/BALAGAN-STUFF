@@ -167,6 +167,7 @@ class NodeAgentService:
         command_type = payload["command_type"]
         user = payload.get("user") if command_type == "user.upsert" else payload
         user_id = user["user_id"]
+        client_uuid = self.journal.client_uuid(str(user_id))
         targets = payload.get("target_inbound_instance_ids") or sorted(self.descriptors)
         self.journal.mark_running(command_id)
         started_at = timestamp()
@@ -194,7 +195,7 @@ class NodeAgentService:
                 )
                 continue
             try:
-                adapter_result = await adapter.execute(command_type, str(user_id))
+                adapter_result = await adapter.execute(command_type, client_uuid)
                 effects.append(
                     {
                         "inbound_instance_id": instance_id,

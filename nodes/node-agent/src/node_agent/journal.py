@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 import threading
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -67,7 +68,8 @@ class CommandJournal:
             CREATE TABLE IF NOT EXISTS user_generations (
                 user_id TEXT PRIMARY KEY,
                 highest_generation INTEGER NOT NULL,
-                deleted INTEGER NOT NULL DEFAULT 0
+                deleted INTEGER NOT NULL DEFAULT 0,
+                client_uuid TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS metadata (
                 key TEXT PRIMARY KEY,
@@ -81,6 +83,25 @@ class CommandJournal:
             );
             """
         )
+        columns = {
+            row["name"]
+            for row in self._connection.execute(
+                "PRAGMA table_info(user_generations)"
+            ).fetchall()
+        }
+        if "client_uuid" not in columns:
+            self._connection.execute(
+                "ALTER TABLE user_generations ADD COLUMN client_uuid TEXT"
+            )
+        missing = self._connection.execute(
+            "SELECT user_id FROM user_generations "
+            "WHERE client_uuid IS NULL OR client_uuid = ''"
+        ).fetchall()
+        for row in missing:
+            self._connection.execute(
+                "UPDATE user_generations SET client_uuid = ? WHERE user_id = ?",
+                (str(uuid.uuid4()), row["user_id"]),
+            )
 
     def accept(self, message: Mapping[str, Any]) -> CommandAcceptance:
         payload = message.get("payload")
@@ -116,9 +137,11 @@ class CommandJournal:
                 return CommandAcceptance(command_id, True, existing["status"], result)
 
             generation = self._connection.execute(
-                "SELECT highest_generation, deleted FROM user_generations WHERE user_id = ?",
+                "SELECT highest_generation, deleted, client_uuid "
+                "FROM user_generations WHERE user_id = ?",
                 (user_id,),
             ).fetchone()
+            client_uuid = str(uuid.uuid4())
             if generation is not None:
                 highest = generation["highest_generation"]
                 deleted = bool(generation["deleted"])
@@ -134,18 +157,24 @@ class CommandJournal:
                     raise StaleGeneration(
                         "deleted generation cannot be enabled or recreated"
                     )
+                if user_generation == highest:
+                    client_uuid = generation["client_uuid"]
 
             self._connection.execute(
                 """
-                INSERT INTO user_generations(user_id, highest_generation, deleted)
-                VALUES (?, ?, 0)
+                INSERT INTO user_generations(
+                    user_id, highest_generation, deleted, client_uuid
+                ) VALUES (?, ?, 0, ?)
                 ON CONFLICT(user_id) DO UPDATE SET
                     highest_generation = excluded.highest_generation,
                     deleted = CASE
                         WHEN excluded.highest_generation > user_generations.highest_generation
-                        THEN 0 ELSE user_generations.deleted END
+                        THEN 0 ELSE user_generations.deleted END,
+                    client_uuid = CASE
+                        WHEN excluded.highest_generation > user_generations.highest_generation
+                        THEN excluded.client_uuid ELSE user_generations.client_uuid END
                 """,
-                (user_id, user_generation),
+                (user_id, user_generation, client_uuid),
             )
             self._connection.execute(
                 """
@@ -167,6 +196,16 @@ class CommandJournal:
                 ),
             )
         return CommandAcceptance(command_id, False, "accepted", None)
+
+    def client_uuid(self, user_id: str) -> str:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT client_uuid FROM user_generations WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+        if row is None or not row["client_uuid"]:
+            raise JournalError(f"unknown user_id: {user_id}")
+        return row["client_uuid"]
 
     def mark_running(self, command_id: str) -> None:
         self._update_status(command_id, "running")

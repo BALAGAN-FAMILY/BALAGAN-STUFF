@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import sqlite3
 import uuid
 from pathlib import Path
 
@@ -36,6 +37,8 @@ def test_command_replay_is_durable_and_effect_is_seen_once(
     journal = CommandJournal(path)
     first = journal.accept(command)
     assert first.duplicate is False
+    client_uuid = journal.client_uuid(str(command["payload"]["user"]["user_id"]))
+    assert str(uuid.UUID(client_uuid)) == client_uuid
     journal.mark_running(first.command_id)
     journal.mark_result(first.command_id, _result(command))
     journal.close()
@@ -48,6 +51,37 @@ def test_command_replay_is_durable_and_effect_is_seen_once(
         assert acceptance.duplicate is True
         assert acceptance.status == "succeeded"
         assert acceptance.result is not None
+        assert reopened.client_uuid(
+            str(command["payload"]["user"]["user_id"])
+        ) == client_uuid
+    reopened.close()
+
+
+def test_existing_journal_gets_a_durable_client_uuid(tmp_path: Path) -> None:
+    path = tmp_path / "journal.sqlite3"
+    connection = sqlite3.connect(path)
+    connection.execute(
+        """
+        CREATE TABLE user_generations (
+            user_id TEXT PRIMARY KEY,
+            highest_generation INTEGER NOT NULL,
+            deleted INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    connection.execute(
+        "INSERT INTO user_generations(user_id, highest_generation) VALUES ('1', 1)"
+    )
+    connection.commit()
+    connection.close()
+
+    journal = CommandJournal(path)
+    client_uuid = journal.client_uuid("1")
+    assert str(uuid.UUID(client_uuid)) == client_uuid
+    journal.close()
+
+    reopened = CommandJournal(path)
+    assert reopened.client_uuid("1") == client_uuid
     reopened.close()
 
 
@@ -76,6 +110,9 @@ def test_generation_fencing_survives_delete_and_restart(
     journal.close()
 
     reopened = CommandJournal(path)
+    deleted_generation_uuid = reopened.client_uuid(
+        str(delete["payload"]["user_id"])
+    )
     with pytest.raises(StaleGeneration):
         reopened.accept(
             command_factory(
@@ -88,6 +125,9 @@ def test_generation_fencing_survives_delete_and_restart(
         )
     )
     assert newer.duplicate is False
+    assert reopened.client_uuid(
+        str(delete["payload"]["user_id"])
+    ) != deleted_generation_uuid
     stale_delete = command_factory(
         "user.delete", generation=1, base_revision=2, desired_revision=3
     )

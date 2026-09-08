@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 
 import pytest
@@ -77,6 +78,15 @@ async def test_successful_command_applies_all_inbounds_and_replay_uses_cache(
     assert result["payload"]["applied_revision"] == 1
     assert len(result["payload"]["effects"]) == 3
     assert len(result["payload"]["client_configs"]) == 3
+    adapter_user_ids = {
+        user_id
+        for adapter in adapters.values()
+        for _command_type, user_id in adapter.calls
+    }
+    assert len(adapter_user_ids) == 1
+    assert str(uuid.UUID(adapter_user_ids.pop())) != str(
+        command["payload"]["user"]["user_id"]
+    )
 
     replay = service.accept_command(command)
     replay_result = await service.execute_command(command, replay.acceptance)

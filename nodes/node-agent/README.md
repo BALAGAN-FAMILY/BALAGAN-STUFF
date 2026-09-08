@@ -8,6 +8,8 @@
 - держит одно исходящее mTLS WSS-соединение с Core;
 - ACK-ает команды только после durable SQLite commit;
 - дедуплицирует `command_id` и применяет `user_generation` fencing;
+- сохраняет случайный VLESS UUID клиента для каждого поколения пользователя и
+  передаёт один и тот же UUID всем локальным inbound-адаптерам;
 - обнаруживает inbound descriptors и вызывает generic
   `legacy_vpn_agent_v0` adapter по loopback HTTP;
 - отправляет capability, heartbeat и per-inbound command results.
