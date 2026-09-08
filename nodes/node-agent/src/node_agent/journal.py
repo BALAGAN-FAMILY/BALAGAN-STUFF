@@ -310,7 +310,13 @@ def _user_identity(payload: Mapping[str, Any]) -> tuple[str, int]:
     )
     if not isinstance(user, Mapping):
         raise JournalError("user command must contain a user object")
-    user_id = _required_string(user, "user_id")
+    raw_user_id = user.get("user_id")
+    if (
+        not isinstance(raw_user_id, int)
+        or isinstance(raw_user_id, bool)
+        or raw_user_id < 1
+    ):
+        raise JournalError("user_id must be a positive integer")
     generation = user.get("user_generation")
     if (
         isinstance(generation, bool)
@@ -318,7 +324,7 @@ def _user_identity(payload: Mapping[str, Any]) -> tuple[str, int]:
         or generation < 1
     ):
         raise JournalError("user_generation must be a positive integer")
-    return user_id, generation
+    return str(raw_user_id), generation
 
 
 def _utc_now() -> str:

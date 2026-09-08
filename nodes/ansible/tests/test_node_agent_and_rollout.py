@@ -120,12 +120,16 @@ def test_node_agent_certificate_rotation_is_automatic() -> None:
     compose = (
         ANSIBLE / "roles/vpn_agent/templates/docker-compose.yml.j2"
     ).read_text(encoding="utf-8")
+    deploy_tasks = (
+        ANSIBLE / "roles/vpn_agent/tasks/main.yml"
+    ).read_text(encoding="utf-8")
     assert "_watch_certificate_rotation" in source
     assert "certificate_check_interval_seconds" in source
     assert "stop_event.set()" in source
     assert "restart: unless-stopped" in compose
     node_agent_definition = compose.split("{% for agent", maxsplit=1)[0]
     assert ":/etc/vpn-agents:ro" in node_agent_definition
+    assert "--force-recreate" in deploy_tasks
 
 
 def test_private_node_bundle_generator_creates_deployable_unique_node(

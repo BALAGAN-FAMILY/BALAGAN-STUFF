@@ -11,7 +11,7 @@ import pytest
 from node_agent.descriptors import InboundDescriptor
 
 NODE_ID = "10"
-USER_ID = "1"
+USER_ID = 1
 COMMAND_IDS = itertools.count(1)
 
 
