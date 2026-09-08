@@ -3,13 +3,14 @@ from __future__ import annotations
 import argparse
 import asyncio
 import signal
+import sys
 from pathlib import Path
 
 from . import __version__
 from .config import NodeAgentConfig
 from .control import ControlClient, build_ssl_context
 from .descriptors import DescriptorLoader
-from .enrollment import CertificateRotationClient, EnrollmentClient
+from .enrollment import CertificateRotationClient, EnrollmentClient, EnrollmentError
 from .identity import IdentityStore
 from .journal import CommandJournal
 from .service import NodeAgentService
@@ -49,7 +50,7 @@ async def _enroll(config: NodeAgentConfig) -> int:
         config.enrollment_token_path, config.node_name, __version__
     )
     node_id_path = config.state_dir / "identity/node-id"
-    node_id_path.write_text(result["node_id"], encoding="utf-8")
+    node_id_path.write_text(str(result["node_id"]), encoding="utf-8")
     node_id_path.chmod(0o600)
     return 0
 
@@ -115,14 +116,49 @@ async def _run(config: NodeAgentConfig) -> int:
         descriptors,
     )
     watcher_task = asyncio.create_task(watcher.run(stop_event))
+    certificate_task = asyncio.create_task(
+        _watch_certificate_rotation(config, node_id, stop_event)
+    )
     try:
         await client.run_forever(stop_event, config.reconnect_max_seconds)
     finally:
         stop_event.set()
         watcher_task.cancel()
-        await asyncio.gather(watcher_task, return_exceptions=True)
+        certificate_task.cancel()
+        await asyncio.gather(watcher_task, certificate_task, return_exceptions=True)
         journal.close()
     return 0
+
+
+async def _watch_certificate_rotation(
+    config: NodeAgentConfig, node_id: str, stop_event: asyncio.Event
+) -> None:
+    store = IdentityStore(config.private_key_path, config.certificate_path)
+    client = CertificateRotationClient(
+        config.core_url,
+        store,
+        ca_path=config.ca_path if config.ca_path.exists() else None,
+    )
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(
+                stop_event.wait(), timeout=config.certificate_check_interval_seconds
+            )
+            return
+        except TimeoutError:
+            pass
+        try:
+            renewed = await client.renew_if_due(
+                node_id=node_id,
+                requested_name=config.node_name,
+                renew_before_days=config.certificate_renew_before_days,
+            )
+        except EnrollmentError as exc:
+            print(f"certificate renewal check failed: {exc}", file=sys.stderr)
+            continue
+        if renewed:
+            stop_event.set()
+            return
 
 
 if __name__ == "__main__":

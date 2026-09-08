@@ -1,5 +1,6 @@
 ---
 node_timezone: UTC
+node_ufw_enabled: true
 node_public_data_ports:
   - 8443
   - 9443
@@ -18,3 +19,5 @@ node_base_packages:
   - sqlite3
   - ufw
   - unzip
+  - docker.io
+  - docker-compose-v2

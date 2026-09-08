@@ -135,8 +135,8 @@ def test_site_runs_clean_install_in_numbered_order() -> None:
         "02-certbot.yml",
         "03-nginx.yml",
         "04-x-ui-install.yml",
-        "05-vpn-agent.yml",
         "06-node-agent.yml",
+        "05-vpn-agent.yml",
         "07-smoke-test.yml",
     ]
 
@@ -146,6 +146,7 @@ def test_legacy_upgrade_moves_xray_before_nginx_claims_443() -> None:
         (ANSIBLE / "playbooks/upgrade-canary.yml").read_text(encoding="utf-8")
     )
     order = [item["import_playbook"] for item in upgrade]
+    assert order.index("06-node-agent.yml") < order.index("05-vpn-agent.yml")
     assert order.index("05-vpn-agent.yml") < order.index("03-nginx.yml")
 
 

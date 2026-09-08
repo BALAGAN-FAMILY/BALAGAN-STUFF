@@ -1,0 +1,26 @@
+{{ ansible_managed | comment }}
+services:
+  node_agent:
+    image: {{ node_agent_image }}
+    build:
+      context: {{ (node_agent_compose_dir ~ '/node-agent') | to_json }}
+    user: "10001:10001"
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - {{ (node_agent_config_dir ~ ':/etc/balagan/node-agent:ro') | to_json }}
+      - {{ (node_agent_descriptor_dir ~ ':/etc/balagan/node-agent/inbounds.d:ro') | to_json }}
+      - {{ (node_agent_state_dir ~ ':/var/lib/balagan/node-agent') | to_json }}
+  {% for agent in vpn_agent_active_instances %}
+  vpn_agent_{{ (agent.service_id | default(agent.instance_id)) | replace('-', '_') }}:
+    image: {{ vpn_agent_image }}
+    build:
+      context: {{ (vpn_agent_compose_dir ~ '/vpn-agent') | to_json }}
+    user: "10001:10001"
+    restart: unless-stopped
+    network_mode: host
+    command: ["vpn-agent", "--type", {{ (agent.service_id | default(agent.instance_id)) | to_json }}, "--base-dir", "/etc/vpn-agents", "--xui-config", "/opt/xui_api_config.json"]
+    volumes:
+      - {{ (vpn_agent_base_dir ~ ':/etc/vpn-agents:ro') | to_json }}
+      - {{ (xui_api_config_path ~ ':/opt/xui_api_config.json:ro') | to_json }}
+  {% endfor %}

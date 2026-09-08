@@ -72,7 +72,7 @@ VPN-трафик не проходит через Core. Управляющие A
 | Core | users, billing state, assignments, desired revisions, commands, retries, subscription publication, node registry | PostgreSQL |
 | Node Agent | один control channel, command dedup, локальная маршрутизация, retries, health, capability report, local journal | SQLite для исполнения; Core остаётся desired truth |
 | `vpn-agent` | один inbound, x-ui integration, user CRUD, client URI | x-ui/Xray для actual state; `inbound.yml` для public config |
-| Ansible | bootstrap, конфигурационные файлы, systemd, ручные software/OS updates | Git/Ansible inventory + Vault |
+| Ansible | bootstrap, конфигурационные файлы, Docker Compose для агентов, systemd для x-ui и системных служб | Git/Ansible inventory + Vault |
 | Subscription API | отдача уже опубликованных конфигураций по стабильному token | PostgreSQL/read cache |
 
 Core не знает параметров `xhttp`, `grpc` или CDN на уровне бизнес-кода и не строит `vless://`. Он хранит полученную готовую конфигурацию как opaque string с метаданными.

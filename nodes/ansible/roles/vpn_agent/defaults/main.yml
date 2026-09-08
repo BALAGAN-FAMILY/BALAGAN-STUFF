@@ -2,8 +2,9 @@ vpn_agent_user: vpn-agent
 vpn_agent_group: vpn-agent
 balagan_node_group: balagan-node
 vpn_agent_base_dir: /etc/vpn-agents
-vpn_agent_venv: /opt/balagan/vpn-agent/venv
-vpn_agent_artifact_dir: /opt/balagan/vpn-agent/artifacts
+vpn_agent_compose_dir: /opt/balagan/node
+vpn_agent_context_archive: /path/to/vpn-agent.tar.gz
+vpn_agent_image: balagan-vpn-agent:local
 vpn_agent_descriptor_dir: /etc/balagan/node-agent/inbounds.d
 vpn_agent_local_backend_url: http://127.0.0.1:9080
 vpn_agent_local_token_file: /etc/vpn-agents/secrets/node_agent_token

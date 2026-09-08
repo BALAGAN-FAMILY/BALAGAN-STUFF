@@ -189,11 +189,12 @@ flowchart LR
 6. VPN-трафик Happ идёт напрямую на ноду и никогда не проходит через Core.
    Если Core недоступен, уже применённые подключения продолжают работать.
 
-Главный Node Agent и локальные vpn-agent — независимые systemd-процессы. Их
-объединяют descriptors в `/etc/balagan/node-agent/inbounds.d`, общий локальный
-bearer token с ограниченными правами и loopback API. Core ничего не знает о
-XHTTP/gRPC внутренностях: он использует generic adapter contract и capability
-report.
+Главный Node Agent и локальные vpn-agent работают отдельными контейнерами одного
+Docker Compose-проекта. Их объединяют descriptors в
+`/etc/balagan/node-agent/inbounds.d`, общий локальный bearer token с
+ограниченными правами и loopback API через host network. `x-ui` остаётся
+systemd-сервисом. Core ничего не знает о XHTTP/gRPC внутренностях: он использует
+generic adapter contract и capability report.
 
 ## Что подтверждено
 
@@ -324,10 +325,9 @@ curl --fail http://127.0.0.1:8090/health
 На canary node:
 
 ```bash
-systemctl is-active balagan-node-agent x-ui \
-  vpn-agent@xhttp-direct vpn-agent@xhttp-cdn vpn-agent@grpc vpn-agent@vless-tcp
+systemctl is-active x-ui docker
+docker compose -f /opt/balagan/node/docker-compose.yml ps
 systemctl status balagan-node-healthcheck.timer
-systemctl status balagan-node-certificate-renew.timer
 curl --fail http://127.0.0.1:9101/health
 curl --fail http://127.0.0.1:9102/health
 curl --fail http://127.0.0.1:9103/health
@@ -339,15 +339,15 @@ production state и должно выполняться отдельным lifec
 
 ## Воспроизводимое развёртывание новой ноды
 
-Нодовая часть сведена в `nodes/ansible`. Wrapper `bin/deploy-node` собирает
-pinned wheel-артефакты и последовательно выполняет playbooks `01`–`07`:
+Нодовая часть сведена в `nodes/ansible`. Wrapper `bin/deploy-node` передаёт
+исходники агентов и последовательно выполняет playbooks `01`–`07`:
 
 1. подготовка Ubuntu;
 2. сертификат и renewal;
 3. Nginx и сайт на `443`;
 4. pinned 3x-ui;
-5. inbound и отдельные vpn-agent;
-6. enrollment и Node Agent;
+5. enrollment Node Agent внутри временного контейнера;
+6. inbound и общий Compose с Node Agent и отдельными vpn-agent;
 7. smoke test всей цепочки.
 
 Для чистой машины используется `deploy-node clean`, для существующей legacy-ноды

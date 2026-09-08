@@ -1,0 +1,13 @@
+{{ ansible_managed | comment }}
+services:
+  node_agent:
+    image: {{ node_agent_image }}
+    build:
+      context: {{ (node_agent_compose_dir ~ '/node-agent') | to_json }}
+    user: "10001:10001"
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - {{ (node_agent_config_dir ~ ':/etc/balagan/node-agent:ro') | to_json }}
+      - {{ (node_agent_descriptor_dir ~ ':/etc/balagan/node-agent/inbounds.d:ro') | to_json }}
+      - {{ (node_agent_state_dir ~ ':/var/lib/balagan/node-agent') | to_json }}

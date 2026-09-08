@@ -14,6 +14,7 @@ def test_example_config_is_safe_and_loadable() -> None:
     assert config.core_url == "https://core.example"
     assert config.database_path.name == "journal.sqlite3"
     assert config.heartbeat_interval_seconds == 20
+    assert config.certificate_check_interval_seconds == 21600
 
 
 def test_config_rejects_insecure_core_url_and_string_intervals(

@@ -69,6 +69,7 @@ async def test_enrollment_keeps_private_key_local_and_deletes_token(
     assert not token_path.exists()
     assert store.private_key_path.exists()
     assert store.certificate_path.exists()
+    assert isinstance(result["node_id"], int)
     assert stat.S_IMODE(store.private_key_path.stat().st_mode) == 0o600
     assert "PRIVATE KEY" not in captured["csr_pem"]
     assert "private" not in json.dumps(captured).lower()

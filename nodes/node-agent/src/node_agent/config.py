@@ -22,6 +22,7 @@ class NodeAgentConfig:
     descriptor_scan_interval_seconds: int = 30
     reconnect_max_seconds: int = 60
     certificate_renew_before_days: int = 7
+    certificate_check_interval_seconds: int = 21600
 
     @property
     def database_path(self) -> Path:
@@ -60,6 +61,9 @@ class NodeAgentConfig:
         scan_interval = _positive_int(document, "descriptor_scan_interval_seconds", 30)
         reconnect_max = _positive_int(document, "reconnect_max_seconds", 60)
         renew_before = _positive_int(document, "certificate_renew_before_days", 7)
+        certificate_check_interval = _positive_int(
+            document, "certificate_check_interval_seconds", 21600
+        )
         return cls(
             core_url=core_url.rstrip("/"),
             state_dir=Path(_required_string(document, "state_dir")),
@@ -70,6 +74,7 @@ class NodeAgentConfig:
             descriptor_scan_interval_seconds=scan_interval,
             reconnect_max_seconds=reconnect_max,
             certificate_renew_before_days=renew_before,
+            certificate_check_interval_seconds=certificate_check_interval,
         )
 
 

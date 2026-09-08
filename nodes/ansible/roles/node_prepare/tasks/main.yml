@@ -22,6 +22,12 @@
     name: "{{ node_base_packages }}"
     state: present
 
+- name: Enable the Docker runtime used by Node Agent containers
+  ansible.builtin.systemd:
+    name: docker
+    enabled: true
+    state: started
+
 - name: Read configured timezone
   ansible.builtin.command:
     argv:
@@ -48,14 +54,23 @@
   register: node_ufw_status
   changed_when: false
 
-- name: Allow required TCP services in UFW
+- name: Allow the active Ansible SSH port before enabling UFW
+  ansible.builtin.command:
+    argv:
+      - ufw
+      - allow
+      - "{{ (ansible_port | default(22)) | string }}/tcp"
+  register: node_ufw_ssh_rule
+  changed_when: "'Skipping adding existing rule' not in node_ufw_ssh_rule.stdout"
+  when: node_ufw_enabled | bool
+
+- name: Allow required public TCP services in UFW
   ansible.builtin.command:
     argv:
       - ufw
       - allow
       - "{{ item }}"
   loop:
-    - OpenSSH
     - 80/tcp
     - 443/tcp
     - "{{ node_public_management_ports[0] }}/tcp"
@@ -64,27 +79,43 @@
     - "{{ node_public_data_ports[2] }}/tcp"
   register: node_ufw_rules
   changed_when: "'Skipping adding existing rule' not in node_ufw_rules.stdout"
+  when: node_ufw_enabled | bool
 
-- name: Set restrictive UFW defaults
-  ansible.builtin.command:
-    argv:
-      - ufw
-      - default
-      - "{{ item.policy }}"
-      - "{{ item.direction }}"
-  loop:
-    - {policy: deny, direction: incoming}
-    - {policy: allow, direction: outgoing}
-  register: node_ufw_defaults
-  changed_when: "'Default incoming policy changed' in node_ufw_defaults.stdout or 'Default outgoing policy changed' in node_ufw_defaults.stdout"
+- name: Enable UFW and verify that SSH survives the firewall transition
+  block:
+    - name: Set restrictive UFW defaults
+      ansible.builtin.command:
+        argv:
+          - ufw
+          - default
+          - "{{ item.policy }}"
+          - "{{ item.direction }}"
+      loop:
+        - {policy: deny, direction: incoming}
+        - {policy: allow, direction: outgoing}
+      register: node_ufw_defaults
+      changed_when: "'Default incoming policy changed' in node_ufw_defaults.stdout or 'Default outgoing policy changed' in node_ufw_defaults.stdout"
 
-- name: Enable UFW after SSH allowance is present
-  ansible.builtin.command:
-    argv:
-      - ufw
-      - --force
-      - enable
-  when: "'Status: inactive' in node_ufw_status.stdout"
+    - name: Enable UFW after SSH allowance is present
+      ansible.builtin.command:
+        argv:
+          - ufw
+          - --force
+          - enable
+      when: "'Status: inactive' in node_ufw_status.stdout"
+
+    - name: Verify a fresh SSH connection after enabling UFW
+      ansible.builtin.wait_for_connection:
+        delay: 1
+        timeout: 30
+  rescue:
+    - name: Disable UFW when the SSH reconnect check fails
+      ansible.builtin.command: ufw --force disable
+      changed_when: true
+    - name: Stop deployment instead of leaving a locked node
+      ansible.builtin.fail:
+        msg: UFW was disabled because the Ansible SSH reconnect check failed.
+  when: node_ufw_enabled | bool
 
 - name: Check whether an OS reboot is required
   ansible.builtin.stat:

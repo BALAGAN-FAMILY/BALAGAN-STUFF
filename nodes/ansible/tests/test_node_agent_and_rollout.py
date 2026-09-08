@@ -46,6 +46,7 @@ def test_node_agent_config_template_loads(tmp_path: Path) -> None:
             node_agent_descriptor_scan_interval_seconds=30,
             node_agent_reconnect_max_seconds=60,
             node_agent_certificate_renew_before_days=7,
+            node_agent_certificate_check_interval_seconds=21600,
         )
     )
     path = tmp_path / "config.yml"
@@ -85,8 +86,9 @@ def test_all_role_task_files_are_valid_yaml() -> None:
 def test_node_healthcheck_has_valid_shell_syntax() -> None:
     subprocess.run([BASH, "-n", str(NODE_HEALTHCHECK)], check=True)
     source = NODE_HEALTHCHECK.read_text(encoding="utf-8")
-    assert "vpn-agent@xhttp-direct" in source
-    assert "vpn-agent@grpc" in source
+    assert "docker compose" in source
+    assert "vpn_agent_xhttp_direct" in source
+    assert "vpn_agent_grpc" in source
     assert "9103/health" in source
     assert "8443" in source
     assert "9443" in source
@@ -102,8 +104,8 @@ def test_one_click_node_deploy_has_valid_shell_syntax() -> None:
     source = NODE_DEPLOY.read_text(encoding="utf-8")
     assert "playbooks/site.yml" in source
     assert "playbooks/upgrade-canary.yml" in source
-    assert "vpn_agent_wheel_sha256=" in source
-    assert "node_agent_wheel_sha256=" in source
+    assert "vpn_agent_context_archive=" in source
+    assert "node_agent_context_archive=" in source
     assert 'repo_dir/.venv/bin/python' in source
     assert 'repo_dir/.venv/bin/ansible-playbook' in source
     assert "BALAGAN_NODE_ENROLLMENT_TOKEN" in source
@@ -112,19 +114,16 @@ def test_one_click_node_deploy_has_valid_shell_syntax() -> None:
 
 
 def test_node_agent_certificate_rotation_is_automatic() -> None:
-    tasks = (ANSIBLE / "roles/node_agent/tasks/main.yml").read_text(encoding="utf-8")
-    wrapper = (
-        ANSIBLE / "roles/node_agent/templates/renew-certificate.sh.j2"
+    source = (REPO / "nodes/node-agent/src/node_agent/cli.py").read_text(
+        encoding="utf-8"
+    )
+    compose = (
+        ANSIBLE / "roles/vpn_agent/templates/docker-compose.yml.j2"
     ).read_text(encoding="utf-8")
-    timer = (
-        ANSIBLE / "roles/node_agent/templates/balagan-node-certificate-renew.timer.j2"
-    ).read_text(encoding="utf-8")
-    assert "balagan-node-certificate-renew.timer" in tasks
-    assert "enabled: true" in tasks
-    assert "renew-certificate" in wrapper
-    assert "try-restart balagan-node-agent.service" in wrapper
-    assert "Persistent=true" in timer
-    assert "RandomizedDelaySec=" in timer
+    assert "_watch_certificate_rotation" in source
+    assert "certificate_check_interval_seconds" in source
+    assert "stop_event.set()" in source
+    assert "restart: unless-stopped" in compose
 
 
 def test_private_node_bundle_generator_creates_deployable_unique_node(
@@ -167,6 +166,6 @@ def test_private_node_bundle_generator_creates_deployable_unique_node(
 
 def test_local_token_uses_shared_read_only_group() -> None:
     tasks = (ANSIBLE / "roles/vpn_agent/tasks/main.yml").read_text(encoding="utf-8")
-    assert 'group: "{{ balagan_node_group }}"' in tasks
+    assert 'group: "10001"' in tasks
     assert 'mode: "0640"' in tasks
-    assert "Create shared configuration directories" in tasks
+    assert "Create shared Docker vpn-agent directories" in tasks

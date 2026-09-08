@@ -17,7 +17,7 @@ vars_file="${BALAGAN_VARS_FILE:?Set BALAGAN_VARS_FILE to a private node vars fil
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ansible_dir="$(cd "${script_dir}/.." && pwd)"
 repo_dir="$(cd "${ansible_dir}/../.." && pwd)"
-artifact_dir="$(mktemp -d "${TMPDIR:-/tmp}/balagan-node-artifacts.XXXXXX")"
+deployment_tmp="$(mktemp -d "${TMPDIR:-/tmp}/balagan-node-deploy.XXXXXX")"
 
 if [[ -n "${BALAGAN_PYTHON:-}" ]]; then
   python_bin="$BALAGAN_PYTHON"
@@ -41,18 +41,19 @@ else
 fi
 
 cleanup() {
-  rm -rf -- "$artifact_dir"
+  rm -rf -- "$deployment_tmp"
 }
 trap cleanup EXIT
 
-mkdir -p "$artifact_dir/vpn-agent" "$artifact_dir/node-agent"
-
-enrollment_vars="$artifact_dir/enrollment.json"
+enrollment_vars="$deployment_tmp/enrollment.json"
+node_agent_context="$deployment_tmp/node-agent.tar.gz"
+vpn_agent_context="$deployment_tmp/vpn-agent.tar.gz"
 "$python_bin" - "$vars_file" "$enrollment_vars" <<'PY'
 import json
 import os
 import pathlib
 import sys
+import time
 import urllib.request
 
 import yaml
@@ -84,8 +85,18 @@ if not isinstance(token, str) or token.startswith("replace-with-"):
         headers={"Content-Type": "application/json", "X-Admin-Key": admin_key},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=15) as response:
-        token = json.load(response)["token"]
+    last_error = None
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                token = json.load(response)["token"]
+            break
+        except OSError as exc:
+            last_error = exc
+            if attempt < 4:
+                time.sleep(2)
+    else:
+        raise SystemExit(f"cannot obtain node enrollment token: {last_error}")
 
 if not isinstance(token, str) or len(token) < 32:
     raise SystemExit("node enrollment token must contain at least 32 characters")
@@ -93,17 +104,10 @@ output_path.write_text(json.dumps({"node_agent_enrollment_token": token}), encod
 output_path.chmod(0o600)
 PY
 
-"$python_bin" -m build --wheel --outdir "$artifact_dir/vpn-agent" "$repo_dir/nodes/vpn-agent"
-"$python_bin" -m build --wheel --outdir "$artifact_dir/node-agent" "$repo_dir/nodes/node-agent"
-
-vpn_wheel="$(find "$artifact_dir/vpn-agent" -maxdepth 1 -type f -name '*.whl' -print -quit)"
-node_wheel="$(find "$artifact_dir/node-agent" -maxdepth 1 -type f -name '*.whl' -print -quit)"
-test -n "$vpn_wheel"
-test -n "$node_wheel"
-
-digest() {
-  "$python_bin" -c 'import hashlib, pathlib, sys; print("sha256:" + hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$1"
-}
+tar --exclude='__pycache__' --exclude='*.pyc' --exclude='.pytest_cache' \
+  -C "$repo_dir/nodes/node-agent" -czf "$node_agent_context" .
+tar --exclude='__pycache__' --exclude='*.pyc' --exclude='.pytest_cache' \
+  -C "$repo_dir/nodes/vpn-agent" -czf "$vpn_agent_context" .
 
 playbook="$ansible_dir/playbooks/site.yml"
 if [[ "$mode" == "upgrade" ]]; then
@@ -114,10 +118,8 @@ ansible_args=(
   --inventory "$inventory"
   --extra-vars "@$vars_file"
   --extra-vars "@$enrollment_vars"
-  --extra-vars "vpn_agent_wheel_path=$vpn_wheel"
-  --extra-vars "vpn_agent_wheel_sha256=$(digest "$vpn_wheel")"
-  --extra-vars "node_agent_wheel_path=$node_wheel"
-  --extra-vars "node_agent_wheel_sha256=$(digest "$node_wheel")"
+  --extra-vars "node_agent_context_archive=$node_agent_context"
+  --extra-vars "vpn_agent_context_archive=$vpn_agent_context"
 )
 
 if [[ -n "${BALAGAN_VAULT_PASSWORD_FILE:-}" ]]; then

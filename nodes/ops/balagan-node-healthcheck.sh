@@ -3,14 +3,13 @@ set -euo pipefail
 
 xray_binary="${BALAGAN_XRAY_BINARY:-/usr/local/x-ui/bin/xray-linux-amd64}"
 xray_config="${BALAGAN_XRAY_CONFIG:-/usr/local/x-ui/bin/config.json}"
-vpn_agent_services="${BALAGAN_VPN_AGENT_SERVICES:-vpn-agent@xhttp-direct vpn-agent@grpc vpn-agent@vless-tcp}"
+compose_file="${BALAGAN_NODE_COMPOSE_FILE:-/opt/balagan/node/docker-compose.yml}"
+vpn_agent_services="${BALAGAN_VPN_AGENT_SERVICES:-vpn_agent_xhttp_direct vpn_agent_grpc vpn_agent_vless_tcp}"
 vpn_agent_health_urls="${BALAGAN_VPN_AGENT_HEALTH_URLS:-http://127.0.0.1:9101/health http://127.0.0.1:9103/health http://127.0.0.1:9104/health}"
 required_data_ports="${BALAGAN_REQUIRED_DATA_PORTS:-8443 9443 10443}"
 required_public_ports="${BALAGAN_REQUIRED_PUBLIC_PORTS:-80 443 2053}"
 node_domain="${BALAGAN_NODE_DOMAIN:-}"
 panel_path="${BALAGAN_PANEL_PATH:-}"
-
-read -r -a service_names <<<"$vpn_agent_services"
 
 retry() {
   local attempt
@@ -23,7 +22,15 @@ retry() {
   "$@"
 }
 
-retry systemctl is-active --quiet x-ui balagan-node-agent "${service_names[@]}"
+retry systemctl is-active --quiet x-ui
+
+running_containers="$(docker compose -f "$compose_file" ps --services --filter status=running)"
+for service_name in node_agent $vpn_agent_services; do
+  if ! grep -Fxq "$service_name" <<<"$running_containers"; then
+    echo "Required Docker service is not running: ${service_name}" >&2
+    exit 1
+  fi
+done
 
 for health_url in $vpn_agent_health_urls; do
   retry curl --fail --silent --show-error --max-time 5 "$health_url" >/dev/null

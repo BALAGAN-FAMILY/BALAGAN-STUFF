@@ -7,7 +7,7 @@
     vpn_agent_inactive_instances: >-
       {{ (vpn_agent_resolved_instances | default(vpn_agent_instances)) | selectattr('enabled', 'defined') | rejectattr('enabled', 'equalto', true) | list }}
 
-- name: Validate vpn-agent instance declarations
+- name: Validate Docker vpn-agent declarations
   ansible.builtin.assert:
     that:
       - vpn_agent_active_instances | length > 0
@@ -16,174 +16,167 @@
       - vpn_agent_active_instances | map(attribute='api_port') | list | unique | length == vpn_agent_active_instances | length
       - vpn_agent_active_instances | map(attribute='api_port') | min >= 1024
       - vpn_agent_active_instances | map(attribute='api_port') | max <= 65535
-      - vpn_agent_wheel_sha256 is match('^sha256:[a-f0-9]{64}$')
-    fail_msg: Instance IDs/API ports must be unique and artifact digest must be pinned.
+      - vpn_agent_context_archive | length > 0
+    fail_msg: Docker vpn-agent instances must have unique IDs and API ports.
 
-- name: Create service group
-  ansible.builtin.group:
-    name: "{{ vpn_agent_group }}"
-    system: true
+- name: Inspect controller-side vpn-agent Docker context
+  ansible.builtin.stat:
+    path: "{{ vpn_agent_context_archive }}"
+  delegate_to: localhost
+  become: false
+  register: vpn_agent_dockerfile
 
-- name: Create shared local control group
-  ansible.builtin.group:
-    name: "{{ balagan_node_group }}"
-    system: true
+- name: Require the vpn-agent Dockerfile
+  ansible.builtin.assert:
+    that: vpn_agent_dockerfile.stat.isreg | default(false)
+    fail_msg: vpn-agent Docker context archive is missing on the controller.
 
-- name: Create service account
-  ansible.builtin.user:
-    name: "{{ vpn_agent_user }}"
-    group: "{{ vpn_agent_group }}"
-    system: true
-    create_home: false
-    shell: /usr/sbin/nologin
-    groups:
-      - "{{ balagan_node_group }}"
-    append: true
-
-- name: Create shared configuration directories
+- name: Create shared Docker vpn-agent directories
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ item.path }}"
     state: directory
-    owner: root
-    group: "{{ balagan_node_group }}"
-    mode: "0750"
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
   loop:
-    - "{{ vpn_agent_base_dir }}"
-    - "{{ vpn_agent_base_dir }}/secrets"
+    - {path: "{{ vpn_agent_base_dir }}", owner: "10001", group: "10001", mode: "0750"}
+    - {path: "{{ vpn_agent_base_dir }}/secrets", owner: "10001", group: "10001", mode: "0750"}
+    - {path: "{{ vpn_agent_compose_dir }}", owner: root, group: root, mode: "0755"}
 
-- name: Create artifact directory
+- name: Reset generated vpn-agent Docker build context
   ansible.builtin.file:
-    path: "{{ vpn_agent_artifact_dir }}"
+    path: "{{ vpn_agent_compose_dir }}/vpn-agent"
+    state: absent
+
+- name: Create vpn-agent Docker build context directory
+  ansible.builtin.file:
+    path: "{{ vpn_agent_compose_dir }}/vpn-agent"
     state: directory
     owner: root
     group: root
     mode: "0755"
 
-- name: Install local compatibility token
+- name: Extract vpn-agent Docker build context
+  ansible.builtin.unarchive:
+    src: "{{ vpn_agent_context_archive }}"
+    dest: "{{ vpn_agent_compose_dir }}/vpn-agent"
+    owner: root
+    group: root
+
+- name: Install local compatibility token for Docker adapters
   ansible.builtin.copy:
     content: "{{ vpn_agent_local_token }}"
     dest: "{{ vpn_agent_local_token_file }}"
-    owner: root
-    group: "{{ balagan_node_group }}"
+    owner: "10001"
+    group: "10001"
     mode: "0640"
   no_log: true
+
+- name: Allow the unprivileged Docker adapters to read local x-ui credentials
+  ansible.builtin.file:
+    path: "{{ xui_api_config_path }}"
+    owner: root
+    group: "10001"
+    mode: "0640"
 
 - name: Allow Node Agent to discover inbound descriptors
   ansible.builtin.file:
     path: "{{ vpn_agent_descriptor_dir }}"
     state: directory
-    owner: root
-    group: "{{ balagan_node_group }}"
+    owner: "10001"
+    group: "10001"
     mode: "0750"
 
-- name: Create per-instance configuration directory
+- name: Create per-instance configuration directories
   ansible.builtin.file:
     path: "{{ vpn_agent_base_dir }}/{{ item.service_id | default(item.instance_id) }}"
     state: directory
-    owner: root
-    group: "{{ vpn_agent_group }}"
+    owner: "10001"
+    group: "10001"
     mode: "0750"
   loop: "{{ vpn_agent_active_instances }}"
 
-- name: Render agent configuration
+- name: Render Docker adapter configuration
   ansible.builtin.template:
     src: config.yml.j2
     dest: "{{ vpn_agent_base_dir }}/{{ item.service_id | default(item.instance_id) }}/config.yml"
-    owner: root
-    group: "{{ vpn_agent_group }}"
+    owner: "10001"
+    group: "10001"
     mode: "0640"
-  vars:
-    agent: "{{ item }}"
+  vars: {agent: "{{ item }}"}
   loop: "{{ vpn_agent_active_instances }}"
-  notify: Restart vpn-agent instances
 
-- name: Render inbound configuration
+- name: Render adapter inbound configuration
   ansible.builtin.template:
     src: "{{ item.inbound_template }}"
     dest: "{{ vpn_agent_base_dir }}/{{ item.service_id | default(item.instance_id) }}/inbound.yml"
-    owner: root
-    group: "{{ vpn_agent_group }}"
+    owner: "10001"
+    group: "10001"
     mode: "0640"
-  vars:
-    agent: "{{ item }}"
+  vars: {agent: "{{ item }}"}
   loop: "{{ vpn_agent_active_instances }}"
-  notify: Restart vpn-agent instances
 
 - name: Render Node Agent descriptors
   ansible.builtin.template:
     src: inbound-descriptor.yml.j2
     dest: "{{ vpn_agent_descriptor_dir }}/{{ item.service_id | default(item.instance_id) }}.yml"
-    owner: root
-    group: "{{ balagan_node_group }}"
+    owner: "10001"
+    group: "10001"
     mode: "0640"
-  vars:
-    agent: "{{ item }}"
+  vars: {agent: "{{ item }}"}
   loop: "{{ vpn_agent_active_instances }}"
 
-- name: Install systemd template
+- name: Remove disabled instance files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ vpn_agent_inactive_instances | map(attribute='service_id', default='') | map('regex_replace', '^', vpn_agent_base_dir ~ '/') | list
+       + (vpn_agent_inactive_instances | map(attribute='service_id', default='') | map('regex_replace', '$', '.yml') | map('regex_replace', '^', vpn_agent_descriptor_dir ~ '/') | list) }}
+
+- name: Render complete Docker Compose project for the node agents
   ansible.builtin.template:
-    src: vpn-agent@.service.j2
-    dest: /etc/systemd/system/vpn-agent@.service
-    owner: root
-    group: root
-    mode: "0644"
-  notify: Restart vpn-agent instances
-
-- name: Calculate controller-side artifact digest
-  ansible.builtin.stat:
-    path: "{{ vpn_agent_wheel_path }}"
-    checksum_algorithm: sha256
-  delegate_to: localhost
-  become: false
-  register: vpn_agent_wheel_stat
-
-- name: Verify pinned artifact digest before transfer
-  ansible.builtin.assert:
-    that:
-      - vpn_agent_wheel_stat.stat.exists
-      - vpn_agent_wheel_stat.stat.checksum == vpn_agent_wheel_sha256 | regex_replace('^sha256:', '')
-    fail_msg: vpn-agent wheel is missing or does not match vpn_agent_wheel_sha256.
-
-- name: Transfer verified vpn-agent wheel
-  ansible.builtin.copy:
-    src: "{{ vpn_agent_wheel_path }}"
-    dest: "{{ vpn_agent_artifact_dir }}/{{ vpn_agent_wheel_path | basename }}"
+    src: docker-compose.yml.j2
+    dest: "{{ vpn_agent_compose_dir }}/docker-compose.yml"
     owner: root
     group: root
     mode: "0644"
 
-- name: Install pinned vpn-agent wheel
-  ansible.builtin.pip:
-    name: "{{ vpn_agent_artifact_dir }}/{{ vpn_agent_wheel_path | basename }}"
-    virtualenv: "{{ vpn_agent_venv }}"
-    virtualenv_command: "python3.12 -m venv"
-    state: forcereinstall
-  notify: Restart vpn-agent instances
+- name: Build node agent images with Docker
+  ansible.builtin.command:
+    argv: [docker, compose, -f, "{{ vpn_agent_compose_dir }}/docker-compose.yml", build]
+  changed_when: true
 
-- name: Enable vpn-agent instances
-  ansible.builtin.systemd:
-    name: "vpn-agent@{{ item.service_id | default(item.instance_id) }}"
-    enabled: true
-    state: started
-    daemon_reload: true
-  loop: "{{ vpn_agent_active_instances }}"
+- name: Stop and disable all legacy vpn-agent systemd instances
+  ansible.builtin.shell: >-
+    systemctl list-units --all --type=service --no-legend 'vpn-agent@*.service' |
+    awk '{print $1}' |
+    xargs -r systemctl disable --now
+  args:
+    executable: /bin/bash
+  changed_when: false
+  failed_when: false
 
-- name: Disable vpn-agent instances excluded from desired state
-  ansible.builtin.systemd:
-    name: "vpn-agent@{{ item.service_id | default(item.instance_id) }}"
-    enabled: false
-    state: stopped
-    daemon_reload: true
-  loop: "{{ vpn_agent_inactive_instances }}"
+- name: Start Node Agent and all local vpn-agent containers
+  ansible.builtin.command:
+    argv: [docker, compose, -f, "{{ vpn_agent_compose_dir }}/docker-compose.yml", up, -d, --remove-orphans]
+  changed_when: true
 
-- name: Remove descriptors for disabled vpn-agent instances
+- name: Remove legacy vpn-agent systemd units
   ansible.builtin.file:
-    path: "{{ vpn_agent_descriptor_dir }}/{{ item.service_id | default(item.instance_id) }}.yml"
+    path: "{{ item }}"
     state: absent
-  loop: "{{ vpn_agent_inactive_instances }}"
+  loop:
+    - /etc/systemd/system/vpn-agent@.service
 
-- name: Remove configuration for disabled vpn-agent instances
+- name: Remove legacy host Python installations for both agents
   ansible.builtin.file:
-    path: "{{ vpn_agent_base_dir }}/{{ item.service_id | default(item.instance_id) }}"
+    path: "{{ item }}"
     state: absent
-  loop: "{{ vpn_agent_inactive_instances }}"
+  loop:
+    - /opt/balagan/node-agent
+    - /opt/balagan/vpn-agent
+
+- name: Reload systemd after removing legacy vpn-agent units
+  ansible.builtin.systemd:
+    daemon_reload: true

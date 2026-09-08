@@ -5,11 +5,11 @@ balagan_node_group: balagan-node
 node_agent_config_dir: /etc/balagan/node-agent
 node_agent_state_dir: /var/lib/balagan/node-agent
 node_agent_descriptor_dir: /etc/balagan/node-agent/inbounds.d
-node_agent_venv: /opt/balagan/node-agent/venv
-node_agent_artifact_dir: /opt/balagan/node-agent/artifacts
-node_agent_wheel_path: /path/to/balagan_node_agent-0.1.0-py3-none-any.whl
-node_agent_wheel_sha256: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+node_agent_compose_dir: /opt/balagan/node
+node_agent_context_archive: /path/to/node-agent.tar.gz
+node_agent_image: balagan-node-agent:local
 node_agent_core_url: https://core.example
+node_agent_core_route_mtu: 0
 node_agent_name: replace-with-node-name
 node_agent_ca_bundle_path: ""
 node_agent_enrollment_token: replace-with-one-time-enrollment-token
@@ -17,4 +17,4 @@ node_agent_heartbeat_interval_seconds: 20
 node_agent_descriptor_scan_interval_seconds: 30
 node_agent_reconnect_max_seconds: 60
 node_agent_certificate_renew_before_days: 7
-node_agent_certificate_renew_randomized_delay_seconds: 3600
+node_agent_certificate_check_interval_seconds: 21600

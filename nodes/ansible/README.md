@@ -6,7 +6,7 @@ loopback ports и создаёт descriptors для единого Node Agent.
 Безопасные свойства:
 
 - SSH host key checking включён;
-- artifact digest проверяется на controller до передачи;
+- исходники агентов передаются с controller и собираются локальным Docker;
 - management API слушают только `127.0.0.1`;
 - секрет находится в Ansible Vault и не записывается в обычные vars;
 - rollout использует `serial: 1`, `max_fail_percentage: 0`;
@@ -76,18 +76,17 @@ xhttp_proxy_tls_private_key: /etc/letsencrypt/live/vpn-node.example/privkey.pem
 объявленные XHTTP paths добавляются в основной HTTPS vhost, а сайт продолжает
 обслуживать все остальные пути как прежде.
 
-`node_agent` устанавливает pinned wheel, создаёт непривилегированную identity,
-передаёт one-time enrollment token с mode `0600` и запускает enrollment только
-при отсутствии `node-id`. Локальный token inbound adapters доступен обоим
-процессам через отдельную read-only группу `balagan-node`.
+`node_agent` и все экземпляры `vpn-agent` собираются и запускаются единым
+Docker Compose-проектом `/opt/balagan/node/docker-compose.yml`. Контейнеры
+работают с UID/GID `10001`, используют host network только для loopback API
+x-ui и не публикуют дополнительные порты Docker. `x-ui` остаётся отдельным
+systemd-сервисом.
 
-После enrollment роль включает ежедневный systemd timer ротации mTLS. За семь
-дней до истечения Node Agent отправляет новый CSR по текущему mTLS-соединению,
-атомарно заменяет сертификат и перезапускается только при фактическом обновлении.
-
-`python_component_update` проверяет digest нового и last-known-good wheel,
-сохраняет конфигурацию, обновляет один компонент, проверяет health и в `rescue`
-восстанавливает wheel/config. Rollout playbooks всегда используют `serial: 1`.
+Enrollment выполняется одноразовой командой внутри контейнера только при
+отсутствии `node-id`; identity и SQLite journal сохраняются в bind mount
+`/var/lib/balagan/node-agent`. За семь дней до истечения Node Agent сам
+проверяет mTLS-сертификат, заменяет его и завершает процесс. Политика Compose
+`restart: unless-stopped` запускает агент заново уже с новым сертификатом.
 
 Для преднамеренной canary rollback rehearsal сервис может указать неуспешный
 `health_url` кандидата и отдельный рабочий `rollback_health_url`. Параметры
@@ -108,9 +107,9 @@ xhttp_proxy_tls_private_key: /etc/letsencrypt/live/vpn-node.example/privkey.pem
 
 Генератор создаёт inventory и `node.yml` с mode `0600`, уникальными panel
 credentials, XHTTP path и локальным adapter token. Полная чистая установка
-запускается одним wrapper-скриптом. Он собирает оба
-Python wheel во временную директорию, вычисляет SHA-256 и передаёт pinned
-артефакты в последовательность `01`–`07`:
+запускается одним wrapper-скриптом. Он передаёт исходники агентов в Ansible,
+а Docker собирает образы непосредственно на ноде. Последовательность `01`–`07`
+сначала выполняет enrollment Node Agent, затем запускает общий Compose-проект:
 
 ```bash
 export BALAGAN_INVENTORY=/private/balagan/hosts.ini

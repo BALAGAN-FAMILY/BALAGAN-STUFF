@@ -4,8 +4,8 @@
 - import_playbook: 01-prepare-ubuntu.yml
 - import_playbook: 02-certbot.yml
 - import_playbook: 04-x-ui-install.yml
+- import_playbook: 06-node-agent.yml
 - import_playbook: 05-vpn-agent.yml
 - import_playbook: 03-nginx.yml
-- import_playbook: 06-node-agent.yml
 - import_playbook: 07-smoke-test.yml
 

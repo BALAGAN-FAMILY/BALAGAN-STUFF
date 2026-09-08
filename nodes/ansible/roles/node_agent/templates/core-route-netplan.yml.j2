@@ -1,0 +1,9 @@
+{{ ansible_managed | comment }}
+network:
+  version: 2
+  ethernets:
+    {{ ansible_default_ipv4.interface }}:
+      routes:
+        - to: {{ (node_agent_core_ipv4 ~ '/32') | to_json }}
+          scope: link
+          mtu: {{ node_agent_core_route_mtu }}
