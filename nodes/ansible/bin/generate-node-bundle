@@ -101,7 +101,8 @@ def main() -> int:
         inventory_path,
         (
             "[vpn_nodes]\n"
-            f"{args.name} ansible_host={args.ip} ansible_user=root\n\n"
+            f"{args.name} ansible_host={args.ip} ansible_user=root "
+            "ansible_python_interpreter=/usr/bin/python3\n\n"
             "[vpn_canary]\n"
             f"{args.name}\n"
         ),

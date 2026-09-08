@@ -39,9 +39,9 @@ FAQ = (
     "📱 iPhone и Android\n"
     "💻 Windows, macOS и Linux\n\n"
     "<b>Какие подключения входят в подписку?</b>\n"
-    "XHTTP, gRPC и VLESS TCP. Приложение выберет доступный вариант.\n\n"
-    "<b>VPN-трафик проходит через Telegram или Core?</b>\n"
-    "Нет. После получения подписки трафик идёт напрямую на VPN-ноду.\n\n"
+    "Несколько вариантов подключения. Приложение выберет доступный вариант.\n\n"
+    "<b>Где проходит VPN-трафик?</b>\n"
+    "Напрямую между вашим устройством и VPN-сервером.\n\n"
     "<b>Платежи уже работают?</b>\n"
     "Да. Оплата проходит на защищённой странице ЮKassa, после чего бот "
     "автоматически создаёт или продлевает доступ.\n\n"
@@ -53,32 +53,30 @@ FAQ = (
 def main_menu(customer: dict | None) -> str:
     lines = ["<b>Главное меню</b>", ""]
     if _active(customer):
-        lines.extend(["Статус: ✅ активен", f"До: {_expiry(customer)}"])
+        lines.extend(["✅ VPN активен", f"Доступ до: <b>{_expiry(customer)}</b>"])
     else:
-        lines.append("Статус: подписки пока нет")
-    tier = customer.get("access_tier") if customer else None
-    tier_name = "Для регионов" if tier == "regions" else "Обычный VPN"
-    lines.append("")
-    if _active(customer):
-        lines.append(f"Тариф: {tier_name}")
-    lines.extend(["Сервер: 🇳🇱 Нидерланды", "Подключения: XHTTP · gRPC · VLESS"])
+        lines.append("Подписка пока не оформлена")
+    lines.extend(["", "Выберите действие ниже."])
     return "\n".join(lines)
 
 
 def subscriptions_list(items: list[dict]) -> str:
     if not items:
-        return "<b>Подписки</b>\n\nУ вас пока нет подписок."
-    lines = ["<b>Ваши подписки</b>", ""]
-    for item in items:
-        status = item.get("status", "—")
-        expires = _format_date(item.get("expires_at"))
-        source = item.get("issued_by", "—")
+        return "<b>Мои подписки</b>\n\nПодписок пока нет."
+    lines = ["<b>Мои подписки</b>", ""]
+    for index, item in enumerate(items, start=1):
+        status = {
+            "active": "✅ активна",
+            "pending": "⏳ оформляется",
+            "suspended": "⛔ остановлена",
+            "expired": "⌛ истекла",
+            "cancelled": "❌ отменена",
+        }.get(item.get("status"), "—")
         lines.append(
-            f"<b>{html.escape(str(item.get('plan_code', '—')))}</b> · "
-            f"{html.escape(str(status))}\n"
-            f"До: <b>{expires}</b> · Источник: {html.escape(str(source))}"
+            f"<b>Подписка {index}</b> · {status}\n"
+            f"Доступ до: <b>{_format_date(item.get('expires_at'))}</b>"
         )
-    lines.append("\nНажмите кнопку подписки, чтобы скопировать ссылку.")
+    lines.append("\nНажмите нужную кнопку ниже, чтобы скопировать подписку.")
     return "\n\n".join(lines)
 
 
@@ -135,19 +133,16 @@ def public_payment_notice() -> str:
 def payment_accepted() -> str:
     return (
         "✅ <b>Оплата подтверждена</b>\n\n"
-        "Billing уже создаёт или продлевает доступ через Core. Готовая подписка "
-        "появится в этой карточке автоматически."
+        "Доступ оформляется. Готовая подписка появится здесь автоматически."
     )
 
 
 def payment_status(order: dict) -> str:
     status = order.get("status")
-    order_id = html.escape(str(order.get("order_id") or "—"))
     if status == "pending":
         return (
             "⏳ <b>Платёж пока ожидается</b>\n\n"
-            "Если вы уже оплатили, подождите несколько секунд и проверьте снова.\n"
-            f"Заказ: <code>{order_id}</code>"
+            "Если вы уже оплатили, подождите несколько секунд и проверьте снова."
         )
     if status == "canceled":
         return (
@@ -159,7 +154,7 @@ def payment_status(order: dict) -> str:
     if status == "active":
         return (
             "✅ <b>VPN-доступ активирован</b>\n\n"
-            "Ссылка подписки доступна в главном меню и в инструкции."
+            "Откройте раздел «Подписки», чтобы скопировать ссылку."
         )
     return "⚠️ Не удалось определить состояние платежа. Обратитесь в поддержку."
 
@@ -169,7 +164,7 @@ def subscription_ready(expires_at: str | None) -> str:
     return (
         "✅ <b>VPN-доступ готов</b>\n\n"
         f"Подписка активна до <b>{expiry}</b>.\n"
-        "Нажмите кнопку ниже, скопируйте ссылку и добавьте её в Happ или Anywhere."
+        "Скопируйте ссылку кнопкой ниже и добавьте её в Happ или Anywhere."
     )
 
 
@@ -324,6 +319,8 @@ def admin_prompt(action: str) -> str:
 
 def active_subscription_url(customer: dict | None) -> str | None:
     if not _active(customer):
+        return None
+    if int(customer.get("subscription_count", 1)) > 1:
         return None
     return customer.get("subscription_url") if customer else None
 

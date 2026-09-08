@@ -10,6 +10,7 @@ from balagan_bot.keyboards import (
     main_menu,
     payment,
     plan_buttons,
+    subscriptions,
     subscription_button,
     tier_buttons,
 )
@@ -23,6 +24,7 @@ from balagan_bot.texts import (
     partner_admin_help,
     partner_stats,
     public_payment_notice,
+    subscriptions_list,
 )
 from balagan_bot.texts import payment as payment_text
 
@@ -200,6 +202,38 @@ def test_active_main_menu_contains_native_copy_button() -> None:
     button = keyboard.inline_keyboard[0][0]
     assert button.text == "📋 Скопировать подписку"
     assert button.copy_text is not None
+
+
+def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> None:
+    customer = {
+        "subscription_url": "https://core.example/subscriptions/secret",
+        "subscription_count": 2,
+        "entitlement_status": "active",
+        "entitlement_expires_at": (datetime.now(UTC) + timedelta(days=30)).isoformat(),
+    }
+    assert active_subscription_url(customer) is None
+    items = [
+        {
+            "subscription_url": "https://core.example/subscriptions/one",
+            "status": "active",
+            "expires_at": "2026-12-01T00:00:00+00:00",
+        },
+        {
+            "subscription_url": "https://core.example/subscriptions/two",
+            "status": "active",
+            "expires_at": "2027-01-01T00:00:00+00:00",
+        },
+    ]
+    keyboard = subscriptions(items)
+    assert [row[0].text for row in keyboard.inline_keyboard] == [
+        "📋 Подписка 1",
+        "📋 Подписка 2",
+        "« Главное меню",
+    ]
+    rendered = subscriptions_list(items)
+    assert "Источник" not in rendered
+    assert "plan_code" not in rendered
+    assert "Подписка 1" in rendered
 
 
 def test_suspended_or_expired_customer_has_no_copy_button() -> None:

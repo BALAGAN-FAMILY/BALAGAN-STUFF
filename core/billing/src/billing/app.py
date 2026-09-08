@@ -452,6 +452,7 @@ def _customer(customer: Customer, *, include_private: bool = True) -> dict:
             else ("standard" if active else None)
         ),
         "has_subscription": bool(latest and latest.subscription_url),
+        "subscription_count": len(subscriptions),
     }
     if include_private:
         data["subscription_url"] = latest.subscription_url if latest else None

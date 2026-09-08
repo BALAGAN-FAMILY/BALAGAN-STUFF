@@ -55,13 +55,13 @@ def main_only() -> InlineKeyboardMarkup:
 
 def subscriptions(items: list[dict]) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
-    for item in items:
+    for index, item in enumerate(items, start=1):
         url = item.get("subscription_url")
         if url:
             rows.append(
                 [
                     InlineKeyboardButton(
-                        text=f"📋 {item.get('plan_code', 'Подписка')}",
+                        text=f"📋 Подписка {index}",
                         copy_text=CopyTextButton(text=url),
                     )
                 ]
