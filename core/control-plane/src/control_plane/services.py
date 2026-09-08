@@ -388,7 +388,7 @@ class CoreService:
         sequence = int(payload.get("sequence", 0))
         report = self.session.scalar(
             select(NodeReport).where(
-                NodeReport.node_id == node_id,
+                NodeReport.node_id == node.id,
                 NodeReport.report_type == "capability_report",
             )
         )
@@ -396,7 +396,7 @@ class CoreService:
             return
         if report is None:
             report = NodeReport(
-                node_id=node_id,
+                node_id=node.id,
                 report_type="capability_report",
                 sequence=sequence,
                 payload=payload,
@@ -414,7 +414,7 @@ class CoreService:
         existing = {
             item.instance_id: item
             for item in self.session.scalars(
-                select(InboundInstance).where(InboundInstance.node_id == node_id)
+                select(InboundInstance).where(InboundInstance.node_id == node.id)
             )
         }
         newly_ready: list[InboundInstance] = []
@@ -426,7 +426,7 @@ class CoreService:
             was_ready = inbound is not None and inbound.status == "ready"
             if inbound is None:
                 inbound = InboundInstance(
-                    node_id=node_id,
+                    node_id=node.id,
                     instance_id=instance_id,
                     inbound_type=str(raw["inbound_type"]),
                     profile=str(raw["profile"]),
@@ -457,14 +457,14 @@ class CoreService:
         sequence = int(payload.get("sequence", 0))
         report = self.session.scalar(
             select(NodeReport).where(
-                NodeReport.node_id == node_id, NodeReport.report_type == report_type
+                NodeReport.node_id == node.id, NodeReport.report_type == report_type
             )
         )
         if report is not None and sequence and sequence < report.sequence:
             return
         if report is None:
             report = NodeReport(
-                node_id=node_id,
+                node_id=node.id,
                 report_type=report_type,
                 sequence=sequence,
                 payload=payload,
@@ -493,7 +493,7 @@ class CoreService:
             raise InvalidTransition("traffic report counter_epoch is required")
         report = self.session.scalar(
             select(NodeReport).where(
-                NodeReport.node_id == node_id,
+                NodeReport.node_id == node.id,
                 NodeReport.report_type == "traffic_report",
             )
         )
@@ -507,7 +507,7 @@ class CoreService:
         inbounds = {
             inbound.instance_id: inbound
             for inbound in self.session.scalars(
-                select(InboundInstance).where(InboundInstance.node_id == node_id)
+                select(InboundInstance).where(InboundInstance.node_id == node.id)
             ).all()
         }
         seen: set[tuple[str, str]] = set()
@@ -518,12 +518,16 @@ class CoreService:
             user_id = raw.get("user_id")
             upload = raw.get("upload_bytes")
             download = raw.get("download_bytes")
-            key = (str(instance_id), str(user_id))
+            try:
+                database_user_id = int(user_id)
+            except (TypeError, ValueError):
+                continue
+            key = (str(instance_id), str(database_user_id))
             inbound = inbounds.get(str(instance_id))
             assignment = (
                 self.session.scalar(
                     select(UserAssignment.id).where(
-                        UserAssignment.user_id == str(user_id),
+                        UserAssignment.user_id == database_user_id,
                         UserAssignment.inbound_instance_id == inbound.id,
                         UserAssignment.actual_status != "deleted",
                     )
@@ -546,13 +550,13 @@ class CoreService:
             seen.add(key)
             counter = self.session.scalar(
                 select(TrafficCounter).where(
-                    TrafficCounter.user_id == str(user_id),
+                    TrafficCounter.user_id == database_user_id,
                     TrafficCounter.inbound_instance_id == inbound.id,
                 )
             )
             if counter is None:
                 counter = TrafficCounter(
-                    user_id=str(user_id),
+                    user_id=database_user_id,
                     inbound_instance_id=inbound.id,
                     last_upload_bytes=upload,
                     last_download_bytes=download,
@@ -577,7 +581,7 @@ class CoreService:
         if report is None:
             self.session.add(
                 NodeReport(
-                    node_id=node_id,
+                    node_id=node.id,
                     report_type="traffic_report",
                     sequence=sequence,
                     payload=payload,
@@ -621,7 +625,7 @@ class CoreService:
         except (TypeError, ValueError):
             raise NotFound("command not found for node") from None
         command = self.session.get(Command, command_id)
-        if command is None or command.node_id != node_id:
+        if command is None or command.node_id != int(node_id):
             raise NotFound("command not found for node")
         if (
             payload.get("status") == "accepted"
@@ -639,7 +643,7 @@ class CoreService:
         except (TypeError, ValueError):
             raise NotFound("command not found for node") from None
         command = self.session.get(Command, command_id)
-        if command is None or command.node_id != node_id:
+        if command is None or command.node_id != int(node_id):
             raise NotFound("command not found for node")
         if command.status in TERMINAL_COMMAND_STATES and command.result is not None:
             return command
@@ -666,7 +670,7 @@ class CoreService:
                 .where(
                     UserAssignment.user_id == command.user_id,
                     UserAssignment.user_generation == command.user_generation,
-                    InboundInstance.node_id == node_id,
+                    InboundInstance.node_id == node.id,
                 )
             ):
                 assignments[inbound.instance_id] = assignment
@@ -785,7 +789,7 @@ class CoreService:
                 InboundInstance,
                 UserAssignment.inbound_instance_id == InboundInstance.id,
             )
-            .where(InboundInstance.node_id == node_id)
+            .where(InboundInstance.node_id == node.id)
         ).all()
         return {
             "node_id": node.id,

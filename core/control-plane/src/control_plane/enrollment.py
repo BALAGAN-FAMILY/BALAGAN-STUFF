@@ -126,7 +126,7 @@ class EnrollmentAuthority:
             raise InvalidTransition("node is not active")
         now = utcnow()
         certificate = self._issue_certificate(
-            node_id, self._load_csr(request.csr_pem), now
+            node.id, self._load_csr(request.csr_pem), now
         )
         self.session.commit()
         return {
@@ -147,7 +147,7 @@ class EnrollmentAuthority:
 
     def _issue_certificate(
         self,
-        node_id: str,
+        node_id: int | str,
         csr: x509.CertificateSigningRequest,
         now: datetime,
     ) -> dict[str, str]:
@@ -178,7 +178,7 @@ class EnrollmentAuthority:
         )
         self.session.add(
             NodeCredential(
-                node_id=node_id,
+                node_id=int(node_id),
                 fingerprint=(
                     f"sha256:{certificate.fingerprint(hashes.SHA256()).hex()}"
                 ),

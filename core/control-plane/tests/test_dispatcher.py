@@ -39,7 +39,7 @@ def test_outbox_survives_offline_node_and_delivers_at_least_once(
     assert outbox is not None and outbox.status == "pending"
 
     gateway.connected = True
-    assert asyncio.run(dispatcher.dispatch_node(node_id)) == 1
+    assert asyncio.run(dispatcher.dispatch_node(str(node_id))) == 1
     assert gateway.messages[0]["type"] == "command"
     session.refresh(outbox)
     assert outbox.status == "delivered"

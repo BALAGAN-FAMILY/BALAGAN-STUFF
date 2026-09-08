@@ -16,9 +16,11 @@ class CommandDispatcher:
         self.session_factory = session_factory
         self.gateway = gateway
 
-    async def dispatch_node(self, node_id: str, limit: int = 100) -> int:
-        if not self.gateway.is_connected(node_id):
+    async def dispatch_node(self, node_id: int | str, limit: int = 100) -> int:
+        connection_node_id = str(node_id)
+        if not self.gateway.is_connected(connection_node_id):
             return 0
+        database_node_id = int(node_id)
         now = utcnow()
         sent = 0
         with self.session_factory() as session:
@@ -26,7 +28,7 @@ class CommandDispatcher:
                 select(CommandOutbox, Command)
                 .join(Command, CommandOutbox.command_id == Command.id)
                 .where(
-                    Command.node_id == node_id,
+                    Command.node_id == database_node_id,
                     CommandOutbox.status.in_(["pending", "delivered"]),
                     CommandOutbox.available_at <= now,
                     Command.status.not_in(["succeeded", "failed", "expired"]),
@@ -42,7 +44,7 @@ class CommandDispatcher:
                     command.status = "expired"
                     outbox.status = "completed"
                     continue
-                if not await self.gateway.send(node_id, command.payload):
+                if not await self.gateway.send(connection_node_id, command.payload):
                     break
                 command.status = "delivered"
                 command.attempt_count += 1

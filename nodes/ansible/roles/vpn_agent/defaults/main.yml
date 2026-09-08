@@ -5,6 +5,12 @@ vpn_agent_base_dir: /etc/vpn-agents
 vpn_agent_compose_dir: /opt/balagan/node
 vpn_agent_context_archive: /path/to/vpn-agent.tar.gz
 vpn_agent_image: balagan-vpn-agent:local
+xui_api_config_path: /opt/xui_api_config.json
+node_agent_image: balagan-node-agent:local
+node_agent_compose_dir: /opt/balagan/node
+node_agent_config_dir: /etc/balagan/node-agent
+node_agent_state_dir: /var/lib/balagan/node-agent
+node_agent_descriptor_dir: /etc/balagan/node-agent/inbounds.d
 vpn_agent_descriptor_dir: /etc/balagan/node-agent/inbounds.d
 vpn_agent_local_backend_url: http://127.0.0.1:9080
 vpn_agent_local_token_file: /etc/vpn-agents/secrets/node_agent_token

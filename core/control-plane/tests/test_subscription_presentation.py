@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import unquote
 
 from fastapi.testclient import TestClient
@@ -157,7 +157,7 @@ def test_subscription_endpoint_returns_happ_card_and_friendly_names(
     service, node_id, session = seeded_service(
         session_factory, "nl-grpc", "nl-xhttp-cdn"
     )
-    expiry = datetime(2026, 9, 5, 12, 0, tzinfo=UTC)
+    expiry = datetime.now(UTC) + timedelta(days=30)
     user, raw_token = service.create_user(expires_at=expiry)
     cdn_inbound = session.scalar(
         select(InboundInstance).where(InboundInstance.instance_id == "nl-xhttp-cdn")

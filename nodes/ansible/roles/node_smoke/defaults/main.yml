@@ -3,6 +3,7 @@ node_healthcheck_script_source: "{{ playbook_dir }}/../../ops/balagan-node-healt
 node_healthcheck_service_source: "{{ playbook_dir }}/../../ops/balagan-node-healthcheck.service"
 node_healthcheck_timer_source: "{{ playbook_dir }}/../../ops/balagan-node-healthcheck.timer"
 node_healthcheck_xui_config_path: /opt/xui_api_config.json
+vpn_agent_compose_dir: /opt/balagan/node
 node_healthcheck_required_public_ports:
   - 80
   - 443
