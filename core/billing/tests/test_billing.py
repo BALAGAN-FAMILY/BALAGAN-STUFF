@@ -304,6 +304,49 @@ def test_redacted_core_url_is_never_sent_as_subscription() -> None:
     engine.dispose()
 
 
+def test_redacted_core_url_reuses_previous_stable_subscription() -> None:
+    engine, sessions, provider = setup_billing()
+    stable_url = "https://core.example/subscriptions/stable"
+    with sessions() as session:
+        service = BillingService(session, provider)
+        customer = service.upsert_customer(123, None, "Renewing User")
+        session.add(
+            Subscription(
+                telegram_id=customer.telegram_id,
+                status="active",
+                plan_code="reg_m1",
+                subscription_url=stable_url,
+                expires_at=now_utc() + timedelta(days=30),
+                issued_by="admin",
+            )
+        )
+        session.commit()
+        order, _ = service.create_order(123, "reg_m1", "redacted-url-renewal")
+        service.confirm_test_payment(order.id, provider.token(order.id))
+
+    core = FakeCore()
+    core.user = CoreUser(
+        user_id=1,
+        status="active",
+        expires_at=now_utc() + timedelta(days=30),
+        subscription_url=(
+            "https://core.example/subscriptions/<stable-token-redacted>"
+        ),
+    )
+    assert process_one_job(sessions, core) is True
+    with sessions() as session:
+        stored = session.get(Order, order.id)
+        subscriptions = list(
+            session.scalars(
+                select(Subscription).order_by(Subscription.id)
+            )
+        )
+        assert stored is not None and stored.status == "active"
+        assert subscriptions[-1].status == "active"
+        assert subscriptions[-1].subscription_url == stable_url
+    engine.dispose()
+
+
 def test_worker_resumes_job_left_provisioning_by_restart() -> None:
     engine, sessions, provider = setup_billing()
     with sessions() as session:

@@ -600,6 +600,18 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
                 if any(code.startswith("reg_") for code in active_plan_codes)
                 else order.access_tier
             )
+            previous_subscription_url = session.scalar(
+                select(Subscription.subscription_url)
+                .where(
+                    Subscription.telegram_id == customer.telegram_id,
+                    Subscription.subscription_url.is_not(None),
+                    ~Subscription.subscription_url.contains(
+                        "<stable-token-redacted>"
+                    ),
+                )
+                .order_by(Subscription.id.desc())
+                .limit(1)
+            )
             core_user = core.get_user_by_telegram_id(customer.telegram_id)
             if core_user is None:
                 core_user = core.create_user(
@@ -615,12 +627,13 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
                     expires_at=target,
                     access_tier=effective_tier,
                 )
-            if not core_user.subscription_url or "<stable-token-redacted>" in (
-                core_user.subscription_url
-            ):
+            subscription_url = core_user.subscription_url
+            if subscription_url and "<stable-token-redacted>" in subscription_url:
+                subscription_url = previous_subscription_url
+            if not subscription_url:
                 raise BillingError("customer subscription URL is unavailable")
             subscription.expires_at = target
-            subscription.subscription_url = core_user.subscription_url
+            subscription.subscription_url = subscription_url
             subscription.issued_at = subscription.issued_at or now_utc()
             subscription.status = "active"
             order.status = "active"
