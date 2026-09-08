@@ -9,3 +9,4 @@
     - core_prepare
     - core_tls
     - core_deploy
+    - core_backup
