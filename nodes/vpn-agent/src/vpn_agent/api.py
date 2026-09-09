@@ -211,8 +211,16 @@ def create_app(settings: Settings, xui: XUIClient) -> FastAPI:
                     req.uuid,
                     flow=flow,
                 )
+            elif not bool(existing.get("enable", True)):
+                await asyncio.to_thread(
+                    xui.set_client_enabled,
+                    inbound.id,
+                    req.uuid,
+                    True,
+                )
             # POST /users идемпотентен (раздел 15 ТЗ): если клиент уже
-            # существовал, второго не создаём, просто отдаём его конфиг.
+            # существовал, второго не создаём, но upsert должен восстановить
+            # доступ после suspend, прежде чем отдавать его конфиг.
         except XUIConnectionError as exc:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)
