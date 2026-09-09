@@ -43,6 +43,8 @@ UUID и subscription URL. Background worker каждые 30 секунд пер�
 ## Безопасность границ
 
 - VPN traffic через Core не проходит.
+- PostgreSQL опубликован на хосте только через `127.0.0.1:5432`; внешние
+  интерфейсы порт `5432/tcp` не слушают.
 - Client configs хранятся как opaque Fernet ciphertext и расшифровываются
   только при выдаче подписки.
 - Private node keys никогда не поступают в Core; enrollment подписывает CSR.
