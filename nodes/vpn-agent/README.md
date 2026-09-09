@@ -8,6 +8,13 @@ Node Agent использует один generic adapter `legacy_vpn_agent_v0`; 
 Agent не знают XHTTP/CDN/gRPC parameters. Legacy heartbeat направляется в
 локальный compatibility endpoint Node Agent и не является источником состояния.
 
+В runtime готовый URI берётся из native endpoint 3x-ui
+`GET /panel/api/clients/links/{email}` — того же источника, который панель
+использует для Copy URL и QR. vpn-agent выбирает ссылку своего inbound по UUID,
+public port и transport type; если 3x-ui не вернул точное совпадение, команда
+завершается ошибкой и не публикует самостоятельно реконструированный URI.
+`uri_builder.py` остаётся golden-fixture генератором для контрактных тестов.
+
 Локальные тесты:
 
 ```bash

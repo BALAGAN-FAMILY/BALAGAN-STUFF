@@ -12,6 +12,11 @@ from vpn_agent.xui_client import XUINotFoundError
 
 UUID = "550e8400-e29b-41d4-a716-446655440000"
 TOKEN = "bt-secret"
+PANEL_URI = (
+    f"vless://{UUID}@amst1.balaganet.site:443?encryption=none&"
+    "extra=%7B%22mode%22%3A%22packet-up%22%7D&host=&mode=packet-up&"
+    "path=%2Fapi-test&security=none&type=xhttp#native-panel-link"
+)
 
 
 def _write_yaml(path: Path, data: dict) -> None:
@@ -73,7 +78,9 @@ def settings(tmp_path: Path) -> Settings:
 
 @pytest.fixture
 def xui_mock() -> MagicMock:
-    return MagicMock()
+    mock = MagicMock()
+    mock.get_client_links.return_value = [PANEL_URI]
+    return mock
 
 
 @pytest.fixture
@@ -113,8 +120,9 @@ def test_create_user_new_client(client, xui_mock):
     body = resp.json()
     assert body["success"] is True
     assert body["uuid"] == UUID
-    assert body["config"].startswith("vless://")
+    assert body["config"] == PANEL_URI
     xui_mock.add_client.assert_called_once_with(14, UUID, flow=None)
+    xui_mock.get_client_links.assert_called_once_with(UUID)
 
 
 def test_create_user_is_idempotent(client, xui_mock):
@@ -124,6 +132,7 @@ def test_create_user_is_idempotent(client, xui_mock):
     assert resp.status_code == 200
     xui_mock.add_client.assert_not_called()
     xui_mock.set_client_enabled.assert_not_called()
+    xui_mock.get_client_links.assert_called_once_with("x")
 
 
 def test_create_user_reenables_existing_disabled_client(client, xui_mock):
@@ -185,7 +194,38 @@ def test_get_user_config_regenerates_from_current_inbound(client, xui_mock):
     xui_mock.find_client.return_value = {"id": UUID, "email": "u1", "enable": True}
     resp = client.get(f"/users/{UUID}/config", headers=auth_headers())
     assert resp.status_code == 200
-    assert "amst1.balaganet.site" in resp.json()["config"]
+    assert resp.json()["config"] == PANEL_URI
+    xui_mock.get_client_links.assert_called_once_with("u1")
+
+
+def test_get_user_config_selects_current_inbound_from_all_panel_links(
+    client, xui_mock
+):
+    xui_mock.find_client.return_value = {"id": UUID, "email": "u1", "enable": True}
+    xui_mock.get_client_links.return_value = [
+        f"vless://{UUID}@amst1.balaganet.site:10443?type=tcp#other",
+        PANEL_URI,
+        f"vless://{UUID}@amst1.balaganet.site:9443?type=grpc#other",
+    ]
+
+    resp = client.get(f"/users/{UUID}/config", headers=auth_headers())
+
+    assert resp.status_code == 200
+    assert resp.json()["config"] == PANEL_URI
+
+
+def test_get_user_config_fails_instead_of_publishing_a_different_inbound(
+    client, xui_mock
+):
+    xui_mock.find_client.return_value = {"id": UUID, "email": "u1", "enable": True}
+    xui_mock.get_client_links.return_value = [
+        f"vless://{UUID}@amst1.balaganet.site:10443?type=tcp#other"
+    ]
+
+    resp = client.get(f"/users/{UUID}/config", headers=auth_headers())
+
+    assert resp.status_code == 502
+    assert "share link" in resp.json()["detail"]
 
 
 def test_info_endpoint(client):

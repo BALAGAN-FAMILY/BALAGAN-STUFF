@@ -10,6 +10,10 @@ Subscription endpoint добавляет стандартное оформлен
 Параметры задаются через `BALAGAN_CORE_SUBSCRIPTION_*`; формат и ограничения
 описаны в `docs/subscription.md`.
 
+Профили выдаются в стабильном порядке: TCP+Reality, XHTTP direct, gRPC, затем
+XHTTP CDN. В fragment отображается transport (`Reality`, `XHTTP`, `gRPC`), но
+Core не меняет ни одного connection parameter в opaque URI от ноды.
+
 ## Entitlement lifecycle
 
 Core хранит абсолютный `users.expires_at`. Создание пользователя принимает

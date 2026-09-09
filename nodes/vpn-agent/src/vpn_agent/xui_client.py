@@ -21,6 +21,7 @@ cookie-based сессию, полученную через POST /login. Здес
   POST /panel/api/inbounds/addClient
   POST /panel/api/inbounds/{id}/delClient/{clientId}
   POST /panel/api/inbounds/updateClient/{clientId}
+  GET  /panel/api/clients/links/{email}
 """
 
 from __future__ import annotations
@@ -155,6 +156,19 @@ class XUIClient:
             if client.get("id") == uuid:
                 return client
         return None
+
+    def get_client_links(self, email: str) -> list[str]:
+        """Return the native 3x-ui share links used by Copy URL and QR."""
+
+        encoded_email = quote(email, safe="")
+        data = self._request("GET", f"/panel/api/clients/links/{encoded_email}")
+        obj = data.get("obj", data) if isinstance(data, dict) else data
+        if not isinstance(obj, list) or not all(isinstance(item, str) for item in obj):
+            raise XUIAPIError(
+                "x-ui вернул некорректный список client share links",
+                body=data,
+            )
+        return obj
 
     def list_client_traffic(self, inbound_id: int) -> list[dict[str, Any]]:
         """Return non-negative absolute counters keyed by the client UUID.

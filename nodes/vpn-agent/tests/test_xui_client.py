@@ -89,6 +89,26 @@ def test_find_client_parses_settings_string(client, requests_mock):
     assert not_found is None
 
 
+def test_get_client_links_returns_native_share_links(client, requests_mock):
+    links = ["vless://uuid-1@node.example:10443?type=tcp#native"]
+    requests_mock.get(
+        _url("/panel/api/clients/links/user%20one%40example.com"),
+        json={"success": True, "obj": links},
+    )
+
+    assert client.get_client_links("user one@example.com") == links
+
+
+def test_get_client_links_rejects_malformed_response(client, requests_mock):
+    requests_mock.get(
+        _url("/panel/api/clients/links/u1"),
+        json={"success": True, "obj": {"unexpected": "shape"}},
+    )
+
+    with pytest.raises(XUIAPIError, match="некорректный список"):
+        client.get_client_links("u1")
+
+
 def test_list_client_traffic_joins_stats_to_uuid_and_clamps_negative_values(
     client, requests_mock
 ):

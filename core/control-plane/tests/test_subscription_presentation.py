@@ -51,9 +51,9 @@ def test_happ_labels_are_stable_and_connection_parameters_are_unchanged() -> Non
     )
 
     assert [unquote(item.rpartition("#")[2]) for item in rendered] == [
-        "🇳🇱 Нидерланды-1",
+        "🇳🇱 Нидерланды-1 · gRPC",
         "🇳🇱 Белые списки",
-        "🇳🇱 Нидерланды-2",
+        "🇳🇱 Нидерланды-2 · Reality",
     ]
     assert [item.partition("#")[0] for item in rendered] == [
         item.partition("#")[0] for item in (entry.content for entry in entries)
@@ -155,7 +155,7 @@ def test_subscription_endpoint_returns_happ_card_and_friendly_names(
     session_factory, settings, engine
 ) -> None:
     service, node_id, session = seeded_service(
-        session_factory, "nl-grpc", "nl-xhttp-cdn"
+        session_factory, "nl-grpc", "nl-xhttp-cdn", "nl-vless-tcp"
     )
     expiry = datetime.now(UTC) + timedelta(days=30)
     user, raw_token = service.create_user(expires_at=expiry)
@@ -164,12 +164,25 @@ def test_subscription_endpoint_returns_happ_card_and_friendly_names(
     )
     assert cdn_inbound is not None
     cdn_inbound.profile = "xhttp-cdn"
+    grpc_inbound = session.scalar(
+        select(InboundInstance).where(InboundInstance.instance_id == "nl-grpc")
+    )
+    assert grpc_inbound is not None
+    grpc_inbound.profile = "grpc"
+    tcp_inbound = session.scalar(
+        select(InboundInstance).where(
+            InboundInstance.instance_id == "nl-vless-tcp"
+        )
+    )
+    assert tcp_inbound is not None
+    tcp_inbound.profile = "vless-tcp"
     session.commit()
     command = session.scalar(select(Command).where(Command.user_id == user.id))
     assert command is not None
     uris = {
         "nl-grpc": "vless://uuid@node.example:9443?type=grpc#nl-grpc",
         "nl-xhttp-cdn": "vless://uuid@cdn.example:443?type=xhttp#dura",
+        "nl-vless-tcp": "vless://uuid@node.example:10443?type=tcp#nl-vless-tcp",
     }
     configs = []
     effects = []
@@ -228,4 +241,8 @@ def test_subscription_endpoint_returns_happ_card_and_friendly_names(
         for line in response.text.splitlines()
         if line
     ]
-    assert labels == ["🇳🇱 Нидерланды-1", "🇳🇱 Белые списки"]
+    assert labels == [
+        "🇳🇱 Нидерланды-1 · Reality",
+        "🇳🇱 Нидерланды-2 · gRPC",
+        "🇳🇱 Белые списки",
+    ]

@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.orm import Session
 
 from .crypto import ConfigCipher
@@ -34,6 +34,12 @@ SUCCESS_EFFECTS = frozenset(
     {"applied", "disabled", "enabled", "deleted", "already_absent"}
 )
 VALID_ACCESS_TIERS = frozenset({"standard", "regions"})
+SUBSCRIPTION_PROFILE_ORDER = {
+    "vless-tcp": 0,
+    "xhttp-direct": 1,
+    "grpc": 2,
+    "xhttp-cdn": 3,
+}
 
 
 class DomainError(RuntimeError):
@@ -768,7 +774,18 @@ class CoreService:
                 UserAssignment.user_generation == user.generation,
                 ClientConfig.published.is_(True),
             )
-            .order_by(Node.name, InboundInstance.instance_id, ClientConfig.id)
+            .order_by(
+                case(
+                    *(
+                        (InboundInstance.profile == profile, priority)
+                        for profile, priority in SUBSCRIPTION_PROFILE_ORDER.items()
+                    ),
+                    else_=100,
+                ),
+                Node.name,
+                InboundInstance.instance_id,
+                ClientConfig.id,
+            )
         ).all()
         return user, [
             SubscriptionEntry(

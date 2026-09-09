@@ -34,6 +34,12 @@ PRIVATE_NETWORKS = (
     "255.255.255.255",
 )
 
+PROFILE_LABELS = {
+    "vless-tcp": "Reality",
+    "xhttp-direct": "XHTTP",
+    "grpc": "gRPC",
+}
+
 
 def render_happ_contents(
     entries: list[SubscriptionEntry],
@@ -58,6 +64,8 @@ def render_happ_contents(
         else:
             regular_number += 1
             label = f"{country_flag} {country_name}-{regular_number}"
+            if transport := PROFILE_LABELS.get(entry.profile):
+                label = f"{label} · {transport}"
         rendered.append(_replace_uri_label(entry.content, label))
     return rendered
 
