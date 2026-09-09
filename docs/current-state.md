@@ -295,6 +295,13 @@ generic adapter contract и capability report.
   `connected` и синхронизированной на revision `84/84`; VPN UUID, inbound и
   пользовательские конфигурации не менялись. Штатное окно renewal — семь дней,
   срок выпуска Core — 30 дней.
+- 9 сентября vpn-agent переведён на native share endpoint 3x-ui, используемый
+  панелью для Copy URL и QR. После адресного refresh три URI тестового
+  пользователя совпали с 3x-ui по всем connection parameters; Core изменил
+  только читаемые fragment labels и выдал TCP+Reality первым. Отдельный Xray
+  probe из этой subscription-ссылки получил HTTP `204` через VPN-ноду.
+  PostgreSQL Core одновременно опубликован на хосте только через
+  `127.0.0.1:5432`; данные в именованном volume и обе базы сохранены.
 
 Обезличенные fixtures из `contracts/fixtures` по-прежнему имеют отметку
 `HAPP_IMPORT_NOT_VERIFIED`: проверка реального клиента относится только к URI,
