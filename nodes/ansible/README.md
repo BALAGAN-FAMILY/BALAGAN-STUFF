@@ -23,8 +23,17 @@ loopback ports и создаёт descriptors для единого Node Agent.
 
 Одна нода использует одно DNS-имя. Сайт занимает `443/tcp`, публичная панель
 3x-ui — `2053/tcp`, XHTTP direct — `8443/tcp`, gRPC TLS — `9443/tcp`, VLESS
-TCP+REALITY — `10443/tcp`. Внутренний HTTP x-ui доступен только на
+TCP+REALITY — `10443/tcp`, Hysteria2 TLS — `5443/udp`, Trojan gRPC TLS —
+`6443/tcp`. Внутренний HTTP x-ui доступен только на
 `127.0.0.1:2054`; CDN-профиль по умолчанию выключен.
+
+Все пять пользовательских профилей описываются в приватном `node.yml` и
+идемпотентно создаются ролью `xui_inbounds`. Для Hysteria2 роль генерирует и
+сохраняет salamander password в закрытом state-файле, а для Trojan — стабильное
+случайное имя gRPC service. Эти значения повторно используются при следующих
+запусках Ansible и не попадают в Git. Legacy adapter использует UUID Core как
+`auth` Hysteria2 или `password` Trojan и получает итоговую ссылку через native
+share API 3x-ui.
 
 Из архива `vpn-ansible (1).zip` добавлена отдельная роль `xhttp_proxy` для
 CDN/XHTTP reverse proxy. Она принимает только loopback upstreams, не содержит

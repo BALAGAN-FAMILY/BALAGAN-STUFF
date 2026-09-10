@@ -151,6 +151,29 @@ def test_add_client_sends_expected_payload(client, requests_mock):
     assert sent["clients"][0]["enable"] is True
 
 
+@pytest.mark.parametrize(
+    ("protocol", "credential_key"),
+    [("trojan", "password"), ("hysteria", "auth")],
+)
+def test_add_client_uses_protocol_credential(client, requests_mock, protocol, credential_key):
+    requests_mock.post(_url("/panel/api/inbounds/addClient"), json={"success": True})
+    client.add_client(5, "uuid-1", protocol=protocol)
+
+    sent = json.loads(requests_mock.last_request.json()["settings"])
+    assert sent["clients"][0][credential_key] == "uuid-1"
+    assert "id" not in sent["clients"][0]
+
+
+@pytest.mark.parametrize("credential_key", ["auth", "password"])
+def test_find_client_supports_non_vless_credentials(client, requests_mock, credential_key):
+    settings = json.dumps({"clients": [{credential_key: "uuid-1", "email": "u1"}]})
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={"success": True, "obj": {"id": 5, "settings": settings}},
+    )
+    assert client.find_client(5, "uuid-1")[credential_key] == "uuid-1"
+
+
 def test_add_client_passes_vision_flow(client, requests_mock):
     requests_mock.post(_url("/panel/api/inbounds/addClient"), json={"success": True})
     client.add_client(5, "uuid-1", flow="xtls-rprx-vision")

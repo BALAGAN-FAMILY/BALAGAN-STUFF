@@ -5,6 +5,9 @@ node_public_data_ports:
   - 8443
   - 9443
   - 10443
+  - 6443
+node_public_udp_ports:
+  - 5443
 node_public_management_ports:
   - 2053
 node_base_packages:

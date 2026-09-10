@@ -1,0 +1,21 @@
+{{ ansible_managed | comment }}
+inbound:
+  id: {{ agent.inbound.id }}
+  protocol: "hysteria"
+  listen:
+    host: {{ agent.inbound.listen.host | to_json }}
+    port: {{ agent.inbound.listen.port }}
+  public:
+    host: {{ agent.inbound.public.host | to_json }}
+    port: {{ agent.inbound.public.port }}
+  network: "hysteria"
+  security: "tls"
+  hysteria:
+    version: {{ agent.inbound.hysteria.version }}
+    udp_idle_timeout: {{ agent.inbound.hysteria.udp_idle_timeout }}
+    salamander_password: {{ agent.inbound.hysteria.salamander_password | to_json }}
+  tls:
+    sni: {{ agent.inbound.tls.sni | to_json }}
+  client:
+    alpn: "h3"
+    fingerprint: {{ agent.inbound.client.fingerprint | to_json }}

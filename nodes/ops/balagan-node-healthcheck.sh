@@ -6,7 +6,8 @@ xray_config="${BALAGAN_XRAY_CONFIG:-/usr/local/x-ui/bin/config.json}"
 compose_file="${BALAGAN_NODE_COMPOSE_FILE:-/opt/balagan/node/docker-compose.yml}"
 vpn_agent_services="${BALAGAN_VPN_AGENT_SERVICES:-vpn_agent_xhttp_direct vpn_agent_grpc vpn_agent_vless_tcp}"
 vpn_agent_health_urls="${BALAGAN_VPN_AGENT_HEALTH_URLS:-http://127.0.0.1:9101/health http://127.0.0.1:9103/health http://127.0.0.1:9104/health}"
-required_data_ports="${BALAGAN_REQUIRED_DATA_PORTS:-8443 9443 10443}"
+required_tcp_data_ports="${BALAGAN_REQUIRED_TCP_DATA_PORTS:-8443 9443 10443 6443}"
+required_udp_data_ports="${BALAGAN_REQUIRED_UDP_DATA_PORTS:-5443}"
 required_public_ports="${BALAGAN_REQUIRED_PUBLIC_PORTS:-80 443 2053}"
 node_domain="${BALAGAN_NODE_DOMAIN:-}"
 panel_path="${BALAGAN_PANEL_PATH:-}"
@@ -38,9 +39,16 @@ done
 
 "$xray_binary" run -test -config "$xray_config" >/dev/null
 
-for port in $required_data_ports; do
+for port in $required_tcp_data_ports; do
   if ! ss -lntH | awk '{print $4}' | grep -Eq "(^|:)${port}$"; then
     echo "Required data-plane listener is missing on port ${port}" >&2
+    exit 1
+  fi
+done
+
+for port in $required_udp_data_ports; do
+  if ! ss -lnuH | awk '{print $5}' | grep -Eq "(^|:)${port}$"; then
+    echo "Required UDP data-plane listener is missing on port ${port}" >&2
     exit 1
   fi
 done

@@ -73,6 +73,8 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
         "xhttp-cdn": "xhttp-cdn.json",
         "grpc": "grpc.json",
         "vless-tcp": "vless-tcp.json",
+        "hysteria2": "hysteria2.json",
+        "trojan-grpc": "trojan-grpc.json",
     }
     token_file = tmp_path / "secrets/node_agent_token"
     token_file.parent.mkdir(parents=True)
@@ -126,6 +128,7 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
             )
         )
         assert parsed.username == golden["uuid"]
+        assert parsed.scheme == golden["expected"]["scheme"]
         assert parsed.hostname == golden["expected"]["hostname"]
         assert parsed.port == golden["expected"]["port"]
         for key, value in golden["expected"]["query"].items():
@@ -183,6 +186,13 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
             assert query["fp"] == ["qq"]
             assert inbound_document["inbound"]["reality"]["fingerprint"] == "qq"
             assert inbound_document["inbound"]["client"]["fingerprint"] == "qq"
+        if agent["profile"] == "hysteria2":
+            assert inbound_document["inbound"]["listen"]["port"] == 5443
+            assert query["obfs"] == ["salamander"]
+            assert query["obfs-password"] == ["synthetic-salamander-password"]
+        if agent["profile"] == "trojan-grpc":
+            assert inbound_document["inbound"]["listen"]["port"] == 6443
+            assert query["serviceName"] == ["balagan-trojan-grpc"]
 
 
 def test_grpc_tls_template_contains_sni() -> None:

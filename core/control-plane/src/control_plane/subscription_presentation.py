@@ -38,6 +38,8 @@ PROFILE_LABELS = {
     "vless-tcp": "Reality",
     "xhttp-direct": "XHTTP",
     "grpc": "gRPC",
+    "hysteria2": "Hysteria2",
+    "trojan-grpc": "Trojan gRPC",
 }
 
 
@@ -151,7 +153,7 @@ def build_happ_routing_link(
 
 
 def _replace_uri_label(content: str, label: str) -> str:
-    if not content.startswith("vless://"):
+    if not content.startswith(("vless://", "trojan://", "hysteria2://")):
         return content
     base, _, _old_fragment = content.partition("#")
     return f"{base}#{quote(label, safe='')}"

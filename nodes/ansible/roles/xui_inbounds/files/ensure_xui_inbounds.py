@@ -172,6 +172,25 @@ def _reality_material(
     }
 
 
+def _hysteria_material(
+    instance: dict[str, Any],
+    existing_stream: dict[str, Any],
+    saved: dict[str, Any],
+) -> dict[str, str]:
+    declared = (instance["inbound"].get("hysteria") or {}).get("salamander_password")
+    finalmask = existing_stream.get("finalmask") or {}
+    udp_masks = finalmask.get("udp") or []
+    existing_password = None
+    for mask in udp_masks:
+        if mask.get("type") == "salamander":
+            existing_password = (mask.get("settings") or {}).get("password")
+            break
+    password = declared or existing_password or saved.get("salamander_password")
+    if not password:
+        password = secrets.token_urlsafe(24)
+    return {"salamander_password": str(password)}
+
+
 def _build_stream(
     instance: dict[str, Any],
     existing_stream: dict[str, Any],
@@ -212,6 +231,22 @@ def _build_stream(
         resolved["service_name"] = str(service_name)
     elif network == "tcp":
         stream["tcpSettings"] = {"acceptProxyProtocol": False, "header": {"type": "none"}}
+    elif network == "hysteria":
+        hysteria = inbound.get("hysteria") or {}
+        material = _hysteria_material(instance, existing_stream, saved)
+        stream["hysteriaSettings"] = {
+            "version": int(hysteria.get("version", 2)),
+            "udpIdleTimeout": int(hysteria.get("udp_idle_timeout", 60)),
+        }
+        stream["finalmask"] = {
+            "udp": [
+                {
+                    "type": "salamander",
+                    "settings": {"password": material["salamander_password"]},
+                }
+            ]
+        }
+        resolved.update(material)
     else:
         raise EnsureError(f"unsupported network: {network}")
 
@@ -279,7 +314,7 @@ def _build_stream(
                     "buildChain": False,
                 }
             ],
-            "alpn": ["h2"] if network == "grpc" else ["h2", "http/1.1"],
+            "alpn": ["h3"] if network == "hysteria" else (["h2"] if network == "grpc" else ["h2", "http/1.1"]),
             "settings": {"fingerprint": client_fingerprint},
         }
     elif security != "none":
@@ -312,6 +347,13 @@ def _managed_signature(inbound: dict[str, Any]) -> dict[str, Any]:
         }
     elif network == "tcp":
         signature["transport"] = {"header": "none"}
+    elif network == "hysteria":
+        settings = stream.get("hysteriaSettings") or {}
+        signature["transport"] = {
+            "version": settings.get("version"),
+            "udpIdleTimeout": settings.get("udpIdleTimeout"),
+            "finalmask": copy.deepcopy(stream.get("finalmask") or {}),
+        }
     sockopt = stream.get("sockopt") or {}
     signature["sockopt"] = {
         "trustedXForwardedFor": list(sockopt.get("trustedXForwardedFor") or []),
@@ -350,9 +392,13 @@ def _payload(
     inbound = instance["inbound"]
     existing_settings = _as_object(existing.get("settings")) if existing else {}
     existing_settings.setdefault("clients", [])
-    existing_settings.setdefault("decryption", "none")
-    existing_settings.setdefault("encryption", "none")
-    existing_settings.setdefault("fallbacks", [])
+    protocol = str(inbound.get("protocol", "vless"))
+    if protocol == "vless":
+        existing_settings.setdefault("decryption", "none")
+        existing_settings.setdefault("encryption", "none")
+        existing_settings.setdefault("fallbacks", [])
+    elif protocol == "hysteria":
+        existing_settings["version"] = 2
     listen_host = str(inbound["listen"]["host"])
     return {
         "up": int((existing or {}).get("up") or 0),
@@ -364,7 +410,7 @@ def _payload(
         "trafficReset": "never",
         "listen": "" if listen_host in {"0.0.0.0", "::"} else listen_host,
         "port": int(inbound["listen"]["port"]),
-        "protocol": str(inbound.get("protocol", "vless")),
+        "protocol": protocol,
         "settings": json.dumps(existing_settings, separators=(",", ":")),
         "streamSettings": json.dumps(stream, separators=(",", ":")),
         "tag": str((existing or {}).get("tag") or f"balagan-{instance['instance_id']}"),
@@ -465,6 +511,8 @@ def ensure(
             reality.pop("private_key", None)
         if resolved["inbound"]["network"] == "grpc":
             resolved["inbound"].setdefault("grpc", {})["service_name"] = material["service_name"]
+        if resolved["inbound"]["network"] == "hysteria":
+            resolved["inbound"].setdefault("hysteria", {})["salamander_password"] = material["salamander_password"]
         new_state["instances"][instance_id] = material
         resolved_instances.append(resolved)
     return changed, resolved_instances, new_state

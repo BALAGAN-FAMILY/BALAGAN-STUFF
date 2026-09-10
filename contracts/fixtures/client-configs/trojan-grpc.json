@@ -1,0 +1,20 @@
+{
+  "verification_status": "HAPP_IMPORT_NOT_VERIFIED",
+  "profile": "trojan-grpc",
+  "uuid": "00000000-0000-4000-8000-000000000001",
+  "expected": {
+    "scheme": "trojan",
+    "hostname": "node.example",
+    "port": 6443,
+    "fragment": "test-trojan-grpc",
+    "query": {
+      "type": "grpc",
+      "security": "tls",
+      "sni": "node.example",
+      "serviceName": "balagan-trojan-grpc",
+      "mode": "gun",
+      "alpn": "h2",
+      "fp": "firefox"
+    }
+  }
+}

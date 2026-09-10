@@ -11,7 +11,9 @@
 - `Core` размещается на отдельном сервере. На старте одна инсталляция Core и PostgreSQL, без HA.
 - Чистый имеющийся сервер используется как первая VPN-нода.
 - Каждый активный пользователь должен присутствовать на всех активных нодах и во всех включённых inbound instances.
-- MVP-inbound’ы на каждой ноде: XHTTP direct, XHTTP через CDN/reverse proxy и gRPC.
+- Базовые inbound’ы на каждой ноде: XHTTP direct, gRPC TLS, VLESS TCP+Reality,
+  Hysteria2 TLS и Trojan gRPC TLS. XHTTP через CDN/reverse proxy остаётся
+  дополнительным профилем и включается отдельно.
 - CDN — профиль/вариант XHTTP, но отдельный `inbound_instance`, потому что у него отдельные public endpoint и параметры.
 - Создание, блокировка и восстановление пользователя распространяются практически мгновенно.
 - Доставка at-least-once: неуспешные назначения повторяются с backoff; каждые 6 часов Core повторно проверяет pending/failed assignments.
@@ -75,7 +77,9 @@ VPN-трафик не проходит через Core. Управляющие A
 | Ansible | bootstrap, конфигурационные файлы, Docker Compose для агентов, systemd для x-ui и системных служб | Git/Ansible inventory + Vault |
 | Subscription API | отдача уже опубликованных конфигураций по стабильному token | PostgreSQL/read cache |
 
-Core не знает параметров `xhttp`, `grpc` или CDN на уровне бизнес-кода и не строит `vless://`. Он хранит полученную готовую конфигурацию как opaque string с метаданными.
+Core не знает параметров `xhttp`, `grpc`, `hysteria` или CDN на уровне бизнес-кода
+и не строит клиентские URI. Он хранит полученную готовую конфигурацию как opaque
+string с метаданными.
 
 ## 5. Как существующий `vpn-agent 0.1.0` встраивается без переписывания
 

@@ -203,6 +203,13 @@ class TlsParams:
 
 
 @dataclass(frozen=True)
+class HysteriaParams:
+    version: int = 2
+    udp_idle_timeout: int = 60
+    salamander_password: str | None = None
+
+
+@dataclass(frozen=True)
 class ClientParams:
     flow: str | None = None
     security: str | None = None
@@ -228,6 +235,7 @@ class InboundConfig:
     reality: RealityParams | None = None
     xhttp: XHttpParams | None = None
     grpc: GrpcParams | None = None
+    hysteria: HysteriaParams | None = None
     tls: TlsParams | None = None
     client: ClientParams | None = None
 
@@ -334,6 +342,17 @@ class InboundConfig:
             t = inbound["tls"]
             tls = TlsParams(sni=_require_str(t, "sni", path, prefix="inbound.tls."))
 
+        hysteria = None
+        if "hysteria" in inbound:
+            h = inbound["hysteria"]
+            hysteria = HysteriaParams(
+                version=int(h.get("version", 2)),
+                udp_idle_timeout=int(h.get("udp_idle_timeout", 60)),
+                salamander_password=_optional_str(
+                    h, "salamander_password", path, prefix="inbound.hysteria."
+                ),
+            )
+
         client = None
         if "client" in inbound:
             c = inbound["client"] or {}
@@ -381,6 +400,8 @@ class InboundConfig:
             raise ConfigError(f"{path}: network=xhttp требует секцию inbound.xhttp")
         if network == "grpc" and grpc is None:
             raise ConfigError(f"{path}: network=grpc требует секцию inbound.grpc")
+        if network == "hysteria" and hysteria is None:
+            raise ConfigError(f"{path}: network=hysteria требует секцию inbound.hysteria")
         if security == "reality" and reality is None:
             raise ConfigError(
                 f"{path}: security=reality требует секцию inbound.reality"
@@ -396,6 +417,7 @@ class InboundConfig:
             reality=reality,
             xhttp=xhttp,
             grpc=grpc,
+            hysteria=hysteria,
             tls=tls,
             client=client,
         )
