@@ -180,6 +180,9 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
         if agent["profile"] == "vless-tcp":
             assert inbound_document["inbound"]["listen"]["port"] == 10443
             assert query["flow"] == ["xtls-rprx-vision"]
+            assert query["fp"] == ["chrome"]
+            assert inbound_document["inbound"]["reality"]["fingerprint"] == "chrome"
+            assert inbound_document["inbound"]["client"]["fingerprint"] == "chrome"
 
 
 def test_grpc_tls_template_contains_sni() -> None:

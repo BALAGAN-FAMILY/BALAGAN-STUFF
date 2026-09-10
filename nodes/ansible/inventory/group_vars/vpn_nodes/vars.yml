@@ -156,12 +156,12 @@ vpn_agent_instances:
         tcpUserTimeout: 30000
       reality:
         sni: sni.example
-        fingerprint: firefox
+        fingerprint: chrome
         public_key: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
         short_id: fedcba9876543210
       client:
         flow: xtls-rprx-vision
-        fingerprint: firefox
+        fingerprint: chrome
 
 xhttp_proxy_enabled: false
 xhttp_proxy_origin_alias_enabled: false

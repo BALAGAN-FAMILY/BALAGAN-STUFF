@@ -88,8 +88,8 @@ vpn_agent_instances:
         tcpUserTimeout: 30000
       reality:
         sni: replace-with-allowed-reality-target.example
-        fingerprint: firefox
-      client: {flow: xtls-rprx-vision, fingerprint: firefox}
+        fingerprint: chrome
+      client: {flow: xtls-rprx-vision, fingerprint: chrome}
 
   - instance_id: xhttp-cdn
     service_id: xhttp-cdn

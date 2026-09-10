@@ -66,10 +66,10 @@
 - REALITY target `vkvideo.ru` проверен на TLS 1.3, ALPN `h2`, изолированном
   REALITY-контуре и обоих live-inbound. Перед расширением fleet остаётся
   observation window; Ansible блокирует rollout цели без TLS 1.3/H2.
-- Canary-подписки публикуют `fp=firefox` для XHTTP, gRPC и TCP. На TCP
-  `10443/tcp` сохранён `flow=xtls-rprx-vision`; VPN по-прежнему не использует
-  `443/tcp`. Повторный импорт и подключение актуальным Happ после смены
-  fingerprint ещё не подтверждены оператором.
+- Canary-подписки публикуют `fp=firefox` для XHTTP и gRPC, а TCP использует
+  `fp=chrome`. На TCP `10443/tcp` сохранён `flow=xtls-rprx-vision`; VPN
+  по-прежнему не использует `443/tcp`. Повторный импорт и подключение
+  актуальным Happ после смены fingerprint ещё не подтверждены оператором.
 - Нужны реальный Wi-Fi/LTE handoff test, observation window и только затем
   последовательное расширение fleet
   (`serial: 1`, `max_fail_percentage: 0`). Реальный rollback playbook уже

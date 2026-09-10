@@ -261,8 +261,8 @@ generic adapter contract и capability report.
 - Автоматический reconciler хранит серверную Reality-цель в актуальном поле
   `realitySettings.target`, поэтому `vkvideo.ru:443` виден в 3x-ui. Legacy-поле
   `dest` мигрировано без ротации private key, short ID, UUID или клиентов.
-- Для совместимости с Happ во всех четырёх опубликованных URI выбран uTLS
-  fingerprint `firefox`. TCP-профиль сохраняет `xtls-rprx-vision` на
+- Для XHTTP и gRPC опубликован uTLS fingerprint `firefox`. TCP-профиль
+  использует более совместимый `chrome` и сохраняет `xtls-rprx-vision` на
   `10443/tcp`; XHTTP и gRPC не получают несовместимый для них `flow`, а
   `443/tcp` обслуживает сайт и отдельный CDN path. CDN и gRPC проверены в Happ;
   повторная клиентская проверка остаётся обязательной для XHTTP direct и TCP.
@@ -302,6 +302,10 @@ generic adapter contract и capability report.
   probe из этой subscription-ссылки получил HTTP `204` через VPN-ноду.
   PostgreSQL Core одновременно опубликован на хосте только через
   `127.0.0.1:5432`; данные в именованном volume и обе базы сохранены.
+- 10 сентября TCP+REALITY тестовой ноды переведён с `ya.ru`/`firefox` на
+  `m.vk.ru`/`chrome` по образцу рабочего внешнего профиля. Ключи REALITY, UUID,
+  short ID и `xtls-rprx-vision` сохранены. Core переиздал native-ссылку, а
+  независимый Xray-клиент с Core получил HTTP `204` и выходной IP VPN-ноды.
 
 Обезличенные fixtures из `contracts/fixtures` по-прежнему имеют отметку
 `HAPP_IMPORT_NOT_VERIFIED`: проверка реального клиента относится только к URI,
