@@ -57,11 +57,16 @@ class BillingClient:
             "GET", f"/api/v1/partners/{telegram_id}", allow_not_found=True
         )
 
-    async def admin_partners(self) -> list[dict]:
-        return await self._request("GET", "/internal/v1/admin/partners")
+    async def admin_partners(self, actor_telegram_id: int) -> list[dict]:
+        return await self._admin_request(
+            actor_telegram_id, "GET", "/internal/v1/admin/partners"
+        )
 
-    async def admin_partner(self, ref_code: str) -> dict | None:
-        return await self._request(
+    async def admin_partner(
+        self, actor_telegram_id: int, ref_code: str
+    ) -> dict | None:
+        return await self._admin_request(
+            actor_telegram_id,
             "GET",
             f"/internal/v1/admin/partners/{ref_code}",
             allow_not_found=True,
@@ -69,12 +74,14 @@ class BillingClient:
 
     async def admin_create_partner(
         self,
+        actor_telegram_id: int,
         telegram_id: int | None,
         name: str,
         ref_code: str,
         promo_code: str | None,
     ) -> dict:
-        return await self._request(
+        return await self._admin_request(
+            actor_telegram_id,
             "POST",
             "/internal/v1/admin/partners",
             json={
@@ -85,8 +92,11 @@ class BillingClient:
             },
         )
 
-    async def admin_partner_active(self, ref_code: str, is_active: bool) -> dict:
-        return await self._request(
+    async def admin_partner_active(
+        self, actor_telegram_id: int, ref_code: str, is_active: bool
+    ) -> dict:
+        return await self._admin_request(
+            actor_telegram_id,
             "POST",
             f"/internal/v1/admin/partners/{ref_code}/active",
             json={"is_active": is_active},
@@ -139,7 +149,8 @@ class BillingClient:
         plan_code: str,
         idempotency_key: str,
     ) -> dict:
-        return await self._request(
+        return await self._admin_request(
+            actor_telegram_id,
             "POST",
             "/internal/v1/admin/grants",
             json={
@@ -150,11 +161,16 @@ class BillingClient:
             },
         )
 
-    async def admin_stats(self) -> dict:
-        return await self._request("GET", "/internal/v1/admin/stats")
+    async def admin_stats(self, actor_telegram_id: int) -> dict:
+        return await self._admin_request(
+            actor_telegram_id, "GET", "/internal/v1/admin/stats"
+        )
 
-    async def admin_customer(self, query: str) -> dict | None:
-        return await self._request(
+    async def admin_customer(
+        self, actor_telegram_id: int, query: str
+    ) -> dict | None:
+        return await self._admin_request(
+            actor_telegram_id,
             "GET",
             "/internal/v1/admin/customers",
             params={"query": query},
@@ -162,7 +178,8 @@ class BillingClient:
         )
 
     async def admin_suspend(self, actor_telegram_id: int, telegram_id: int) -> dict:
-        return await self._request(
+        return await self._admin_request(
+            actor_telegram_id,
             "POST",
             f"/internal/v1/admin/customers/{telegram_id}/suspend",
             json={"actor_telegram_id": actor_telegram_id},
@@ -192,6 +209,13 @@ class BillingClient:
             message = str(detail or f"billing returned {response.status_code}")
             raise BillingError(message, status_code=response.status_code)
         return response.json()
+
+    async def _admin_request(
+        self, actor_telegram_id: int, method: str, path: str, **kwargs
+    ):
+        headers = dict(kwargs.pop("headers", {}))
+        headers["X-Actor-Telegram-Id"] = str(actor_telegram_id)
+        return await self._request(method, path, headers=headers, **kwargs)
 
     async def close(self) -> None:
         await self.http.aclose()

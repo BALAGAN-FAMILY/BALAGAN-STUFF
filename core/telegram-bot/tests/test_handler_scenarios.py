@@ -87,6 +87,7 @@ class FakeBilling:
                 datetime.now(UTC) + timedelta(days=30)
             ).isoformat(),
             "access_tier": "regions",
+            "is_admin": True,
         }
         self.plan_data = [
             Plan("std_m1", "Обычный · 1 месяц", 30, 200, "standard"),
@@ -135,11 +136,12 @@ class FakeBilling:
             "checkout_url": "https://yookassa.example/checkout/20",
         }
 
-    async def admin_customer(self, query: str) -> dict:
-        _ = query
+    async def admin_customer(self, actor_telegram_id: int, query: str) -> dict:
+        _ = actor_telegram_id, query
         return self.customer_data
 
-    async def admin_stats(self) -> dict:
+    async def admin_stats(self, actor_telegram_id: int) -> dict:
+        _ = actor_telegram_id
         return {
             "customers": 1,
             "active_entitlements": 1,
@@ -176,11 +178,10 @@ class FakeCall:
         self.answers.append((text, show_alert))
 
 
-def _settings(*, admin: bool = True) -> Settings:
+def _settings() -> Settings:
     return Settings(
         token="synthetic-token",  # noqa: S106
         billing_service_key="synthetic-key",
-        admin_ids=[123_456_789] if admin else [],
         support_url="https://t.me/synthetic_support",
         terms_url="https://example.com/terms",
     )
@@ -312,7 +313,9 @@ async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:
     state = FakeState()
     settings = _settings()
 
-    await admin_menu_message(_message("🛠 Админ"), settings, dashboard, state)
+    await admin_menu_message(
+        _message("🛠 Админ"), billing, settings, dashboard, state
+    )
     await admin_search_finish(
         _message("@synthetic_user"), billing, settings, dashboard, state
     )
@@ -344,16 +347,18 @@ async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:
     assert search_keyboard.inline_keyboard[0][0].copy_text is not None
 
     denied = FakeDashboard()
+    denied_billing = FakeBilling()
+    denied_billing.customer_data["is_admin"] = False
     await admin_menu_message(
-        _message("/admin"), _settings(admin=False), denied, FakeState()
+        _message("/admin"), denied_billing, _settings(), denied, FakeState()
     )
     assert denied.messages == [("message", "⛔ Доступ запрещён.")]
 
 
 async def test_admin_can_grant_to_new_numeric_telegram_id() -> None:
     class UnknownBilling(FakeBilling):
-        async def admin_customer(self, query: str) -> None:
-            _ = query
+        async def admin_customer(self, actor_telegram_id: int, query: str) -> None:
+            _ = actor_telegram_id, query
             return None
 
     dashboard = FakeDashboard()
@@ -369,8 +374,8 @@ async def test_admin_can_grant_to_new_numeric_telegram_id() -> None:
 
 async def test_admin_unknown_username_explains_numeric_id_requirement() -> None:
     class UnknownBilling(FakeBilling):
-        async def admin_customer(self, query: str) -> None:
-            _ = query
+        async def admin_customer(self, actor_telegram_id: int, query: str) -> None:
+            _ = actor_telegram_id, query
             return None
 
     dashboard = FakeDashboard()

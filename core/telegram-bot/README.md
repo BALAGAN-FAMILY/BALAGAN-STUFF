@@ -4,8 +4,7 @@
 root-каталог `telegram_bot` не используется.
 
 Бот регистрирует customer, показывает единый dashboard, тарифы, инструкции и
-поддержку. Интерфейс публичен, но в test deployment кнопка оплаты доступна
-только Telegram ID из `BALAGAN_BOT_ADMIN_IDS`; Billing повторно проверяет свой
+поддержку. В test deployment Billing дополнительно ограничивает оплату списком
 `BALAGAN_BILLING_TEST_PAYER_IDS`. После автоматического provisioning Bot забирает
 durable notification, отправляет subscription URL и только затем выполняет ack.
 Restart между оплатой и отправкой ссылки не теряет уведомление. Недоступный
@@ -14,8 +13,9 @@ Telegram chat не блокирует доставку следующих notifi
 В личном чате Bot хранит message ID одной редактируемой актуальной карточки.
 `/start` восстанавливает её при необходимости, а навигация, ошибки, admin panel
 и notification обновляют только эту карточку. Админ-панель доступна через
-`/admin` и кнопку `🛠 Админ`, которая
-появляется только для ID из `BALAGAN_BOT_ADMIN_IDS`.
+`/admin` и кнопку `🛠 Админ`, которая появляется только при
+`customers.is_admin = TRUE` в Billing. Перед каждым действием Bot заново читает
+customer, а Billing повторно проверяет оператора по `X-Actor-Telegram-Id`.
 
 После административной остановки главная карточка показывает статус
 `⛔ остановлена` и оплаченный срок, но запись исчезает из пользовательской
@@ -38,5 +38,6 @@ python3.12 -m venv .venv
 ```
 
 Перед реальным запуском token необходимо перевыпустить через BotFather. В Git
-хранятся только placeholders; bot token, service key и admin IDs передаются
-через `/etc/balagan/telegram-bot/bot.env` с mode `0600`.
+хранятся только placeholders; bot token и service key передаются через
+`/etc/balagan/telegram-bot/bot.env` с mode `0600`. Права администратора меняются
+в таблице `customers` и не требуют перезапуска Bot.

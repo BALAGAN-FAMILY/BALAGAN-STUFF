@@ -34,8 +34,8 @@ def _private(message: Message) -> bool:
     return message.chat.type == "private" and message.from_user is not None
 
 
-def _admin(telegram_id: int, settings: Settings) -> bool:
-    return telegram_id in settings.admin_ids
+def _admin(customer: dict | None) -> bool:
+    return bool(customer and customer.get("is_admin"))
 
 
 async def _customer(billing: BillingClient, telegram_id: int) -> dict | None:
@@ -45,13 +45,19 @@ async def _customer(billing: BillingClient, telegram_id: int) -> dict | None:
         return None
 
 
-async def _admin_customer(billing: BillingClient, query: str) -> dict | None:
-    return await billing.admin_customer(query)
+async def _is_admin(billing: BillingClient, telegram_id: int) -> bool:
+    return _admin(await _customer(billing, telegram_id))
 
 
-def _main_keyboard(customer: dict | None, settings: Settings, telegram_id: int):
+async def _admin_customer(
+    billing: BillingClient, actor_telegram_id: int, query: str
+) -> dict | None:
+    return await billing.admin_customer(actor_telegram_id, query)
+
+
+def _main_keyboard(customer: dict | None):
     return keyboards.main_menu(
-        is_admin=_admin(telegram_id, settings),
+        is_admin=_admin(customer),
         subscription_url=texts.active_subscription_url(customer),
     )
 
@@ -83,7 +89,7 @@ async def start(
         message,
         user.id,
         current_text=current,
-        current_markup=_main_keyboard(customer, settings, user.id),
+        current_markup=_main_keyboard(customer),
     )
 
 
@@ -142,7 +148,7 @@ async def admin_partner_create(
     settings: Settings,
     dashboard: Dashboard,
 ) -> None:
-    if not _private(message) or not _admin(message.from_user.id, settings):
+    if not _private(message) or not await _is_admin(billing, message.from_user.id):
         return
     parts = (message.text or "").split(maxsplit=4)
     try:
@@ -151,7 +157,7 @@ async def admin_partner_create(
         promo_code = None if parts[3] == "-" else parts[3]
         name = parts[4]
         data = await billing.admin_create_partner(
-            telegram_id, name, ref_code, promo_code
+            message.from_user.id, telegram_id, name, ref_code, promo_code
         )
         text = texts.partner_admin_item(data)
     except (IndexError, ValueError, BillingError):
@@ -169,14 +175,16 @@ async def admin_partner_toggle(
     settings: Settings,
     dashboard: Dashboard,
 ) -> None:
-    if not _private(message) or not _admin(message.from_user.id, settings):
+    if not _private(message) or not await _is_admin(billing, message.from_user.id):
         return
     parts = (message.text or "").split(maxsplit=2)
     try:
-        data = await billing.admin_partner(parts[1])
+        data = await billing.admin_partner(message.from_user.id, parts[1])
         if data is None:
             raise BillingError("partner not found")
-        data = await billing.admin_partner_active(parts[1], not data["is_active"])
+        data = await billing.admin_partner_active(
+            message.from_user.id, parts[1], not data["is_active"]
+        )
         text = texts.partner_admin_item(data)
     except (IndexError, BillingError):
         text = texts.partner_admin_help()
@@ -193,10 +201,12 @@ async def admin_partners(
     settings: Settings,
     dashboard: Dashboard,
 ) -> None:
-    if not isinstance(call.message, Message) or not _admin(call.from_user.id, settings):
+    if not isinstance(call.message, Message) or not await _is_admin(
+        billing, call.from_user.id
+    ):
         return
     try:
-        items = await billing.admin_partners()
+        items = await billing.admin_partners(call.from_user.id)
         text = texts.partner_admin_list(items)
     except BillingError:
         text = texts.error_unavailable()
@@ -226,7 +236,7 @@ async def menu(
         message,
         user.id,
         texts.main_menu(customer),
-        _main_keyboard(customer, settings, user.id),
+        _main_keyboard(customer),
     )
 
 
@@ -265,7 +275,7 @@ async def callback_main(
         call.message,
         call.from_user.id,
         texts.main_menu(customer),
-        _main_keyboard(customer, settings, call.from_user.id),
+        _main_keyboard(customer),
     )
     await call.answer()
 
@@ -432,7 +442,7 @@ async def confirm_test_payment(
 ) -> None:
     if not isinstance(call.message, Message):
         return
-    if not _admin(call.from_user.id, settings):
+    if not await _is_admin(billing, call.from_user.id):
         await call.answer("Недостаточно прав", show_alert=True)
         return
     order_id = (call.data or "").split(":", 1)[1]
@@ -569,6 +579,7 @@ async def terms_command(
 @router.message(F.text == "🛠 Админ")
 async def admin_menu_message(
     message: Message,
+    billing: BillingClient,
     settings: Settings,
     dashboard: Dashboard,
     state: FSMContext,
@@ -579,7 +590,7 @@ async def admin_menu_message(
     assert user is not None
     await dashboard.delete_user_message(message)
     await state.clear()
-    if not _admin(user.id, settings):
+    if not await _is_admin(billing, user.id):
         await dashboard.show_from_message(
             message, user.id, "⛔ Доступ запрещён.", keyboards.main_only()
         )
@@ -592,6 +603,7 @@ async def admin_menu_message(
 @router.callback_query(F.data == "admin:menu")
 async def admin_menu_callback(
     call: CallbackQuery,
+    billing: BillingClient,
     settings: Settings,
     dashboard: Dashboard,
     state: FSMContext,
@@ -599,7 +611,7 @@ async def admin_menu_callback(
     if not isinstance(call.message, Message):
         return
     await state.clear()
-    if not _admin(call.from_user.id, settings):
+    if not await _is_admin(billing, call.from_user.id):
         await call.answer("Недостаточно прав", show_alert=True)
         return
     await dashboard.show_from_callback(
@@ -617,11 +629,11 @@ async def admin_stats(
 ) -> None:
     if not isinstance(call.message, Message):
         return
-    if not _admin(call.from_user.id, settings):
+    if not await _is_admin(billing, call.from_user.id):
         await call.answer("Недостаточно прав", show_alert=True)
         return
     try:
-        data = await billing.admin_stats()
+        data = await billing.admin_stats(call.from_user.id)
     except BillingError:
         await call.answer(texts.error_unavailable(), show_alert=True)
         return
@@ -636,6 +648,7 @@ async def admin_stats(
 
 async def _start_admin_input(
     call: CallbackQuery,
+    billing: BillingClient,
     settings: Settings,
     dashboard: Dashboard,
     state: FSMContext,
@@ -644,7 +657,7 @@ async def _start_admin_input(
 ) -> None:
     if not isinstance(call.message, Message):
         return
-    if not _admin(call.from_user.id, settings):
+    if not await _is_admin(billing, call.from_user.id):
         await call.answer("Недостаточно прав", show_alert=True)
         return
     await state.set_state(target_state)
@@ -660,12 +673,19 @@ async def _start_admin_input(
 @router.callback_query(F.data == "admin:search")
 async def admin_search_start(
     call: CallbackQuery,
+    billing: BillingClient,
     settings: Settings,
     dashboard: Dashboard,
     state: FSMContext,
 ) -> None:
     await _start_admin_input(
-        call, settings, dashboard, state, "search", AdminStates.waiting_search
+        call,
+        billing,
+        settings,
+        dashboard,
+        state,
+        "search",
+        AdminStates.waiting_search,
     )
 
 
@@ -683,13 +703,13 @@ async def admin_search_finish(
     query = message.text or ""
     await dashboard.delete_user_message(message)
     await state.clear()
-    if not _admin(user.id, settings):
+    if not await _is_admin(billing, user.id):
         await dashboard.show_from_message(
             message, user.id, "⛔ Доступ запрещён.", keyboards.main_only()
         )
         return
     try:
-        customer = await _admin_customer(billing, query)
+        customer = await _admin_customer(billing, user.id, query)
     except BillingError:
         await dashboard.show_from_message(
             message, user.id, texts.error_unavailable(), keyboards.admin_panel()
@@ -713,12 +733,19 @@ async def admin_search_finish(
 @router.callback_query(F.data == "admin:grant")
 async def admin_grant_start(
     call: CallbackQuery,
+    billing: BillingClient,
     settings: Settings,
     dashboard: Dashboard,
     state: FSMContext,
 ) -> None:
     await _start_admin_input(
-        call, settings, dashboard, state, "grant", AdminStates.waiting_grant_target
+        call,
+        billing,
+        settings,
+        dashboard,
+        state,
+        "grant",
+        AdminStates.waiting_grant_target,
     )
 
 
@@ -736,13 +763,13 @@ async def admin_grant_target(
     query = message.text or ""
     await dashboard.delete_user_message(message)
     await state.clear()
-    if not _admin(user.id, settings):
+    if not await _is_admin(billing, user.id):
         await dashboard.show_from_message(
             message, user.id, "⛔ Доступ запрещён.", keyboards.main_only()
         )
         return
     try:
-        customer = await _admin_customer(billing, query)
+        customer = await _admin_customer(billing, user.id, query)
     except BillingError:
         await dashboard.show_from_message(
             message, user.id, texts.error_unavailable(), keyboards.admin_panel()
@@ -774,7 +801,7 @@ async def admin_grant_to(
 ) -> None:
     if not isinstance(call.message, Message):
         return
-    if not _admin(call.from_user.id, settings):
+    if not await _is_admin(billing, call.from_user.id):
         await call.answer("Недостаточно прав", show_alert=True)
         return
     telegram_id = _telegram_id((call.data or "").rsplit(":", 1)[1])
@@ -804,7 +831,7 @@ async def admin_grant_plan(
 ) -> None:
     if not isinstance(call.message, Message):
         return
-    if not _admin(call.from_user.id, settings):
+    if not await _is_admin(billing, call.from_user.id):
         await call.answer("Недостаточно прав", show_alert=True)
         return
     parts = (call.data or "").split(":")
@@ -845,7 +872,7 @@ async def admin_grant_status(
 ) -> None:
     if not isinstance(call.message, Message):
         return
-    if not _admin(call.from_user.id, settings):
+    if not await _is_admin(billing, call.from_user.id):
         await call.answer("Недостаточно прав", show_alert=True)
         return
     order_id = (call.data or "").split(":", 2)[2]
@@ -866,12 +893,14 @@ async def admin_grant_status(
 @router.callback_query(F.data == "admin:suspend")
 async def admin_suspend_start(
     call: CallbackQuery,
+    billing: BillingClient,
     settings: Settings,
     dashboard: Dashboard,
     state: FSMContext,
 ) -> None:
     await _start_admin_input(
         call,
+        billing,
         settings,
         dashboard,
         state,
@@ -894,13 +923,13 @@ async def admin_suspend_target(
     query = message.text or ""
     await dashboard.delete_user_message(message)
     await state.clear()
-    if not _admin(user.id, settings):
+    if not await _is_admin(billing, user.id):
         await dashboard.show_from_message(
             message, user.id, "⛔ Доступ запрещён.", keyboards.main_only()
         )
         return
     try:
-        customer = await _admin_customer(billing, query)
+        customer = await _admin_customer(billing, user.id, query)
     except BillingError:
         await dashboard.show_from_message(
             message, user.id, texts.error_unavailable(), keyboards.admin_panel()
@@ -928,7 +957,7 @@ async def admin_suspend_confirm(
 ) -> None:
     if not isinstance(call.message, Message):
         return
-    if not _admin(call.from_user.id, settings):
+    if not await _is_admin(billing, call.from_user.id):
         await call.answer("Недостаточно прав", show_alert=True)
         return
     telegram_id = _telegram_id((call.data or "").rsplit(":", 1)[1])
@@ -936,7 +965,9 @@ async def admin_suspend_confirm(
         await call.answer("Некорректный Telegram ID", show_alert=True)
         return
     try:
-        customer = await _admin_customer(billing, str(telegram_id))
+        customer = await _admin_customer(
+            billing, call.from_user.id, str(telegram_id)
+        )
     except BillingError:
         await call.answer(texts.error_unavailable(), show_alert=True)
         return
@@ -961,7 +992,7 @@ async def admin_suspend_do(
 ) -> None:
     if not isinstance(call.message, Message):
         return
-    if not _admin(call.from_user.id, settings):
+    if not await _is_admin(billing, call.from_user.id):
         await call.answer("Недостаточно прав", show_alert=True)
         return
     telegram_id = _telegram_id((call.data or "").rsplit(":", 1)[1])
@@ -990,7 +1021,7 @@ async def admin_grant_command(
     dashboard: Dashboard,
 ) -> None:
     user = message.from_user
-    if user is None or not _admin(user.id, settings):
+    if user is None or not await _is_admin(billing, user.id):
         return
     await dashboard.delete_user_message(message)
     parts = (message.text or "").split()
@@ -1007,7 +1038,7 @@ async def admin_grant_command(
     telegram_id = _telegram_id(target)
     if telegram_id is None:
         try:
-            customer = await _admin_customer(billing, target)
+            customer = await _admin_customer(billing, user.id, target)
         except BillingError:
             await dashboard.show_from_message(
                 message, user.id, texts.error_unavailable(), keyboards.admin_panel()
@@ -1100,7 +1131,7 @@ async def fallback(
         message,
         user.id,
         texts.main_menu(customer),
-        _main_keyboard(customer, settings, user.id),
+        _main_keyboard(customer),
     )
 
 

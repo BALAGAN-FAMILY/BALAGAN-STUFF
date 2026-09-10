@@ -65,14 +65,15 @@ URL webhook: `https://core.balaganet.site/billing/webhooks/yookassa`. Для
 использует тот же provisioning pipeline, но никогда не создаёт внешний payment;
 прямого обхода Billing и Core lifecycle нет.
 
-Закрытые `/internal/v1/admin/*` endpoints дают Telegram admin panel сводку,
+Закрытые `/internal/v1/admin/*` endpoints требуют одновременно `X-Service-Key`
+и `X-Actor-Telegram-Id` customer с `is_admin = TRUE`, затем дают Telegram admin panel сводку,
 поиск customer, служебную выдачу и suspend. Выдача создаёт обычный order и
 provisioning job, suspend вызывает Core API; обе операции пишутся в
-`admin_actions` с actor Telegram ID. Полная subscription URL не возвращается
+Core audit log с actor Telegram ID. Полная subscription URL не возвращается
 поисковому admin endpoint. Выдача по новому числовому Telegram ID автоматически
 создаёт customer, а повтор одного idempotency key не создаёт второй job или
-вторую запись аудита. Панель читает фактический order status и последние
-`admin_actions` через закрытые service-key endpoints.
+вторую запись аудита. Панель читает фактический order status через закрытые
+service-key endpoints.
 
 Suspend не удаляет billing subscription: запись получает статус `suspended`,
 но сохраняет оплаченный срок, тариф и стабильную subscription URL. Публичная

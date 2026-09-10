@@ -52,6 +52,9 @@ class Customer(Timestamps, Base):
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, nullable=False)
     username: Mapped[str | None] = mapped_column(String(64))
     full_name: Mapped[str | None] = mapped_column(String(256))
+    is_admin: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     partner_id: Mapped[int | None] = mapped_column(
         ForeignKey("partners.id", ondelete="RESTRICT")
     )

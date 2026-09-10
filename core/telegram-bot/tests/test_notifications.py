@@ -50,7 +50,6 @@ async def test_undeliverable_user_does_not_block_later_notifications() -> None:
     settings = Settings(
         token="synthetic-token",  # noqa: S106
         billing_service_key="synthetic-key",
-        admin_ids=[],
         ui_state_path=":memory:",
     )
     await notification_worker(

@@ -1,7 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
 from balagan_bot.billing_client import Plan
-from balagan_bot.config import Settings
 from balagan_bot.handlers import _admin, _date
 from balagan_bot.keyboards import (
     admin_customer,
@@ -270,10 +269,6 @@ def test_suspended_subscription_remains_visible_with_stopped_status() -> None:
 
 
 def test_only_configured_admin_can_open_test_checkout() -> None:
-    settings = Settings(
-        token="synthetic-token",  # noqa: S106
-        billing_service_key="service-key",
-        admin_ids=[123456789],
-    )
-    assert _admin(123456789, settings) is True
-    assert _admin(111222333, settings) is False
+    assert _admin({"is_admin": True}) is True
+    assert _admin({"is_admin": False}) is False
+    assert _admin(None) is False

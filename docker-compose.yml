@@ -64,7 +64,6 @@ services:
       BALAGAN_BOT_TOKEN: ${BALAGAN_BOT_TOKEN:?BALAGAN_BOT_TOKEN is required}
       BALAGAN_BOT_BILLING_URL: http://billing:8090
       BALAGAN_BOT_BILLING_SERVICE_KEY: ${BALAGAN_BILLING_SERVICE_API_KEY:?BALAGAN_BILLING_SERVICE_API_KEY is required}
-      BALAGAN_BOT_ADMIN_IDS: ${BALAGAN_BOT_ADMIN_IDS:-[]}
       BALAGAN_BOT_UI_STATE_PATH: /var/lib/balagan-telegram-bot/ui-state.sqlite3
     volumes: [bot_state:/var/lib/balagan-telegram-bot]
     networks: [balagan_net]

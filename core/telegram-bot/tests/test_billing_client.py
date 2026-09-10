@@ -79,6 +79,7 @@ async def test_confirm_test_payment_is_bound_to_telegram_user() -> None:
 async def test_admin_partner_creation_has_no_financial_fields() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/internal/v1/admin/partners"
+        assert request.headers["X-Actor-Telegram-Id"] == "123456789"
         assert json.loads(request.content) == {
             "telegram_id": 123,
             "name": "Partner Name",
@@ -95,7 +96,7 @@ async def test_admin_partner_creation_has_no_financial_fields() -> None:
         transport=httpx.MockTransport(handler),
     )
     result = await client.admin_create_partner(
-        123, "Partner Name", "partner", "PARTNER"
+        123_456_789, 123, "Partner Name", "partner", "PARTNER"
     )
     assert result == {"ref_code": "partner"}
     await client.close()
@@ -106,6 +107,8 @@ async def test_admin_calls_carry_actor_and_do_not_expose_subscription() -> None:
 
     async def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request.url.path)
+        if request.url.path.startswith("/internal/v1/admin/"):
+            assert request.headers["X-Actor-Telegram-Id"] == "123456789"
         if request.url.path.endswith("/grants"):
             assert json.loads(request.content)["actor_telegram_id"] == 123_456_789
             return httpx.Response(200, json={"order_id": "order-1"})
@@ -125,7 +128,7 @@ async def test_admin_calls_carry_actor_and_do_not_expose_subscription() -> None:
         transport=httpx.MockTransport(handler),
     )
     await client.admin_grant(123_456_789, 7_500_000_001, "m1", "admin:request-1")
-    found = await client.admin_customer("@tester")
+    found = await client.admin_customer(123_456_789, "@tester")
     assert found == {"telegram_id": 7_500_000_001}
     await client.admin_suspend(123_456_789, 7_500_000_001)
     assert (await client.order("order-1"))["status"] == "active"

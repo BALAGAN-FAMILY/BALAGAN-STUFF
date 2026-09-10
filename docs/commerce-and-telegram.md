@@ -185,8 +185,10 @@ Telegram profile description синхронизируется при startup ч�
 
 ### Telegram admin panel
 
-Админ-панель видна только Telegram ID из `BALAGAN_BOT_ADMIN_IDS`.
-Проверка allowlist выполняется на каждом callback и FSM-шаге, а не только
+Админ-панель видна только customer с `is_admin = TRUE` в Billing. Bot проверяет
+флаг перед показом панели и каждым действием, а Billing повторяет проверку по
+заголовку `X-Actor-Telegram-Id` для всех `/internal/v1/admin/*` endpoints.
+Проверка флага выполняется на каждом callback и FSM-шаге, а не только
 при открытии меню. Панель переносит из StuffNET паттерны закрытого
 inline-меню, поиска пользователя и пошагового ввода, но сохраняет
 клиентское оформление BALAGAN.
@@ -198,8 +200,8 @@ inline-меню, поиска пользователя и пошагового �
 - карточку customer со статусом, тарифом и закрытой нативной кнопкой копирования
   персональной subscription URL;
 - служебную выдачу `m1`, `m3` и `m12` через обычный durable order;
-- suspend entitlement через Billing и Core с записью admin action;
-- статус конкретной выдачи и последние записи журнала admin actions.
+- suspend entitlement через Billing и Core с записью в Core audit log;
+- статус конкретной выдачи.
 
 Для уже известного customer получателя можно указать Telegram ID или `@username`
 как в пошаговой панели, так и в `/grant`.

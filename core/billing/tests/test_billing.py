@@ -479,7 +479,10 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
     )
     core = FakeCore()
     client = TestClient(create_app(settings, engine=engine, core_client=core))
-    headers = {"X-Service-Key": "service-key"}
+    headers = {
+        "X-Service-Key": "service-key",
+        "X-Actor-Telegram-Id": "7500000001",
+    }
     registered = client.post(
         "/api/v1/customers",
         headers=headers,
@@ -490,12 +493,34 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         },
     )
     assert registered.status_code == 200
+    assert client.get(
+        "/internal/v1/admin/stats", headers={"X-Service-Key": "service-key"}
+    ).status_code == 403
+    assert client.get("/internal/v1/admin/stats", headers=headers).status_code == 403
+    with sessions() as session:
+        actor = session.scalar(
+            select(Customer).where(Customer.telegram_id == 7_500_000_001)
+        )
+        assert actor is not None
+        actor.is_admin = True
+        session.commit()
+    mismatch = client.post(
+        "/internal/v1/admin/grants",
+        headers=headers,
+        json={
+            "actor_telegram_id": 123_456_789,
+            "telegram_id": 7_500_000_001,
+            "plan_code": "reg_m1",
+            "idempotency_key": "spoofed-actor",
+        },
+    )
+    assert mismatch.status_code == 403
 
     grant = client.post(
         "/internal/v1/admin/grants",
         headers=headers,
         json={
-            "actor_telegram_id": 123_456_789,
+            "actor_telegram_id": 7_500_000_001,
             "telegram_id": 7_500_000_001,
             "plan_code": "reg_m1",
             "idempotency_key": "admin-panel-grant-1",
@@ -506,7 +531,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         "/internal/v1/admin/grants",
         headers=headers,
         json={
-            "actor_telegram_id": 123_456_789,
+            "actor_telegram_id": 7_500_000_001,
             "telegram_id": 7_500_000_001,
             "plan_code": "reg_m1",
             "idempotency_key": "admin-panel-grant-1",
@@ -539,7 +564,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
     suspended = client.post(
         "/internal/v1/admin/customers/7500000001/suspend",
         headers=headers,
-        json={"actor_telegram_id": 123_456_789},
+        json={"actor_telegram_id": 7_500_000_001},
     )
     assert suspended.status_code == 200
     assert suspended.json()["entitlement_status"] == "suspended"
@@ -549,6 +574,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         "/api/v1/customers/7500000001", headers=headers
     )
     assert public_customer.status_code == 200
+    assert public_customer.json()["is_admin"] is True
     assert public_customer.json()["entitlement_status"] == "suspended"
     assert public_customer.json()["entitlement_expires_at"] is not None
     assert public_customer.json()["access_tier"] == "regions"
@@ -567,7 +593,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         "/internal/v1/admin/grants",
         headers=headers,
         json={
-            "actor_telegram_id": 123_456_789,
+            "actor_telegram_id": 7_500_000_001,
             "telegram_id": 7_500_000_001,
             "plan_code": "reg_m3",
             "idempotency_key": "admin-panel-grant-2",
@@ -600,7 +626,20 @@ def test_admin_grant_creates_unknown_numeric_customer_automatically() -> None:
     )
     core = FakeCore()
     client = TestClient(create_app(settings, engine=engine, core_client=core))
-    headers = {"X-Service-Key": "service-key"}
+    with sessions() as session:
+        session.add(
+            Customer(
+                telegram_id=123_456_789,
+                username="admin",
+                full_name="Admin",
+                is_admin=True,
+            )
+        )
+        session.commit()
+    headers = {
+        "X-Service-Key": "service-key",
+        "X-Actor-Telegram-Id": "123456789",
+    }
 
     grant = client.post(
         "/internal/v1/admin/grants",

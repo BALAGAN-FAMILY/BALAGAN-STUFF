@@ -13,6 +13,5 @@ core_billing_service_api_key: vault-value
 core_billing_yookassa_shop_id: vault-value
 core_billing_yookassa_secret_key: vault-value
 core_bot_token: vault-value
-core_bot_admin_ids: "[]"
 
 core_ufw_ssh_port: 22

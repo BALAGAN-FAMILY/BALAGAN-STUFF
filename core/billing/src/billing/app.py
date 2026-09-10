@@ -98,6 +98,21 @@ def create_app(
         ):
             raise HTTPException(status_code=403, detail="invalid service key")
 
+    def require_admin_actor(
+        actor_telegram_id: int | None = Header(
+            default=None, alias="X-Actor-Telegram-Id"
+        ),
+        db: Session = Depends(session),
+    ) -> int:
+        if actor_telegram_id is None:
+            raise HTTPException(status_code=403, detail="administrator required")
+        actor = db.scalar(
+            select(Customer).where(Customer.telegram_id == actor_telegram_id)
+        )
+        if actor is None or not actor.is_admin:
+            raise HTTPException(status_code=403, detail="administrator required")
+        return actor_telegram_id
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -220,7 +235,10 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"status": "ok" if order is not None else "ignored"}
 
-    @app.post("/internal/v1/admin/partners", dependencies=[Depends(auth)])
+    @app.post(
+        "/internal/v1/admin/partners",
+        dependencies=[Depends(auth), Depends(require_admin_actor)],
+    )
     def admin_create_partner(
         request: PartnerRequest, db: Session = Depends(session)
     ) -> dict:
@@ -232,12 +250,18 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return _partner(BillingService(db, provider), partner)
 
-    @app.get("/internal/v1/admin/partners", dependencies=[Depends(auth)])
+    @app.get(
+        "/internal/v1/admin/partners",
+        dependencies=[Depends(auth), Depends(require_admin_actor)],
+    )
     def admin_partners(db: Session = Depends(session)) -> list[dict]:
         service = BillingService(db, provider)
         return [_partner(service, item) for item in service.list_partners()]
 
-    @app.get("/internal/v1/admin/partners/{ref_code}", dependencies=[Depends(auth)])
+    @app.get(
+        "/internal/v1/admin/partners/{ref_code}",
+        dependencies=[Depends(auth), Depends(require_admin_actor)],
+    )
     def admin_partner(ref_code: str, db: Session = Depends(session)) -> dict:
         service = BillingService(db, provider)
         try:
@@ -247,7 +271,7 @@ def create_app(
 
     @app.post(
         "/internal/v1/admin/partners/{ref_code}/active",
-        dependencies=[Depends(auth)],
+        dependencies=[Depends(auth), Depends(require_admin_actor)],
     )
     def admin_partner_active(
         ref_code: str,
@@ -279,8 +303,17 @@ def create_app(
         BillingService(db, provider).acknowledge_notification(request.notification_id)
         return {"status": "ok"}
 
-    @app.post("/internal/v1/admin/grants", dependencies=[Depends(auth)])
-    def admin_grant(request: AdminGrantRequest, db: Session = Depends(session)) -> dict:
+    @app.post(
+        "/internal/v1/admin/grants",
+        dependencies=[Depends(auth)],
+    )
+    def admin_grant(
+        request: AdminGrantRequest,
+        db: Session = Depends(session),
+        actor_telegram_id: int = Depends(require_admin_actor),
+    ) -> dict:
+        if request.actor_telegram_id != actor_telegram_id:
+            raise HTTPException(status_code=403, detail="administrator mismatch")
         service = BillingService(db, provider)
         service.upsert_customer(request.telegram_id, None, None, mark_started=False)
         order = service.create_admin_grant_order(
@@ -288,11 +321,17 @@ def create_app(
         )
         return _order(order)
 
-    @app.get("/internal/v1/admin/stats", dependencies=[Depends(auth)])
+    @app.get(
+        "/internal/v1/admin/stats",
+        dependencies=[Depends(auth), Depends(require_admin_actor)],
+    )
     def admin_stats(db: Session = Depends(session)) -> dict:
         return BillingService(db, provider).admin_stats()
 
-    @app.get("/internal/v1/admin/customers", dependencies=[Depends(auth)])
+    @app.get(
+        "/internal/v1/admin/customers",
+        dependencies=[Depends(auth), Depends(require_admin_actor)],
+    )
     def admin_customer_search(query: str, db: Session = Depends(session)) -> dict:
         item = BillingService(db, provider).find_customer(query)
         if item is None:
@@ -308,7 +347,10 @@ def create_app(
         telegram_id: int,
         request: AdminSuspendRequest,
         db: Session = Depends(session),
+        actor_telegram_id: int = Depends(require_admin_actor),
     ) -> dict:
+        if request.actor_telegram_id != actor_telegram_id:
+            raise HTTPException(status_code=403, detail="administrator mismatch")
         service = BillingService(db, provider)
         item = service.find_customer(str(telegram_id))
         if item is None:
@@ -457,6 +499,7 @@ def _customer(customer: Customer, *, include_private: bool = True) -> dict:
         "telegram_id": customer.telegram_id,
         "username": customer.username,
         "full_name": customer.full_name,
+        "is_admin": customer.is_admin,
         "entitlement_status": entitlement_status,
         "entitlement_expires_at": current.expires_at if current else None,
         "access_tier": (
