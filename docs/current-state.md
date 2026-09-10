@@ -262,7 +262,7 @@ generic adapter contract и capability report.
   `realitySettings.target`, поэтому `vkvideo.ru:443` виден в 3x-ui. Legacy-поле
   `dest` мигрировано без ротации private key, short ID, UUID или клиентов.
 - Для XHTTP и gRPC опубликован uTLS fingerprint `firefox`. TCP-профиль
-  использует более совместимый `chrome` и сохраняет `xtls-rprx-vision` на
+  использует `qq` и сохраняет `xtls-rprx-vision` на
   `10443/tcp`; XHTTP и gRPC не получают несовместимый для них `flow`, а
   `443/tcp` обслуживает сайт и отдельный CDN path. CDN и gRPC проверены в Happ;
   повторная клиентская проверка остаётся обязательной для XHTTP direct и TCP.
@@ -303,7 +303,7 @@ generic adapter contract и capability report.
   PostgreSQL Core одновременно опубликован на хосте только через
   `127.0.0.1:5432`; данные в именованном volume и обе базы сохранены.
 - 10 сентября TCP+REALITY тестовой ноды переведён с `ya.ru`/`firefox` на
-  `m.vk.ru`/`chrome` по образцу рабочего внешнего профиля. Ключи REALITY, UUID,
+  `m.vk.ru`/`qq` по образцу рабочего внешнего профиля. Ключи REALITY, UUID,
   short ID и `xtls-rprx-vision` сохранены. Core переиздал native-ссылку, а
   независимый Xray-клиент с Core получил HTTP `204` и выходной IP VPN-ноды.
 

@@ -2,7 +2,7 @@
   "verification_status": "HAPP_IMPORT_NOT_VERIFIED",
   "profile": "vless-tcp",
   "uuid": "00000000-0000-4000-8000-000000000001",
-  "uri": "vless://00000000-0000-4000-8000-000000000001@node.example:10443?type=tcp&security=reality&encryption=none&sni=sni.example&fp=chrome&pbk=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB&sid=fedcba9876543210&flow=xtls-rprx-vision#BALAGAN%20VLESS%20TCP",
+  "uri": "vless://00000000-0000-4000-8000-000000000001@node.example:10443?type=tcp&security=reality&encryption=none&sni=sni.example&fp=qq&pbk=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB&sid=fedcba9876543210&flow=xtls-rprx-vision#BALAGAN%20VLESS%20TCP",
   "expected": {
     "scheme": "vless",
     "hostname": "node.example",
@@ -13,7 +13,7 @@
       "security": "reality",
       "encryption": "none",
       "sni": "sni.example",
-      "fp": "chrome",
+      "fp": "qq",
       "pbk": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
       "sid": "fedcba9876543210",
       "flow": "xtls-rprx-vision"
