@@ -60,6 +60,33 @@ def test_happ_labels_are_stable_and_connection_parameters_are_unchanged() -> Non
     ]
 
 
+def test_happ_labels_support_hysteria2_and_trojan() -> None:
+    entries = [
+        SubscriptionEntry(
+            content="hysteria2://secret@node.example:5443?obfs=salamander#old",
+            node_name="node",
+            instance_id="hysteria",
+            profile="hysteria2",
+        ),
+        SubscriptionEntry(
+            content="trojan://secret@node.example:6443?type=grpc#old",
+            node_name="node",
+            instance_id="trojan",
+            profile="trojan-grpc",
+        ),
+    ]
+    rendered = render_happ_contents(
+        entries,
+        country_flag="🇷🇺",
+        country_name="Россия",
+        whitelist_profiles=frozenset(),
+    )
+    assert [unquote(item.rpartition("#")[2]) for item in rendered] == [
+        "🇷🇺 Россия-1 · Hysteria2",
+        "🇷🇺 Россия-2 · Trojan gRPC",
+    ]
+
+
 def test_happ_headers_include_card_metadata_and_exact_expiry() -> None:
     expiry = datetime(2026, 9, 5, 12, 0, tzinfo=UTC)
     headers = happ_headers(

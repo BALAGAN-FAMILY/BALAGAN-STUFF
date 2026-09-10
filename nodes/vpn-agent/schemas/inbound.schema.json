@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "balagan://schemas/inbounds/xray-vless/1.0.0",
+  "$id": "balagan://schemas/inbounds/xray/1.1.0",
   "type": "object",
   "required": ["inbound"],
   "properties": {
@@ -9,10 +9,10 @@
         "required": ["id", "protocol", "listen", "public", "network", "security"],
       "properties": {
         "id": {"type": "integer", "minimum": 1},
-        "protocol": {"const": "vless"},
+        "protocol": {"enum": ["vless", "trojan", "hysteria"]},
         "listen": {"$ref": "#/$defs/endpoint"},
         "public": {"$ref": "#/$defs/endpoint"},
-        "network": {"enum": ["xhttp", "grpc", "tcp"]},
+        "network": {"enum": ["xhttp", "grpc", "tcp", "hysteria"]},
         "security": {"enum": ["none", "tls", "reality"]},
         "reality": {
           "type": "object",
@@ -37,6 +37,16 @@
           "properties": {
             "service_name": {"type": "string", "minLength": 1},
             "multi_mode": {"type": "boolean"}
+          },
+          "additionalProperties": true
+        },
+        "hysteria": {
+          "type": "object",
+          "required": ["version", "udp_idle_timeout", "salamander_password"],
+          "properties": {
+            "version": {"const": 2},
+            "udp_idle_timeout": {"type": "integer", "minimum": 1},
+            "salamander_password": {"type": "string", "minLength": 16}
           },
           "additionalProperties": true
         },
@@ -114,6 +124,10 @@
         {
           "if": {"properties": {"network": {"const": "grpc"}}},
           "then": {"required": ["grpc"]}
+        },
+        {
+          "if": {"properties": {"network": {"const": "hysteria"}}},
+          "then": {"required": ["hysteria"]}
         },
         {
           "if": {"properties": {"security": {"const": "reality"}}},

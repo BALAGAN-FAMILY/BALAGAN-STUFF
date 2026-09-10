@@ -1,0 +1,19 @@
+{
+  "verification_status": "HAPP_IMPORT_NOT_VERIFIED",
+  "profile": "hysteria2",
+  "uuid": "00000000-0000-4000-8000-000000000001",
+  "expected": {
+    "scheme": "hysteria2",
+    "hostname": "node.example",
+    "port": 5443,
+    "fragment": "test-hysteria2",
+    "query": {
+      "sni": "node.example",
+      "alpn": "h3",
+      "insecure": "0",
+      "obfs": "salamander",
+      "obfs-password": "synthetic-salamander-password",
+      "fp": "chrome"
+    }
+  }
+}

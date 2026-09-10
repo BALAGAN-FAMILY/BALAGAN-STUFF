@@ -5,7 +5,8 @@
       - ansible_distribution == 'Ubuntu'
       - ansible_distribution_version is version('24.04', '>=')
       - node_public_data_ports | map('int') | list | unique | length == node_public_data_ports | length
-      - node_public_data_ports | map('int') | list == [8443, 9443, 10443]
+      - node_public_data_ports | map('int') | list == [8443, 9443, 10443, 6443]
+      - node_public_udp_ports | map('int') | list == [5443]
       - node_public_data_ports | map('int') | min >= 1024
       - node_public_data_ports | map('int') | max <= 65535
       - 443 not in node_public_data_ports | map('int') | list
@@ -70,13 +71,11 @@
       - ufw
       - allow
       - "{{ item }}"
-  loop:
-    - 80/tcp
-    - 443/tcp
-    - "{{ node_public_management_ports[0] }}/tcp"
-    - "{{ node_public_data_ports[0] }}/tcp"
-    - "{{ node_public_data_ports[1] }}/tcp"
-    - "{{ node_public_data_ports[2] }}/tcp"
+  loop: >-
+    {{ ['80/tcp', '443/tcp']
+       + (node_public_management_ports | map('string') | map('regex_replace', '$', '/tcp') | list)
+       + (node_public_data_ports | map('string') | map('regex_replace', '$', '/tcp') | list)
+       + (node_public_udp_ports | map('string') | map('regex_replace', '$', '/udp') | list) }}
   register: node_ufw_rules
   changed_when: "'Skipping adding existing rule' not in node_ufw_rules.stdout"
   when: node_ufw_enabled | bool

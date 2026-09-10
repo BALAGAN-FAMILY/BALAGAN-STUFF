@@ -91,6 +91,42 @@ vpn_agent_instances:
         fingerprint: qq
       client: {flow: xtls-rprx-vision, fingerprint: qq}
 
+  - instance_id: hysteria2
+    service_id: hysteria2
+    xui_remark: balagan-hysteria2
+    enabled: true
+    profile: hysteria2
+    api_port: 9105
+    inbound_template: inbound-hysteria.yml.j2
+    inbound:
+      id: 0
+      protocol: hysteria
+      listen: {host: 0.0.0.0, port: 5443}
+      public: {host: vpn-node.example, port: 5443}
+      network: hysteria
+      security: tls
+      hysteria: {version: 2, udp_idle_timeout: 60}
+      tls: {sni: vpn-node.example}
+      client: {alpn: h3, fingerprint: chrome}
+
+  - instance_id: trojan-grpc
+    service_id: trojan-grpc
+    xui_remark: balagan-trojan-grpc
+    enabled: true
+    profile: trojan-grpc
+    api_port: 9106
+    inbound_template: inbound-trojan.yml.j2
+    inbound:
+      id: 0
+      protocol: trojan
+      listen: {host: 0.0.0.0, port: 6443}
+      public: {host: vpn-node.example, port: 6443}
+      network: grpc
+      security: tls
+      tls: {sni: vpn-node.example}
+      grpc: {multi_mode: false}
+      client: {alpn: h2, fingerprint: firefox}
+
   - instance_id: xhttp-cdn
     service_id: xhttp-cdn
     xui_remark: balagan-xhttp-cdn

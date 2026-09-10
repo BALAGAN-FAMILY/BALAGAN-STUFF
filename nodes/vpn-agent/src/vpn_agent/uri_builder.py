@@ -18,7 +18,39 @@ class UnsupportedNetworkError(ValueError):
 
 
 def build_client_uri(uuid: str, agent_id: str, inbound: InboundConfig) -> str:
-    """Возвращает vless://... для данного uuid по параметрам inbound.yml."""
+    """Возвращает клиентский URI по параметрам inbound.yml."""
+
+    if inbound.protocol == "hysteria":
+        if inbound.hysteria is None or not inbound.hysteria.salamander_password:
+            raise UnsupportedNetworkError("Hysteria2 требует salamander password")
+        params = {
+            "sni": inbound.tls.sni if inbound.tls else inbound.public.host,
+            "alpn": "h3",
+            "insecure": "0",
+            "obfs": "salamander",
+            "obfs-password": inbound.hysteria.salamander_password,
+        }
+        if inbound.client and inbound.client.fingerprint:
+            params["fp"] = inbound.client.fingerprint
+        query = urlencode(params, quote_via=quote)
+        return f"hysteria2://{uuid}@{inbound.public.host}:{inbound.public.port}?{query}#{quote(agent_id)}"
+
+    if inbound.protocol == "trojan":
+        if inbound.grpc is None:
+            raise UnsupportedNetworkError("Trojan gRPC требует inbound.grpc")
+        params = {
+            "type": "grpc",
+            "security": "tls",
+            "sni": inbound.tls.sni if inbound.tls else inbound.public.host,
+            "serviceName": inbound.grpc.service_name,
+            "mode": "multi" if inbound.grpc.multi_mode else "gun",
+        }
+        _apply_client_params(params, inbound)
+        query = urlencode(params, quote_via=quote)
+        return f"trojan://{uuid}@{inbound.public.host}:{inbound.public.port}?{query}#{quote(agent_id)}"
+
+    if inbound.protocol != "vless":
+        raise UnsupportedNetworkError(f"неизвестный protocol: {inbound.protocol!r}")
 
     client_security = (
         inbound.client.security

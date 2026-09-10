@@ -178,6 +178,58 @@ def test_tls_metadata_uses_declared_client_fingerprint() -> None:
     assert stream["tlsSettings"]["settings"]["fingerprint"] == "firefox"
 
 
+def test_hysteria2_stream_and_secret_are_stable() -> None:
+    instance = {
+        "instance_id": "node-hysteria2",
+        "profile": "hysteria2",
+        "inbound": {
+            "id": 0,
+            "protocol": "hysteria",
+            "listen": {"host": "0.0.0.0", "port": 5443},
+            "public": {"host": "node.example", "port": 5443},
+            "network": "hysteria",
+            "security": "tls",
+            "hysteria": {"version": 2, "udp_idle_timeout": 60},
+            "tls": {"sni": "node.example"},
+            "client": {"fingerprint": "chrome"},
+        },
+    }
+    api = FakeApi()
+    changed, resolved, state = _run(api, {"instances": [instance]})
+    assert changed is True
+    stream = MODULE._as_object(api.inbounds[0]["streamSettings"])
+    assert stream["hysteriaSettings"] == {"version": 2, "udpIdleTimeout": 60}
+    assert stream["tlsSettings"]["alpn"] == ["h3"]
+    password = stream["finalmask"]["udp"][0]["settings"]["password"]
+    assert len(password) >= 24
+    assert resolved[0]["inbound"]["hysteria"]["salamander_password"] == password
+
+    changed, _, second_state = _run(api, {"instances": [instance]}, state)
+    assert changed is False
+    assert second_state == state
+
+
+def test_trojan_payload_has_only_protocol_settings() -> None:
+    instance = {
+        "instance_id": "node-trojan-grpc",
+        "profile": "trojan-grpc",
+        "inbound": {
+            "id": 0,
+            "protocol": "trojan",
+            "listen": {"host": "0.0.0.0", "port": 6443},
+            "public": {"host": "node.example", "port": 6443},
+            "network": "grpc",
+            "security": "tls",
+            "grpc": {"service_name": "service", "multi_mode": False},
+            "tls": {"sni": "node.example"},
+        },
+    }
+    api = FakeApi()
+    _run(api, {"instances": [instance]})
+    settings = MODULE._as_object(api.inbounds[0]["settings"])
+    assert settings == {"clients": []}
+
+
 def test_cdn_xhttp_settings_keep_supported_padding_and_omit_empty_values() -> None:
     instance = {
         "instance_id": "node-xhttp-cdn",

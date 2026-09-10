@@ -1,0 +1,20 @@
+{{ ansible_managed | comment }}
+inbound:
+  id: {{ agent.inbound.id }}
+  protocol: "trojan"
+  listen:
+    host: {{ agent.inbound.listen.host | to_json }}
+    port: {{ agent.inbound.listen.port }}
+  public:
+    host: {{ agent.inbound.public.host | to_json }}
+    port: {{ agent.inbound.public.port }}
+  network: "grpc"
+  security: "tls"
+  grpc:
+    service_name: {{ agent.inbound.grpc.service_name | to_json }}
+    multi_mode: {{ agent.inbound.grpc.multi_mode | to_json }}
+  tls:
+    sni: {{ agent.inbound.tls.sni | to_json }}
+  client:
+    alpn: "h2"
+    fingerprint: {{ agent.inbound.client.fingerprint | to_json }}

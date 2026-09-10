@@ -41,7 +41,8 @@ def test_prepare_reserves_443_and_opens_only_declared_data_ports() -> None:
     defaults = yaml.safe_load(
         (ANSIBLE / "roles/node_prepare/defaults/main.yml").read_text(encoding="utf-8")
     )
-    assert defaults["node_public_data_ports"] == [8443, 9443, 10443]
+    assert defaults["node_public_data_ports"] == [8443, 9443, 10443, 6443]
+    assert defaults["node_public_udp_ports"] == [5443]
     assert defaults["node_public_management_ports"] == [2053]
     assert "python3.12" in defaults["node_base_packages"]
     assert "python3.12-venv" in defaults["node_base_packages"]

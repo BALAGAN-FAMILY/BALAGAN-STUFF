@@ -153,7 +153,7 @@ class XUIClient:
 
     def find_client(self, inbound_id: int, uuid: str) -> dict[str, Any] | None:
         for client in self.list_clients(inbound_id):
-            if client.get("id") == uuid:
+            if any(client.get(key) == uuid for key in ("id", "auth", "password")):
                 return client
         return None
 
@@ -187,9 +187,12 @@ class XUIClient:
                 settings = {}
         clients = list((settings or {}).get("clients") or [])
         uuid_by_email = {
-            str(client.get("email")): str(client["id"])
+            str(client.get("email")): str(
+                client.get("id") or client.get("auth") or client.get("password")
+            )
             for client in clients
-            if client.get("email") and client.get("id")
+            if client.get("email")
+            and (client.get("id") or client.get("auth") or client.get("password"))
         }
         result: list[dict[str, Any]] = []
         for stats in inbound.get("clientStats") or []:
@@ -214,10 +217,14 @@ class XUIClient:
         uuid: str,
         email: str | None = None,
         flow: str | None = None,
+        protocol: str = "vless",
     ) -> dict[str, Any]:
         email = email or uuid
-        client = {"id": uuid, "email": email, "enable": True}
-        if flow:
+        credential_key = {"vless": "id", "trojan": "password", "hysteria": "auth"}.get(protocol)
+        if credential_key is None:
+            raise XUIAPIError(f"неподдерживаемый протокол клиента: {protocol}")
+        client = {credential_key: uuid, "email": email, "enable": True}
+        if flow and protocol == "vless":
             client["flow"] = flow
         payload = {
             "id": inbound_id,
@@ -234,7 +241,7 @@ class XUIClient:
                 "/panel/api/clients/add",
                 json={
                     "client": {
-                        "id": uuid,
+                        credential_key: uuid,
                         "security": "auto",
                         "flow": flow or "",
                         "email": email,

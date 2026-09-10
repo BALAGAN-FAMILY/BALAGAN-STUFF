@@ -175,7 +175,8 @@ nodes/ansible/bin/deploy-node clean
 Значения в примере обезличены. До запуска DNS основного и CDN-домена должен
 указывать на новую машину, а SSH host key должен быть проверен оператором.
 
-После шага 07 должны быть зелёными public TLS, четыре inbound listener,
+После шага 07 должны быть зелёными public TLS, пять пользовательских inbound
+listener (`8443/tcp`, `9443/tcp`, `10443/tcp`, `5443/udp`, `6443/tcp`),
 loopback agents, WSS Core connection и full snapshot существующих активных
 пользователей. Ежедневный timer автоматически продлевает mTLS identity ноды.
 | 80 | Nginx (HTTP → HTTPS) | Открыт |

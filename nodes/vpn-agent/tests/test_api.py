@@ -6,7 +6,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from vpn_agent.api import create_app
+from vpn_agent.api import _select_native_client_uri, create_app
 from vpn_agent.config import Settings, load_settings
 from vpn_agent.xui_client import XUINotFoundError
 
@@ -121,8 +121,34 @@ def test_create_user_new_client(client, xui_mock):
     assert body["success"] is True
     assert body["uuid"] == UUID
     assert body["config"] == PANEL_URI
-    xui_mock.add_client.assert_called_once_with(14, UUID, flow=None)
+    xui_mock.add_client.assert_called_once_with(14, UUID, flow=None, protocol="vless")
     xui_mock.get_client_links.assert_called_once_with(UUID)
+
+
+def test_selects_hysteria2_native_link(settings):
+    inbound = settings.inbound
+    object.__setattr__(inbound, "protocol", "hysteria")
+    object.__setattr__(inbound, "network", "hysteria")
+    object.__setattr__(
+        inbound,
+        "public",
+        type(inbound.public)("amst1.balaganet.site", 5443),
+    )
+    uri = f"hysteria2://{UUID}@amst1.balaganet.site:5443?obfs=salamander#native"
+    assert _select_native_client_uri([uri], UUID, settings) == uri
+
+
+def test_selects_trojan_grpc_native_link(settings):
+    inbound = settings.inbound
+    object.__setattr__(inbound, "protocol", "trojan")
+    object.__setattr__(inbound, "network", "grpc")
+    object.__setattr__(
+        inbound,
+        "public",
+        type(inbound.public)("amst1.balaganet.site", 6443),
+    )
+    uri = f"trojan://{UUID}@amst1.balaganet.site:6443?type=grpc#native"
+    assert _select_native_client_uri([uri], UUID, settings) == uri
 
 
 def test_create_user_is_idempotent(client, xui_mock):
