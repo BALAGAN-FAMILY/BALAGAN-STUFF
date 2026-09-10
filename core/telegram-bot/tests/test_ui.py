@@ -26,6 +26,7 @@ from balagan_bot.texts import (
     public_payment_notice,
     subscriptions_list,
 )
+from balagan_bot.texts import main_menu as main_menu_text
 from balagan_bot.texts import payment as payment_text
 
 
@@ -248,6 +249,24 @@ def test_suspended_or_expired_customer_has_no_copy_button() -> None:
     assert active_subscription_url(active) == active["subscription_url"]
     assert active_subscription_url(suspended) is None
     assert active_subscription_url(expired) is None
+
+
+def test_suspended_subscription_remains_visible_with_stopped_status() -> None:
+    suspended = {
+        "subscription_url": "https://core.example/subscriptions/secret",
+        "entitlement_status": "suspended",
+        "entitlement_expires_at": "2026-12-01T00:00:00+00:00",
+    }
+    item = {
+        "subscription_url": suspended["subscription_url"],
+        "status": "suspended",
+        "expires_at": suspended["entitlement_expires_at"],
+    }
+
+    assert "⛔ VPN остановлен администратором" in main_menu_text(suspended)
+    assert "01.12.2026" in main_menu_text(suspended)
+    assert "⛔ остановлена" in subscriptions_list([item])
+    assert active_subscription_url(suspended) is None
 
 
 def test_only_configured_admin_can_open_test_checkout() -> None:

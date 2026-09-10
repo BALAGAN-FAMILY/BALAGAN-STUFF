@@ -545,6 +545,28 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
     assert suspended.json()["entitlement_status"] == "suspended"
     assert len(core.suspensions) == 1
 
+    public_customer = client.get(
+        "/api/v1/customers/7500000001", headers=headers
+    )
+    assert public_customer.status_code == 200
+    assert public_customer.json()["entitlement_status"] == "suspended"
+    assert public_customer.json()["entitlement_expires_at"] is not None
+    assert public_customer.json()["access_tier"] == "regions"
+    assert public_customer.json()["has_subscription"] is True
+    assert public_customer.json()["subscription_url"].startswith(
+        "https://core.example/subscriptions/"
+    )
+
+    public_subscriptions = client.get(
+        "/api/v1/customers/7500000001/subscriptions", headers=headers
+    )
+    assert public_subscriptions.status_code == 200
+    assert len(public_subscriptions.json()) == 1
+    assert public_subscriptions.json()[0]["status"] == "suspended"
+    assert public_subscriptions.json()[0]["subscription_url"].startswith(
+        "https://core.example/subscriptions/"
+    )
+
     renewed = client.post(
         "/internal/v1/admin/grants",
         headers=headers,

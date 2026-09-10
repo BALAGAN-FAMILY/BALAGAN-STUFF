@@ -54,6 +54,13 @@ def main_menu(customer: dict | None) -> str:
     lines = ["<b>Главное меню</b>", ""]
     if _active(customer):
         lines.extend(["✅ VPN активен", f"Доступ до: <b>{_expiry(customer)}</b>"])
+    elif customer and customer.get("entitlement_status") == "suspended":
+        lines.extend(
+            [
+                "⛔ VPN остановлен администратором",
+                f"Срок подписки: <b>{_expiry(customer)}</b>",
+            ]
+        )
     else:
         lines.append("Подписка пока не оформлена")
     lines.extend(["", "Выберите действие ниже."])

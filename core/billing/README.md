@@ -74,6 +74,11 @@ provisioning job, suspend вызывает Core API; обе операции п�
 вторую запись аудита. Панель читает фактический order status и последние
 `admin_actions` через закрытые service-key endpoints.
 
+Suspend не удаляет billing subscription: запись получает статус `suspended`,
+но сохраняет оплаченный срок, тариф и стабильную subscription URL. Публичная
+карточка customer возвращает эти данные вместе с `entitlement_status=suspended`,
+чтобы Telegram UI отличал остановленный доступ от отсутствующей подписки.
+
 Тарифы «Обычный VPN»: 30 дней — 200 ₽, 90 дней — 510 ₽, 365 дней —
 1920 ₽. Тарифы «Для регионов»: 30 дней — 300 ₽, 90 дней — 765 ₽,
 365 дней — 2880 ₽. Значения `price_rubles` и `amount_rubles` хранятся в

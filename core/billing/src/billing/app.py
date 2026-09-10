@@ -437,25 +437,35 @@ def _customer(customer: Customer, *, include_private: bool = True) -> dict:
     active = [
         item for item in subscriptions if item.status == "active" and item.expires_at
     ]
-    latest = max(active, key=lambda item: item.expires_at) if active else None
-    suspended = any(item.status == "suspended" for item in subscriptions)
+    latest_active = max(active, key=lambda item: item.expires_at) if active else None
+    suspended = [item for item in subscriptions if item.status == "suspended"]
+    latest_suspended = (
+        max(suspended, key=lambda item: item.expires_at or item.created_at)
+        if suspended
+        else None
+    )
+    current = latest_active or latest_suspended
+    current_group = active if latest_active else suspended
+    entitlement_status = (
+        "active" if latest_active else ("suspended" if latest_suspended else "none")
+    )
     data = {
         "customer_id": customer.id,
         "telegram_id": customer.telegram_id,
         "username": customer.username,
         "full_name": customer.full_name,
-        "entitlement_status": "active" if latest else ("suspended" if suspended else "none"),
-        "entitlement_expires_at": latest.expires_at if latest else None,
+        "entitlement_status": entitlement_status,
+        "entitlement_expires_at": current.expires_at if current else None,
         "access_tier": (
             "regions"
-            if any(item.plan_code.startswith("reg_") for item in active)
-            else ("standard" if active else None)
+            if any(item.plan_code.startswith("reg_") for item in current_group)
+            else ("standard" if current_group else None)
         ),
-        "has_subscription": bool(latest and latest.subscription_url),
+        "has_subscription": bool(current and current.subscription_url),
         "subscription_count": len(subscriptions),
     }
     if include_private:
-        data["subscription_url"] = latest.subscription_url if latest else None
+        data["subscription_url"] = current.subscription_url if current else None
     return data
 
 
