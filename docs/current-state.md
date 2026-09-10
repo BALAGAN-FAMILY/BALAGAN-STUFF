@@ -306,6 +306,13 @@ generic adapter contract и capability report.
   `m.vk.ru`/`qq` по образцу рабочего внешнего профиля. Ключи REALITY, UUID,
   short ID и `xtls-rprx-vision` сохранены. Core переиздал native-ссылку, а
   независимый Xray-клиент с Core получил HTTP `204` и выходной IP VPN-ноды.
+- 10 сентября права Telegram-администратора перенесены из deployment env в
+  `balagan_billing.customers.is_admin BOOLEAN NOT NULL DEFAULT FALSE`. Текущий
+  оператор перенесён до переключения сервисов; Bot читает флаг перед каждым
+  административным действием, а Billing повторно проверяет
+  `X-Actor-Telegram-Id`. Migration `billing_0008`, проверки отказа и разрешения
+  (`403/403/200`), кнопка admin из Bot-контейнера и оба runtime healthcheck
+  подтверждены на Core.
 
 Обезличенные fixtures из `contracts/fixtures` по-прежнему имеют отметку
 `HAPP_IMPORT_NOT_VERIFIED`: проверка реального клиента относится только к URI,
