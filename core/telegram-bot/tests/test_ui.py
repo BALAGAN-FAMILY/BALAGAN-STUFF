@@ -217,11 +217,13 @@ def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> Non
         {
             "subscription_url": "https://core.example/subscriptions/one",
             "status": "active",
+            "plan_code": "std_m3",
             "expires_at": "2026-12-01T00:00:00+00:00",
         },
         {
             "subscription_url": "https://core.example/subscriptions/two",
             "status": "active",
+            "plan_code": "reg_m12",
             "expires_at": "2027-01-01T00:00:00+00:00",
         },
     ]
@@ -235,6 +237,8 @@ def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> Non
     assert "Источник" not in rendered
     assert "plan_code" not in rendered
     assert "Подписка 1" in rendered
+    assert "Тариф: <b>Обычный 3 мес</b>" in rendered
+    assert "Тариф: <b>Регионы 12 мес</b>" in rendered
 
 
 def test_suspended_or_expired_customer_has_no_copy_button() -> None:
@@ -257,8 +261,10 @@ def test_suspended_subscription_remains_visible_with_stopped_status() -> None:
         "entitlement_status": "suspended",
         "entitlement_expires_at": "2026-12-01T00:00:00+00:00",
     }
-    assert "⛔ VPN остановлен администратором" in main_menu_text(suspended)
-    assert "01.12.2026" in main_menu_text(suspended)
+    rendered = main_menu_text(suspended)
+    assert "⛔ VPN остановлен администратором" in rendered
+    assert "01.12.2026" not in rendered
+    assert "Срок подписки" not in rendered
     assert "Подписок пока нет" in subscriptions_list([])
     assert active_subscription_url(suspended) is None
 

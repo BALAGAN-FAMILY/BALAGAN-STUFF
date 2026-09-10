@@ -55,12 +55,7 @@ def main_menu(customer: dict | None) -> str:
     if _active(customer):
         lines.extend(["✅ VPN активен", f"Доступ до: <b>{_expiry(customer)}</b>"])
     elif customer and customer.get("entitlement_status") == "suspended":
-        lines.extend(
-            [
-                "⛔ VPN остановлен администратором",
-                f"Срок подписки: <b>{_expiry(customer)}</b>",
-            ]
-        )
+        lines.append("⛔ VPN остановлен администратором")
     else:
         lines.append("Подписка пока не оформлена")
     lines.extend(["", "Выберите действие ниже."])
@@ -81,6 +76,7 @@ def subscriptions_list(items: list[dict]) -> str:
         }.get(item.get("status"), "—")
         lines.append(
             f"<b>Подписка {index}</b> · {status}\n"
+            f"Тариф: <b>{_subscription_plan_label(item.get('plan_code'))}</b>\n"
             f"Доступ до: <b>{_format_date(item.get('expires_at'))}</b>"
         )
     lines.append("\nНажмите нужную кнопку ниже, чтобы скопировать подписку.")
@@ -358,6 +354,17 @@ def _active(customer: dict | None) -> bool:
 
 def _expiry(customer: dict | None) -> str:
     return _format_date(customer.get("entitlement_expires_at") if customer else None)
+
+
+def _subscription_plan_label(plan_code: str | None) -> str:
+    return {
+        "std_m1": "Обычный 1 мес",
+        "std_m3": "Обычный 3 мес",
+        "std_m12": "Обычный 12 мес",
+        "reg_m1": "Регионы 1 мес",
+        "reg_m3": "Регионы 3 мес",
+        "reg_m12": "Регионы 12 мес",
+    }.get(plan_code, "—")
 
 
 def _format_date(raw: str | None) -> str:
