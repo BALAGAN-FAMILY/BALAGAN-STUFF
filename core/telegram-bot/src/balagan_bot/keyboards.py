@@ -38,7 +38,6 @@ def main_menu(
             ],
             [
                 InlineKeyboardButton(text="💬 Поддержка", callback_data="goto:support"),
-                InlineKeyboardButton(text="❔ FAQ", callback_data="goto:faq"),
             ],
         ]
     )

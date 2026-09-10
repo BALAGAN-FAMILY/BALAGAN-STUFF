@@ -90,7 +90,7 @@ def test_main_menu_and_expiry_format() -> None:
     assert "💳 Оплата" in labels
     assert "🌐 Мой VPN" not in labels
     assert "📱 Инструкция" in labels
-    assert "❔ FAQ" in labels
+    assert "❔ FAQ" not in labels
     expiry = datetime(2026, 12, 1, tzinfo=UTC).isoformat()
     assert _date(expiry) == "01.12.2026"
 

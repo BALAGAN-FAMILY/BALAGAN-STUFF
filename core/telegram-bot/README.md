@@ -3,8 +3,8 @@
 Новый независимый Telegram UI для актуального Billing API. Исторический
 root-каталог `telegram_bot` не используется.
 
-Бот регистрирует customer, показывает единый dashboard, тарифы, инструкции,
-FAQ и поддержку. Интерфейс публичен, но в test deployment кнопка оплаты доступна
+Бот регистрирует customer, показывает единый dashboard, тарифы, инструкции и
+поддержку. Интерфейс публичен, но в test deployment кнопка оплаты доступна
 только Telegram ID из `BALAGAN_BOT_ADMIN_IDS`; Billing повторно проверяет свой
 `BALAGAN_BILLING_TEST_PAYER_IDS`. После автоматического provisioning Bot забирает
 durable notification, отправляет subscription URL и только затем выполняет ack.
