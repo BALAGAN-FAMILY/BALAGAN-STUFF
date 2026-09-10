@@ -175,7 +175,10 @@ def create_app(
     ) -> list[dict]:
         items = db.scalars(
             select(Subscription)
-            .where(Subscription.telegram_id == telegram_id)
+            .where(
+                Subscription.telegram_id == telegram_id,
+                Subscription.status != "suspended",
+            )
             .order_by(Subscription.created_at.desc())
         )
         return [_subscription(item) for item in items]

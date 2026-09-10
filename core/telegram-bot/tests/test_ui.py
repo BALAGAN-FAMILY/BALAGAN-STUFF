@@ -257,15 +257,9 @@ def test_suspended_subscription_remains_visible_with_stopped_status() -> None:
         "entitlement_status": "suspended",
         "entitlement_expires_at": "2026-12-01T00:00:00+00:00",
     }
-    item = {
-        "subscription_url": suspended["subscription_url"],
-        "status": "suspended",
-        "expires_at": suspended["entitlement_expires_at"],
-    }
-
     assert "⛔ VPN остановлен администратором" in main_menu_text(suspended)
     assert "01.12.2026" in main_menu_text(suspended)
-    assert "⛔ остановлена" in subscriptions_list([item])
+    assert "Подписок пока нет" in subscriptions_list([])
     assert active_subscription_url(suspended) is None
 
 

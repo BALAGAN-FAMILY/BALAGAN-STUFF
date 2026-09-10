@@ -561,11 +561,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         "/api/v1/customers/7500000001/subscriptions", headers=headers
     )
     assert public_subscriptions.status_code == 200
-    assert len(public_subscriptions.json()) == 1
-    assert public_subscriptions.json()[0]["status"] == "suspended"
-    assert public_subscriptions.json()[0]["subscription_url"].startswith(
-        "https://core.example/subscriptions/"
-    )
+    assert public_subscriptions.json() == []
 
     renewed = client.post(
         "/internal/v1/admin/grants",
