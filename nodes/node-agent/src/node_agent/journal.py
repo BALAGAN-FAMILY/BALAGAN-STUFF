@@ -219,7 +219,8 @@ class CommandJournal:
         )
         with self._transaction():
             row = self._connection.execute(
-                "SELECT command_type, user_id, user_generation FROM commands WHERE command_id = ?",
+                "SELECT command_type, user_id, user_generation, payload_json "
+                "FROM commands WHERE command_id = ?",
                 (command_id,),
             ).fetchone()
             if row is None:
@@ -228,7 +229,13 @@ class CommandJournal:
                 "UPDATE commands SET status = ?, result_json = ?, updated_at = ? WHERE command_id = ?",
                 (status, result_json, _utc_now(), command_id),
             )
-            if row["command_type"] == "user.delete" and status == "succeeded":
+            payload = json.loads(row["payload_json"])
+            tombstone_generation = payload.get("tombstone_generation", True)
+            if (
+                row["command_type"] == "user.delete"
+                and status == "succeeded"
+                and tombstone_generation is not False
+            ):
                 self._connection.execute(
                     """
                     UPDATE user_generations SET deleted = 1

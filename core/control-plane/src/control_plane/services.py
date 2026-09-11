@@ -195,6 +195,7 @@ class CoreService:
                 desired_status="deleted",
                 eligibility=False,
                 existing_only=True,
+                tombstone_generation=False,
             )
         self._fanout(
             user,
@@ -346,6 +347,7 @@ class CoreService:
                 command_type="user.delete",
                 desired_status="deleted",
                 existing_only=True,
+                tombstone_generation=True,
             )
             self._audit(
                 "retention",
@@ -384,6 +386,7 @@ class CoreService:
             command_type="user.delete",
             desired_status="deleted",
             existing_only=True,
+            tombstone_generation=True,
         )
         self._finalize_deleted_if_complete(user)
         self.session.commit()
@@ -879,7 +882,17 @@ class CoreService:
                     ),
                     "labels": {},
                 }
-            self._queue_command(node, current_user, command_type, targets, user_payload)
+            self._queue_command(
+                node,
+                current_user,
+                command_type,
+                targets,
+                user_payload,
+                tombstone_generation=(
+                    command_type == "user.delete"
+                    and current_user.status in {"deleting", "deleted"}
+                ),
+            )
         self.session.commit()
         return len(grouped)
 
@@ -892,6 +905,7 @@ class CoreService:
         user_payload: dict[str, Any] | None = None,
         eligibility: bool | None = None,
         existing_only: bool = False,
+        tombstone_generation: bool = False,
     ) -> None:
         nodes = self.session.scalars(select(Node).where(Node.status == "active")).all()
         for node in nodes:
@@ -961,6 +975,7 @@ class CoreService:
                 command_type,
                 [inbound.instance_id for inbound in inbounds],
                 user_payload,
+                tombstone_generation=tombstone_generation,
             )
 
     def _fanout_new_inbound(self, node: Node, inbound: InboundInstance) -> None:
@@ -1012,6 +1027,8 @@ class CoreService:
         command_type: str,
         targets: list[str],
         user_payload: dict[str, Any] | None,
+        *,
+        tombstone_generation: bool = False,
     ) -> Command:
         issued_at = utcnow()
         deadline = issued_at + timedelta(seconds=self.command_deadline_seconds)
@@ -1044,6 +1061,8 @@ class CoreService:
                     "user_generation": user.generation,
                 }
             )
+            if command_type == "user.delete":
+                payload["tombstone_generation"] = tombstone_generation
         message = envelope(
             node_id=node.id,
             message_type="command",

@@ -154,6 +154,10 @@ def test_downgrade_removes_cdn_assignment_and_keeps_regular_profiles(
         "user.upsert": ["nl-xhttp-direct"],
         "user.delete": ["nl-xhttp-cdn"],
     }
+    delete_command = next(
+        command for command in commands[:2] if command.command_type == "user.delete"
+    )
+    assert delete_command.payload["payload"]["tombstone_generation"] is False
 
 
 def test_suspend_keeps_stable_configs_and_enable_keeps_identity(
@@ -297,6 +301,7 @@ def test_retention_delete_revokes_subscription_with_410(
         .order_by(Command.created_at.desc())
     ).first()
     assert delete_command is not None
+    assert delete_command.payload["payload"]["tombstone_generation"] is True
     service.apply_command_result(
         node_id,
         _result(
