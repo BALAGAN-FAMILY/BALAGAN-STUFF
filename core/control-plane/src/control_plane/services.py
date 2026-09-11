@@ -38,7 +38,9 @@ SUBSCRIPTION_PROFILE_ORDER = {
     "vless-tcp": 0,
     "xhttp-direct": 1,
     "grpc": 2,
-    "xhttp-cdn": 3,
+    "hysteria2": 3,
+    "trojan-grpc": 4,
+    "xhttp-cdn": 5,
 }
 
 
