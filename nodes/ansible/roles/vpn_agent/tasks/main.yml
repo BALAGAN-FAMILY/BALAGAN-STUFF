@@ -95,6 +95,7 @@
     group: "10001"
     mode: "0750"
   loop: "{{ vpn_agent_active_instances }}"
+  no_log: true
 
 - name: Render Docker adapter configuration
   ansible.builtin.template:
@@ -105,6 +106,7 @@
     mode: "0640"
   vars: {agent: "{{ item }}"}
   loop: "{{ vpn_agent_active_instances }}"
+  no_log: true
 
 - name: Render adapter inbound configuration
   ansible.builtin.template:
@@ -115,6 +117,7 @@
     mode: "0640"
   vars: {agent: "{{ item }}"}
   loop: "{{ vpn_agent_active_instances }}"
+  no_log: true
 
 - name: Render Node Agent descriptors
   ansible.builtin.template:
@@ -125,6 +128,7 @@
     mode: "0640"
   vars: {agent: "{{ item }}"}
   loop: "{{ vpn_agent_active_instances }}"
+  no_log: true
 
 - name: Remove disabled instance files
   ansible.builtin.file:

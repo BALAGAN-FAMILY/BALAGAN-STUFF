@@ -93,6 +93,8 @@ def test_node_healthcheck_has_valid_shell_syntax() -> None:
     assert "8443" in source
     assert "9443" in source
     assert "10443" in source
+    assert "5443" in source
+    assert "6443" in source
     assert "2053" in source
     assert "127\\.0\\.0\\.1:2054" in source
     assert "2096" in source
@@ -175,3 +177,4 @@ def test_local_token_uses_shared_read_only_group() -> None:
     assert 'group: "10001"' in tasks
     assert 'mode: "0640"' in tasks
     assert "Create shared Docker vpn-agent directories" in tasks
+    assert tasks.count("no_log: true") >= 4
