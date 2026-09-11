@@ -47,7 +47,7 @@ for port in $required_tcp_data_ports; do
 done
 
 for port in $required_udp_data_ports; do
-  if ! ss -lnuH | awk '{print $5}' | grep -Eq "(^|:)${port}$"; then
+  if ! ss -lnuH | awk '{print $4}' | grep -Eq "(^|:)${port}$"; then
     echo "Required UDP data-plane listener is missing on port ${port}" >&2
     exit 1
   fi
