@@ -79,7 +79,9 @@ def subscriptions_list(items: list[dict]) -> str:
             f"Тариф: <b>{_subscription_plan_label(item.get('plan_code'))}</b>\n"
             f"Доступ до: <b>{_format_date(item.get('expires_at'))}</b>"
         )
-    lines.append("\nНажмите нужную кнопку ниже, чтобы скопировать подписку.")
+    lines.append(
+        "\nНажмите нужную кнопку ниже, чтобы скопировать или продлить подписку."
+    )
     return "\n\n".join(lines)
 
 

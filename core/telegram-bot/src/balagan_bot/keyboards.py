@@ -13,7 +13,10 @@ _ANYWHERE_URL = "https://apps.apple.com/app/anywhere-vless-proxy/id6758235178"
 
 
 def main_menu(
-    *, is_admin: bool = False, subscription_url: str | None = None
+    *,
+    is_admin: bool = False,
+    subscription_url: str | None = None,
+    renewal_tier: str | None = None,
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     if subscription_url:
@@ -22,7 +25,11 @@ def main_menu(
                 InlineKeyboardButton(
                     text="📋 Скопировать подписку",
                     copy_text=CopyTextButton(text=subscription_url),
-                )
+                ),
+                InlineKeyboardButton(
+                    text="🔄 Продлить подписку",
+                    callback_data=_renewal_callback(renewal_tier),
+                ),
             ]
         )
     rows.extend(
@@ -57,20 +64,37 @@ def main_only() -> InlineKeyboardMarkup:
 def subscriptions(items: list[dict]) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     for index, item in enumerate(items, start=1):
+        row: list[InlineKeyboardButton] = []
         url = item.get("subscription_url")
         if url:
-            rows.append(
-                [
-                    InlineKeyboardButton(
-                        text=f"📋 Подписка {index}",
-                        copy_text=CopyTextButton(text=url),
-                    )
-                ]
+            row.append(
+                InlineKeyboardButton(
+                    text=f"📋 Скопировать подписку {index}",
+                    copy_text=CopyTextButton(text=url),
+                )
             )
+        row.append(
+            InlineKeyboardButton(
+                text=f"🔄 Продлить подписку {index}",
+                callback_data=_renewal_callback(item.get("plan_code")),
+            )
+        )
+        rows.append(row)
     rows.append(
         [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")]
     )
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _renewal_callback(plan_or_tier: str | None) -> str:
+    if plan_or_tier in {"standard", "regions"}:
+        return f"tier:{plan_or_tier}"
+    if isinstance(plan_or_tier, str):
+        if plan_or_tier.startswith("std_"):
+            return "tier:standard"
+        if plan_or_tier.startswith("reg_"):
+            return "tier:regions"
+    return "goto:buy"
 
 
 def admin_panel() -> InlineKeyboardMarkup:
