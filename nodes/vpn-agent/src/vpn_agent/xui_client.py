@@ -252,17 +252,31 @@ class XUIClient:
             )
 
     def delete_client(self, inbound_id: int, uuid: str) -> dict[str, Any]:
-        logger.info("deleting client %s from inbound %s", uuid, inbound_id)
+        logger.info("detaching client %s from inbound %s", uuid, inbound_id)
+        client = self.find_client(inbound_id, uuid)
+        if client is None:
+            raise XUINotFoundError(
+                f"client {uuid} не найден в inbound {inbound_id}", status_code=404
+            )
+        email = quote(str(client["email"]), safe="")
         try:
-            return self._request(
-                "POST", f"/panel/api/inbounds/{inbound_id}/delClient/{uuid}"
+            result = self._request(
+                "POST",
+                f"/panel/api/clients/{email}/detach",
+                json={"inboundIds": [inbound_id]},
             )
         except XUINotFoundError:
-            client = self.find_client(inbound_id, uuid)
-            if client is None:
-                raise
-            email = quote(str(client["email"]), safe="")
             return self._request("POST", f"/panel/api/clients/del/{email}")
+
+        try:
+            data = self._request("GET", f"/panel/api/clients/get/{email}")
+        except XUINotFoundError:
+            return result
+        obj = data.get("obj", data) if isinstance(data, dict) else data
+        inbound_ids = obj.get("inboundIds") if isinstance(obj, dict) else None
+        if inbound_ids == []:
+            self._request("POST", f"/panel/api/clients/del/{email}")
+        return result
 
     def set_client_enabled(
         self, inbound_id: int, uuid: str, enabled: bool

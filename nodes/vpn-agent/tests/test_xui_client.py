@@ -222,17 +222,6 @@ def test_set_client_enabled_falls_back_to_global_clients_api(
 
 
 def test_delete_client(client, requests_mock):
-    requests_mock.post(
-        _url("/panel/api/inbounds/5/delClient/uuid-1"), json={"success": True}
-    )
-    client.delete_client(5, "uuid-1")
-    assert requests_mock.called
-
-
-def test_delete_client_falls_back_to_global_clients_api(client, requests_mock):
-    requests_mock.post(
-        _url("/panel/api/inbounds/5/delClient/uuid-1"), status_code=404
-    )
     requests_mock.get(
         _url("/panel/api/inbounds/get/5"),
         json={
@@ -246,6 +235,67 @@ def test_delete_client_falls_back_to_global_clients_api(client, requests_mock):
                 },
             },
         },
+    )
+    requests_mock.post(
+        _url("/panel/api/clients/user%20one/detach"), json={"success": True}
+    )
+    requests_mock.get(
+        _url("/panel/api/clients/get/user%20one"),
+        json={"success": True, "obj": {"inboundIds": [6]}},
+    )
+    client.delete_client(5, "uuid-1")
+    assert requests_mock.request_history[-2].json() == {"inboundIds": [5]}
+    assert requests_mock.last_request.path_url.endswith("/clients/get/user%20one")
+
+
+def test_delete_client_removes_orphan_after_last_detach(client, requests_mock):
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={
+            "success": True,
+            "obj": {
+                "id": 5,
+                "settings": {
+                    "clients": [
+                        {"id": "uuid-1", "email": "u1", "enable": True}
+                    ]
+                },
+            },
+        },
+    )
+    requests_mock.post(
+        _url("/panel/api/clients/u1/detach"), json={"success": True}
+    )
+    requests_mock.get(
+        _url("/panel/api/clients/get/u1"),
+        json={"success": True, "obj": {"inboundIds": []}},
+    )
+    requests_mock.post(
+        _url("/panel/api/clients/del/u1"), json={"success": True}
+    )
+
+    client.delete_client(5, "uuid-1")
+
+    assert requests_mock.last_request.path_url.endswith("/clients/del/u1")
+
+
+def test_delete_client_falls_back_to_global_clients_api(client, requests_mock):
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={
+            "success": True,
+            "obj": {
+                "id": 5,
+                "settings": {
+                    "clients": [
+                        {"id": "uuid-1", "email": "user one", "enable": True}
+                    ]
+                },
+            },
+        },
+    )
+    requests_mock.post(
+        _url("/panel/api/clients/user%20one/detach"), status_code=404
     )
     requests_mock.post(
         _url("/panel/api/clients/del/user%20one"), json={"success": True}
