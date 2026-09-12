@@ -14,6 +14,11 @@ Subscription endpoint добавляет стандартное оформлен
 XHTTP CDN. В fragment отображается transport (`Reality`, `XHTTP`, `gRPC`), но
 Core не меняет ни одного connection parameter в opaque URI от ноды.
 
+Background worker перехватывает временные ошибки PostgreSQL и gateway, пишет
+полный traceback в журнал и продолжает dispatch/reconciliation с ограниченным
+exponential backoff до 30 секунд. Краткий перезапуск зависимости не требует
+ручного рестарта Core.
+
 ## Entitlement lifecycle
 
 Core хранит абсолютный `users.expires_at`. Создание пользователя принимает
