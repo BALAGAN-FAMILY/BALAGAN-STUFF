@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import secrets
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
@@ -38,6 +39,50 @@ from .service import (
     process_one_pending_payment,
 )
 
+logger = logging.getLogger("billing.worker")
+
+
+async def _run_worker(
+    stop: asyncio.Event,
+    sessions,
+    provider: PaymentProvider,
+    core: CoreClient,
+    *,
+    payment_poll_seconds: float,
+    worker_interval_seconds: float,
+) -> None:
+    consecutive_failures = 0
+    while not stop.is_set():
+        iteration_failed = False
+        try:
+            await asyncio.to_thread(
+                process_one_pending_payment,
+                sessions,
+                provider,
+                poll_seconds=payment_poll_seconds,
+            )
+        except Exception:
+            iteration_failed = True
+            logger.exception("payment reconciliation iteration failed")
+        try:
+            await asyncio.to_thread(process_one_job, sessions, core)
+        except Exception:
+            iteration_failed = True
+            logger.exception("provisioning iteration failed")
+
+        if iteration_failed:
+            consecutive_failures += 1
+        else:
+            consecutive_failures = 0
+        delay = min(
+            30.0,
+            worker_interval_seconds * (2 ** min(consecutive_failures, 5)),
+        )
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=delay)
+        except TimeoutError:
+            pass
+
 
 def create_app(
     settings: Settings | None = None,
@@ -63,23 +108,16 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         stop = asyncio.Event()
 
-        async def worker() -> None:
-            while not stop.is_set():
-                await asyncio.to_thread(
-                    process_one_pending_payment,
-                    sessions,
-                    provider,
-                    poll_seconds=config.payment_poll_seconds,
-                )
-                await asyncio.to_thread(process_one_job, sessions, core)
-                try:
-                    await asyncio.wait_for(
-                        stop.wait(), timeout=config.worker_interval_seconds
-                    )
-                except TimeoutError:
-                    pass
-
-        task = asyncio.create_task(worker())
+        task = asyncio.create_task(
+            _run_worker(
+                stop,
+                sessions,
+                provider,
+                core,
+                payment_poll_seconds=config.payment_poll_seconds,
+                worker_interval_seconds=config.worker_interval_seconds,
+            )
+        )
         yield
         stop.set()
         await task
