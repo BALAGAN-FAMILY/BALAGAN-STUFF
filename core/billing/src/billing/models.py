@@ -127,6 +127,7 @@ class Subscription(Timestamps, Base):
     __tablename__ = "subscriptions"
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    core_user_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
     telegram_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
     plan_code: Mapped[str] = mapped_column(

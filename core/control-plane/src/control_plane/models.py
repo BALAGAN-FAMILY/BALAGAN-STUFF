@@ -40,7 +40,7 @@ class User(TimestampMixin, Base):
     __table_args__ = (Index("ix_users_active_expiry", "status", "expires_at"),)
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
-    telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    telegram_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     generation: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     access_tier: Mapped[str] = mapped_column(

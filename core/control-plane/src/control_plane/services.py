@@ -91,12 +91,6 @@ class CoreService:
         labels: dict[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> tuple[User, str]:
-        if telegram_id is not None:
-            existing = self.session.scalar(
-                select(User).where(User.telegram_id == telegram_id)
-            )
-            if existing is not None and idempotency_key is None:
-                raise InvalidTransition("telegram user already exists")
         if idempotency_key is not None:
             if not 8 <= len(idempotency_key) <= 128:
                 raise InvalidTransition("idempotency key length must be 8..128")
@@ -153,7 +147,12 @@ class CoreService:
         return user, raw_token
 
     def get_user_by_telegram_id(self, telegram_id: int) -> User:
-        user = self.session.scalar(select(User).where(User.telegram_id == telegram_id))
+        user = self.session.scalar(
+            select(User)
+            .where(User.telegram_id == telegram_id)
+            .order_by(User.id.desc())
+            .limit(1)
+        )
         if user is None:
             raise NotFound("user not found")
         return user

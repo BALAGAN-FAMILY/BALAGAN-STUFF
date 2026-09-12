@@ -442,3 +442,24 @@ def test_create_user_idempotency_returns_same_identity_and_token(
     assert first.status_code == repeated.status_code == 201
     assert first.json()["user_id"] == repeated.json()["user_id"]
     assert first.json()["subscription_token"] == repeated.json()["subscription_token"]
+
+
+def test_same_telegram_account_can_own_multiple_core_users(settings, engine) -> None:
+    app = create_app(settings, engine=engine)
+    headers = {"X-Admin-Key": "synthetic-admin-key"}
+    expiry = utcnow() + timedelta(days=30)
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/v1/users",
+            headers={**headers, "Idempotency-Key": "billing-order-0001"},
+            json={"telegram_id": 7_500_000_001, "expires_at": expiry.isoformat()},
+        )
+        second = client.post(
+            "/api/v1/users",
+            headers={**headers, "Idempotency-Key": "billing-order-0002"},
+            json={"telegram_id": 7_500_000_001, "expires_at": expiry.isoformat()},
+        )
+
+    assert first.status_code == second.status_code == 201
+    assert first.json()["user_id"] != second.json()["user_id"]
+    assert first.json()["subscription_token"] != second.json()["subscription_token"]

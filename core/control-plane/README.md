@@ -21,6 +21,12 @@ exponential backoff до 30 секунд. Краткий перезапуск з
 
 ## Entitlement lifecycle
 
+Core хранит отдельную строку `users` для каждой купленной подписки. Один
+`telegram_id` может встречаться несколько раз, а token и client credentials
+каждой строки независимы. Идемпотентность создания определяется order-based
+`Idempotency-Key`, а не Telegram ID. Совместимый endpoint поиска по Telegram ID
+возвращает самую новую строку и не используется для provisioning новых покупок.
+
 Core хранит абсолютный `users.expires_at`. Создание пользователя принимает
 необязательный срок, а `PUT /api/v1/users/{user_id}/entitlement` идемпотентно
 устанавливает новый срок и восстанавливает suspended-пользователя с прежними
@@ -39,7 +45,8 @@ UUID и subscription URL. Background worker каждые 30 секунд пер�
 Вызов защищён тем же `X-Admin-Key`, что и остальной operator API, и безопасен
 для повтора благодаря идемпотентным локальным adapter-операциям.
 
-Перед запуском версии с entitlement необходимо применить migration `0002`:
+Перед запуском версии с несколькими подписками необходимо применить migrations
+до `0007`:
 
 ```bash
 .venv/bin/alembic -c core/control-plane/alembic.ini upgrade head

@@ -31,6 +31,7 @@ class FakeCore:
         self.renewals: list[dict] = []
         self.suspensions: list[dict] = []
         self.user: CoreUser | None = None
+        self.create_url: str | None = None
 
     def get_user_by_telegram_id(self, telegram_id: int) -> CoreUser | None:
         _ = telegram_id
@@ -41,11 +42,15 @@ class FakeCore:
             self.failures -= 1
             raise RuntimeError("temporary core failure")
         self.creates.append(kwargs)
+        user_id = len(self.creates)
         self.user = CoreUser(
-            user_id=1,
+            user_id=user_id,
             status="active",
             expires_at=kwargs["expires_at"],
-            subscription_url="https://core.example/subscriptions/synthetic-token",
+            subscription_url=(
+                self.create_url
+                or f"https://core.example/subscriptions/synthetic-token-{user_id}"
+            ),
         )
         return self.user
 
@@ -164,7 +169,7 @@ def test_payment_is_idempotent_and_provisions_automatically() -> None:
     engine.dispose()
 
 
-def test_multiple_paid_orders_reserve_cumulative_expiry_before_worker() -> None:
+def test_each_paid_order_creates_independent_subscription() -> None:
     engine, sessions, provider = setup_billing()
     with sessions() as session:
         service = BillingService(session, provider)
@@ -177,8 +182,11 @@ def test_multiple_paid_orders_reserve_cumulative_expiry_before_worker() -> None:
 
         targets = [order.target_expires_at for order in orders]
         assert all(target is not None for target in targets)
-        assert targets[1] - targets[0] == timedelta(days=90)  # type: ignore[operator]
-        assert targets[2] - targets[1] == timedelta(days=365)  # type: ignore[operator]
+        durations = [30, 90, 365]
+        for target, duration in zip(targets, durations, strict=True):
+            remaining = target - now_utc()  # type: ignore[operator]
+            assert timedelta(days=duration, seconds=-5) < remaining
+            assert remaining <= timedelta(days=duration)
 
     core = FakeCore()
     assert process_one_job(sessions, core) is True
@@ -190,19 +198,21 @@ def test_multiple_paid_orders_reserve_cumulative_expiry_before_worker() -> None:
             select(Customer).where(Customer.telegram_id == 123456789)
         )
         assert customer is not None
-        subscription = session.scalar(select(Subscription))
-        assert subscription is not None and subscription.expires_at is not None
-        assert subscription.subscription_url == (
-            "https://core.example/subscriptions/synthetic-token"
+        subscriptions = list(
+            session.scalars(select(Subscription).order_by(Subscription.id))
         )
-        final_expiry = subscription.expires_at.replace(
-            tzinfo=targets[2].tzinfo  # type: ignore[union-attr]
-        )
-        assert final_expiry == targets[2]
+        assert len(subscriptions) == 3
+        assert len(core.creates) == 3
+        assert core.renewals == []
+        assert len({item.core_user_id for item in subscriptions}) == 3
+        assert len({item.subscription_url for item in subscriptions}) == 3
+        for subscription, target in zip(subscriptions, targets, strict=True):
+            assert subscription.expires_at is not None
+            assert subscription.expires_at.replace(tzinfo=target.tzinfo) == target
     engine.dispose()
 
 
-def test_retrying_older_order_extends_current_entitlement() -> None:
+def test_new_order_does_not_extend_existing_entitlement() -> None:
     engine, sessions, provider = setup_billing()
     current_expiry = now_utc() + timedelta(days=180)
     with sessions() as session:
@@ -223,15 +233,9 @@ def test_retrying_older_order_extends_current_entitlement() -> None:
         session.commit()
 
     core = FakeCore()
-    core.user = CoreUser(
-        user_id=1,
-        status="active",
-        expires_at=current_expiry,
-        subscription_url="https://core.example/subscriptions/stable",
-    )
     assert process_one_job(sessions, core) is True
-    expected_expiry = current_expiry + timedelta(days=30)
-    assert core.renewals[0]["expires_at"] == expected_expiry
+    assert len(core.creates) == 1
+    assert core.renewals == []
     with sessions() as session:
         stored = session.get(Order, order.id)
         customer = session.scalar(
@@ -239,13 +243,17 @@ def test_retrying_older_order_extends_current_entitlement() -> None:
         )
         assert stored is not None
         assert customer is not None
-        subscription = session.scalar(select(Subscription))
-        assert subscription is not None and subscription.subscription_url == (
+        subscriptions = list(
+            session.scalars(select(Subscription).order_by(Subscription.id))
+        )
+        assert len(subscriptions) == 2
+        assert subscriptions[0].subscription_url == (
             "https://core.example/subscriptions/stable"
         )
+        assert subscriptions[1].subscription_url != subscriptions[0].subscription_url
         assert stored.target_expires_at is not None
-        assert stored.target_expires_at.replace(tzinfo=current_expiry.tzinfo) == (
-            expected_expiry
+        assert stored.target_expires_at.replace(tzinfo=current_expiry.tzinfo) < (
+            current_expiry
         )
     engine.dispose()
 
@@ -288,12 +296,7 @@ def test_redacted_core_url_is_never_sent_as_subscription() -> None:
         service.confirm_test_payment(order.id, provider.token(order.id))
 
     core = FakeCore()
-    core.user = CoreUser(
-        user_id=1,
-        status="active",
-        expires_at=now_utc() + timedelta(days=30),
-        subscription_url="https://core.example/subscriptions/<stable-token-redacted>",
-    )
+    core.create_url = "https://core.example/subscriptions/<stable-token-redacted>"
     assert process_one_job(sessions, core) is True
     with sessions() as session:
         stored = session.get(Order, order.id)
@@ -304,7 +307,7 @@ def test_redacted_core_url_is_never_sent_as_subscription() -> None:
     engine.dispose()
 
 
-def test_redacted_core_url_reuses_previous_stable_subscription() -> None:
+def test_redacted_core_url_does_not_reuse_another_subscription() -> None:
     engine, sessions, provider = setup_billing()
     stable_url = "https://core.example/subscriptions/stable"
     with sessions() as session:
@@ -325,14 +328,7 @@ def test_redacted_core_url_reuses_previous_stable_subscription() -> None:
         service.confirm_test_payment(order.id, provider.token(order.id))
 
     core = FakeCore()
-    core.user = CoreUser(
-        user_id=1,
-        status="active",
-        expires_at=now_utc() + timedelta(days=30),
-        subscription_url=(
-            "https://core.example/subscriptions/<stable-token-redacted>"
-        ),
-    )
+    core.create_url = "https://core.example/subscriptions/<stable-token-redacted>"
     assert process_one_job(sessions, core) is True
     with sessions() as session:
         stored = session.get(Order, order.id)
@@ -341,9 +337,9 @@ def test_redacted_core_url_reuses_previous_stable_subscription() -> None:
                 select(Subscription).order_by(Subscription.id)
             )
         )
-        assert stored is not None and stored.status == "active"
-        assert subscriptions[-1].status == "active"
-        assert subscriptions[-1].subscription_url == stable_url
+        assert stored is not None and stored.status == "retry_wait"
+        assert subscriptions[-1].status == "pending"
+        assert subscriptions[-1].subscription_url is None
     engine.dispose()
 
 
@@ -601,7 +597,8 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
     )
     assert renewed.status_code == 200
     assert process_one_job(sessions, core) is True
-    assert len(core.renewals) == 1
+    assert len(core.creates) == 2
+    assert core.renewals == []
     restored = client.get(
         "/internal/v1/admin/customers",
         headers=headers,

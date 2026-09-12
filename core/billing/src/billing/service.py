@@ -322,20 +322,7 @@ class BillingService:
             event_type=event_type,
         )
         moment = now_utc()
-        reserved = _aware(
-            self.session.scalar(
-                select(func.max(Subscription.expires_at)).where(
-                    Subscription.telegram_id == customer.telegram_id,
-                    Subscription.status.in_(["pending", "active"]),
-                )
-            )
-        )
-        bases = [moment]
-        for candidate in (reserved,):
-            aware = _aware(candidate)
-            if aware is not None:
-                bases.append(aware)
-        order.target_expires_at = max(bases) + timedelta(days=order.duration_days)
+        order.target_expires_at = moment + timedelta(days=order.duration_days)
         order.status = "paid"
         subscription = Subscription(
             telegram_id=customer.telegram_id,
@@ -533,10 +520,24 @@ class BillingService:
     def suspend_customer(
         self, customer: Customer, core: CoreClient, *, actor_telegram_id: int
     ) -> Customer:
-        core_user = core.get_user_by_telegram_id(customer.telegram_id)
-        if core_user is None:
-            raise BillingError("customer has no Core user")
-        core.suspend_user(user_id=core_user.user_id)
+        subscriptions = list(
+            self.session.scalars(
+                select(Subscription).where(
+                    Subscription.telegram_id == customer.telegram_id,
+                    Subscription.status == "active",
+                )
+            )
+        )
+        core_user_ids = {
+            item.core_user_id for item in subscriptions if item.core_user_id is not None
+        }
+        if not core_user_ids:
+            core_user = core.get_user_by_telegram_id(customer.telegram_id)
+            if core_user is None:
+                raise BillingError("customer has no Core user")
+            core_user_ids.add(core_user.user_id)
+        for core_user_id in sorted(core_user_ids):
+            core.suspend_user(user_id=core_user_id)
         self.session.query(Subscription).filter(
             Subscription.telegram_id == customer.telegram_id,
             Subscription.status == "active",
@@ -577,61 +578,19 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
             subscription = session.get(Subscription, order.subscription_id)
             if subscription is None:
                 raise BillingError("subscription not found")
-            active_expiry = _aware(
-                session.scalar(
-                    select(func.max(Subscription.expires_at)).where(
-                        Subscription.telegram_id == customer.telegram_id,
-                        Subscription.status.in_(["pending", "active"]),
-                    )
-                )
+            target = _aware(order.target_expires_at)
+            if target is None:
+                raise BillingError("order expiry is unavailable")
+            core_user = core.create_user(
+                order_id=order.id,
+                telegram_id=customer.telegram_id,
+                expires_at=target,
+                access_tier=order.access_tier,
             )
-            target = max(active_expiry or now_utc(), now_utc())
-            order.target_expires_at = target
-            active_plan_codes = list(
-                session.scalars(
-                    select(Subscription.plan_code).where(
-                        Subscription.telegram_id == customer.telegram_id,
-                        Subscription.status.in_(["pending", "active"]),
-                    )
-                )
-            )
-            effective_tier = (
-                "regions"
-                if any(code.startswith("reg_") for code in active_plan_codes)
-                else order.access_tier
-            )
-            previous_subscription_url = session.scalar(
-                select(Subscription.subscription_url)
-                .where(
-                    Subscription.telegram_id == customer.telegram_id,
-                    Subscription.subscription_url.is_not(None),
-                    ~Subscription.subscription_url.contains(
-                        "<stable-token-redacted>"
-                    ),
-                )
-                .order_by(Subscription.id.desc())
-                .limit(1)
-            )
-            core_user = core.get_user_by_telegram_id(customer.telegram_id)
-            if core_user is None:
-                core_user = core.create_user(
-                    order_id=order.id,
-                    telegram_id=customer.telegram_id,
-                    expires_at=target,
-                    access_tier=effective_tier,
-                )
-            else:
-                core_user = core.set_entitlement(
-                    user_id=core_user.user_id,
-                    order_id=order.id,
-                    expires_at=target,
-                    access_tier=effective_tier,
-                )
             subscription_url = core_user.subscription_url
-            if subscription_url and "<stable-token-redacted>" in subscription_url:
-                subscription_url = previous_subscription_url
-            if not subscription_url:
+            if not subscription_url or "<stable-token-redacted>" in subscription_url:
                 raise BillingError("customer subscription URL is unavailable")
+            subscription.core_user_id = core_user.user_id
             subscription.expires_at = target
             subscription.subscription_url = subscription_url
             subscription.issued_at = subscription.issued_at or now_utc()
