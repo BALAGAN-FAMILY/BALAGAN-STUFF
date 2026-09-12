@@ -27,6 +27,7 @@ from pydantic import BaseModel, field_validator
 from .auth import verify_backend_token
 from .backend_client import BackendClient
 from .config import Settings
+from .uri_builder import build_client_uri
 from .xui_client import XUIAPIError, XUIClient, XUIConnectionError, XUINotFoundError
 
 logger = logging.getLogger("vpn_agent.api")
@@ -181,7 +182,15 @@ def create_app(settings: Settings, xui: XUIClient) -> FastAPI:
 
     async def _native_config(uuid: str, email: str) -> str:
         links = await asyncio.to_thread(xui.get_client_links, email)
-        return _select_native_client_uri(links, uuid, settings)
+        try:
+            return _select_native_client_uri(links, uuid, settings)
+        except XUIAPIError:
+            # 3x-ui cannot represent the CDN edge host/port and its custom
+            # XHTTP parameters in the native share endpoint. The descriptor
+            # remains the source of truth for this profile.
+            if settings.agent_type == "xhttp-cdn":
+                return build_client_uri(uuid, settings.agent.id, settings.inbound)
+            raise
 
     # -- /health, /info -----------------------------------------------------
 
