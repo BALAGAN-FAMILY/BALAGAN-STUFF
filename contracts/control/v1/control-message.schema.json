@@ -394,6 +394,7 @@
             },
             "user_id": {"type": "integer", "minimum": 1},
             "user_generation": {"type": "integer", "minimum": 1},
+            "tombstone_generation": {"type": "boolean"},
             "reason": {"type": "string", "maxLength": 256}
           }
         }

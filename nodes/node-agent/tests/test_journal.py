@@ -136,6 +136,33 @@ def test_generation_fencing_survives_delete_and_restart(
     reopened.close()
 
 
+def test_targeted_delete_does_not_tombstone_generation(
+    tmp_path: Path, command_factory
+) -> None:
+    path = tmp_path / "journal.sqlite3"
+    journal = CommandJournal(path)
+    delete = command_factory(
+        "user.delete", generation=1, targets=["test-xhttp-cdn"]
+    )
+    delete["payload"]["tombstone_generation"] = False
+    accepted = journal.accept(delete)
+    journal.mark_result(accepted.command_id, _result(delete))
+    journal.close()
+
+    reopened = CommandJournal(path)
+    upsert = reopened.accept(
+        command_factory(
+            "user.upsert",
+            generation=1,
+            base_revision=1,
+            desired_revision=2,
+            targets=["test-xhttp-direct"],
+        )
+    )
+    assert upsert.duplicate is False
+    reopened.close()
+
+
 def test_outbound_result_spool_is_durable(tmp_path: Path) -> None:
     path = tmp_path / "journal.sqlite3"
     journal = CommandJournal(path)

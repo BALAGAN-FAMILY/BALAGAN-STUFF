@@ -59,6 +59,7 @@ def _main_keyboard(customer: dict | None):
     return keyboards.main_menu(
         is_admin=_admin(customer),
         subscription_url=texts.active_subscription_url(customer),
+        renewal_tier=customer.get("access_tier") if customer else None,
     )
 
 

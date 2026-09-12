@@ -197,11 +197,16 @@ def test_admin_customer_can_copy_private_subscription() -> None:
     assert button.copy_text is not None
 
 
-def test_active_main_menu_contains_native_copy_button() -> None:
-    keyboard = main_menu(subscription_url="https://core.example/subscriptions/secret")
-    button = keyboard.inline_keyboard[0][0]
-    assert button.text == "📋 Скопировать подписку"
-    assert button.copy_text is not None
+def test_active_main_menu_contains_copy_and_renewal_buttons() -> None:
+    keyboard = main_menu(
+        subscription_url="https://core.example/subscriptions/secret",
+        renewal_tier="regions",
+    )
+    copy_button, renewal_button = keyboard.inline_keyboard[0]
+    assert copy_button.text == "📋 Скопировать подписку"
+    assert copy_button.copy_text is not None
+    assert renewal_button.text == "🔄 Продлить подписку"
+    assert renewal_button.callback_data == "tier:regions"
 
 
 def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> None:
@@ -227,17 +232,22 @@ def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> Non
         },
     ]
     keyboard = subscriptions(items)
-    assert [row[0].text for row in keyboard.inline_keyboard] == [
-        "📋 Подписка 1",
-        "📋 Подписка 2",
-        "« Главное меню",
+    assert [[button.text for button in row] for row in keyboard.inline_keyboard] == [
+        ["📋 Скопировать подписку 1", "🔄 Продлить подписку 1"],
+        ["📋 Скопировать подписку 2", "🔄 Продлить подписку 2"],
+        ["« Главное меню"],
     ]
+    assert keyboard.inline_keyboard[0][0].copy_text is not None
+    assert keyboard.inline_keyboard[0][1].callback_data == "tier:standard"
+    assert keyboard.inline_keyboard[1][0].copy_text is not None
+    assert keyboard.inline_keyboard[1][1].callback_data == "tier:regions"
     rendered = subscriptions_list(items)
     assert "Источник" not in rendered
     assert "plan_code" not in rendered
     assert "Подписка 1" in rendered
     assert "Тариф: <b>Обычный 3 мес</b>" in rendered
     assert "Тариф: <b>Регионы 12 мес</b>" in rendered
+    assert "скопировать или продлить подписку" in rendered
 
 
 def test_suspended_or_expired_customer_has_no_copy_button() -> None:
