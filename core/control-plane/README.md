@@ -21,18 +21,16 @@ exponential backoff до 30 секунд. Краткий перезапуск з
 
 ## Entitlement lifecycle
 
-Core хранит отдельную строку `users` для каждой купленной подписки. Один
-`telegram_id` может встречаться несколько раз, а token и client credentials
-каждой строки независимы. Идемпотентность создания определяется order-based
-`Idempotency-Key`, а не Telegram ID. Совместимый endpoint поиска по Telegram ID
-возвращает самую новую строку и не используется для provisioning новых покупок.
+Core хранит одну строку `users` на Telegram account и несколько строк
+`subscriptions` на пользователя. У каждой подписки независимы token, status,
+generation, access tier, expiry, assignments, configs и traffic counters.
+Идемпотентность создания определяется order-based `Idempotency-Key`.
 
-Core хранит абсолютный `users.expires_at`. Создание пользователя принимает
-необязательный срок, а `PUT /api/v1/users/{user_id}/entitlement` идемпотентно
-устанавливает новый срок и восстанавливает suspended-пользователя с прежними
-UUID и subscription URL. Background worker каждые 30 секунд переводит истёкших
-активных пользователей в `suspended`; через существующий retention lifecycle
-через 30 дней начинается удаление.
+Числовой `subscriptions.id` одновременно остаётся identity, передаваемой Node
+Agent в поле протокола `user_id`. Миграция сохраняет прежние значения ID, поэтому
+существующие UUID и client credentials на нодах не ротируются. Новые API routes
+используют `/api/v1/subscriptions/{subscription_id}`; старые `/users/{id}`
+оставлены как совместимые aliases.
 
 После изменения transport-параметров ноды оператор вызывает
 `POST /api/v1/users/{user_id}/refresh-configs`. Core ставит идемпотентный
@@ -45,8 +43,7 @@ UUID и subscription URL. Background worker каждые 30 секунд пер�
 Вызов защищён тем же `X-Admin-Key`, что и остальной operator API, и безопасен
 для повтора благодаря идемпотентным локальным adapter-операциям.
 
-Перед запуском версии с несколькими подписками необходимо применить migrations
-до `0007`:
+Перед запуском нормализованной модели необходимо применить migrations до `0008`:
 
 ```bash
 .venv/bin/alembic -c core/control-plane/alembic.ini upgrade head

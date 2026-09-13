@@ -528,16 +528,18 @@ class BillingService:
                 )
             )
         )
-        core_user_ids = {
-            item.core_user_id for item in subscriptions if item.core_user_id is not None
+        core_subscription_ids = {
+            item.core_subscription_id
+            for item in subscriptions
+            if item.core_subscription_id is not None
         }
-        if not core_user_ids:
+        if not core_subscription_ids:
             core_user = core.get_user_by_telegram_id(customer.telegram_id)
             if core_user is None:
                 raise BillingError("customer has no Core user")
-            core_user_ids.add(core_user.user_id)
-        for core_user_id in sorted(core_user_ids):
-            core.suspend_user(user_id=core_user_id)
+            core_subscription_ids.add(core_user.subscription_id)
+        for core_subscription_id in sorted(core_subscription_ids):
+            core.suspend_user(subscription_id=core_subscription_id)
         self.session.query(Subscription).filter(
             Subscription.telegram_id == customer.telegram_id,
             Subscription.status == "active",
@@ -590,7 +592,7 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
             subscription_url = core_user.subscription_url
             if not subscription_url or "<stable-token-redacted>" in subscription_url:
                 raise BillingError("customer subscription URL is unavailable")
-            subscription.core_user_id = core_user.user_id
+            subscription.core_subscription_id = core_user.subscription_id
             subscription.expires_at = target
             subscription.subscription_url = subscription_url
             subscription.issued_at = subscription.issued_at or now_utc()

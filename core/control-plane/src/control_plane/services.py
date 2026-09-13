@@ -22,6 +22,7 @@ from .models import (
     Node,
     NodeReport,
     Subscription,
+    SubscriptionToken,
     TrafficCounter,
     User,
     UserAssignment,
@@ -90,7 +91,7 @@ class CoreService:
         access_tier: str = "regions",
         labels: dict[str, str] | None = None,
         idempotency_key: str | None = None,
-    ) -> tuple[User, str]:
+    ) -> tuple[Subscription, str]:
         if idempotency_key is not None:
             if not 8 <= len(idempotency_key) <= 128:
                 raise InvalidTransition("idempotency key length must be 8..128")
@@ -98,20 +99,29 @@ class CoreService:
             if previous is not None:
                 if previous.operation != "user.create":
                     raise InvalidTransition("idempotency key operation mismatch")
-                return self._user(previous.user_id), self.config_cipher.decrypt(
+                return self._user(previous.subscription_id), self.config_cipher.decrypt(
                     previous.encrypted_token
                 )
         normalized_expiry = self._future_expiry(expires_at) if expires_at else None
         normalized_tier = self._access_tier(access_tier)
-        user = User(
-            telegram_id=telegram_id,
+        account = None
+        if telegram_id is not None:
+            account = self.session.scalar(
+                select(User).where(User.telegram_id == telegram_id)
+            )
+        if account is None:
+            account = User(telegram_id=telegram_id)
+            self.session.add(account)
+            self.session.flush()
+        user = Subscription(
+            user_id=account.id,
             status="active",
             generation=1,
             expires_at=normalized_expiry,
             access_tier=normalized_tier,
         )
         raw_token = secrets.token_urlsafe(32)
-        user.subscription = Subscription(
+        user.token = SubscriptionToken(
             token_hash=token_hash(raw_token), status="active"
         )
         self.session.add(user)
@@ -139,18 +149,19 @@ class CoreService:
                 IdempotencyRecord(
                     key=idempotency_key,
                     operation="user.create",
-                    user_id=user.id,
+                    subscription_id=user.id,
                     encrypted_token=self.config_cipher.encrypt(raw_token),
                 )
             )
         self.session.commit()
         return user, raw_token
 
-    def get_user_by_telegram_id(self, telegram_id: int) -> User:
+    def get_user_by_telegram_id(self, telegram_id: int) -> Subscription:
         user = self.session.scalar(
-            select(User)
+            select(Subscription)
+            .join(User, Subscription.user_id == User.id)
             .where(User.telegram_id == telegram_id)
-            .order_by(User.id.desc())
+            .order_by(Subscription.id.desc())
             .limit(1)
         )
         if user is None:
@@ -164,7 +175,7 @@ class CoreService:
         expires_at: datetime,
         access_tier: str = "regions",
         labels: dict[str, str] | None = None,
-    ) -> User:
+    ) -> Subscription:
         user = self._user(user_id)
         if user.status in {"deleting", "deleted"}:
             raise InvalidTransition(f"cannot renew user in {user.status}")
@@ -188,7 +199,7 @@ class CoreService:
         user.access_tier = normalized_tier
         user.suspended_at = None
         user.deletion_due_at = None
-        user.subscription.status = "active"
+        user.token.status = "active"
         if tier_changed:
             self._fanout(
                 user,
@@ -226,7 +237,7 @@ class CoreService:
         self.session.commit()
         return user
 
-    def suspend_user(self, user_id: int, now: datetime | None = None) -> User:
+    def suspend_user(self, user_id: int, now: datetime | None = None) -> Subscription:
         user = self._user(user_id)
         if user.status == "suspended":
             return user
@@ -237,7 +248,7 @@ class CoreService:
         user.status = "suspended"
         user.suspended_at = moment
         user.deletion_due_at = moment + timedelta(days=30)
-        user.subscription.status = "suspended"
+        user.token.status = "suspended"
         self._fanout(
             user,
             command_type="user.disable",
@@ -250,7 +261,7 @@ class CoreService:
         self.session.commit()
         return user
 
-    def enable_user(self, user_id: int) -> User:
+    def enable_user(self, user_id: int) -> Subscription:
         user = self._user(user_id)
         if user.status == "active":
             return user
@@ -260,7 +271,7 @@ class CoreService:
         user.status = "active"
         user.suspended_at = None
         user.deletion_due_at = None
-        user.subscription.status = "active"
+        user.token.status = "active"
         self._fanout(
             user,
             command_type="user.enable",
@@ -273,7 +284,7 @@ class CoreService:
         self.session.commit()
         return user
 
-    def refresh_user_configs(self, user_id: int) -> User:
+    def refresh_user_configs(self, user_id: int) -> Subscription:
         user = self._user(user_id)
         if user.status != "active":
             raise InvalidTransition("only active users can refresh client configs")
@@ -303,7 +314,9 @@ class CoreService:
 
     def refresh_active_user_configs(self) -> int:
         users = self.session.scalars(
-            select(User).where(User.status == "active").order_by(User.id)
+            select(Subscription)
+            .where(Subscription.status == "active")
+            .order_by(Subscription.id)
         ).all()
         for user in users:
             self._fanout(
@@ -335,10 +348,10 @@ class CoreService:
     def mark_due_users_deleting(self, now: datetime | None = None) -> int:
         moment = now or utcnow()
         users = self.session.scalars(
-            select(User).where(
-                User.status == "suspended",
-                User.deletion_due_at.is_not(None),
-                User.deletion_due_at <= moment,
+            select(Subscription).where(
+                Subscription.status == "suspended",
+                Subscription.deletion_due_at.is_not(None),
+                Subscription.deletion_due_at <= moment,
             )
         ).all()
         for user in users:
@@ -365,17 +378,17 @@ class CoreService:
     def suspend_expired_users(self, now: datetime | None = None) -> int:
         moment = now or utcnow()
         users = self.session.scalars(
-            select(User).where(
-                User.status == "active",
-                User.expires_at.is_not(None),
-                User.expires_at <= moment,
+            select(Subscription).where(
+                Subscription.status == "active",
+                Subscription.expires_at.is_not(None),
+                Subscription.expires_at <= moment,
             )
         ).all()
         for user in users:
             self.suspend_user(user.id, now=moment)
         return len(users)
 
-    def force_delete_user(self, user_id: int) -> User:
+    def force_delete_user(self, user_id: int) -> Subscription:
         user = self._user(user_id)
         if user.status == "deleted":
             return user
@@ -537,7 +550,7 @@ class CoreService:
             assignment = (
                 self.session.scalar(
                     select(UserAssignment.id).where(
-                        UserAssignment.user_id == database_user_id,
+                        UserAssignment.subscription_id == database_user_id,
                         UserAssignment.inbound_instance_id == inbound.id,
                         UserAssignment.actual_status != "deleted",
                     )
@@ -560,13 +573,13 @@ class CoreService:
             seen.add(key)
             counter = self.session.scalar(
                 select(TrafficCounter).where(
-                    TrafficCounter.user_id == database_user_id,
+                    TrafficCounter.subscription_id == database_user_id,
                     TrafficCounter.inbound_instance_id == inbound.id,
                 )
             )
             if counter is None:
                 counter = TrafficCounter(
-                    user_id=database_user_id,
+                    subscription_id=database_user_id,
                     inbound_instance_id=inbound.id,
                     last_upload_bytes=upload,
                     last_download_bytes=download,
@@ -607,7 +620,7 @@ class CoreService:
     def user_traffic(self, user_id: str) -> tuple[int, int]:
         rows = self.session.execute(
             select(TrafficCounter.upload_bytes, TrafficCounter.download_bytes).where(
-                TrafficCounter.user_id == user_id
+                TrafficCounter.subscription_id == user_id
             )
         ).all()
         return sum(row.upload_bytes for row in rows), sum(
@@ -670,7 +683,7 @@ class CoreService:
             outbox.status = "completed"
 
         assignments: dict[str, UserAssignment] = {}
-        if command.user_id is not None:
+        if command.subscription_id is not None:
             for assignment, inbound in self.session.execute(
                 select(UserAssignment, InboundInstance)
                 .join(
@@ -678,8 +691,9 @@ class CoreService:
                     UserAssignment.inbound_instance_id == InboundInstance.id,
                 )
                 .where(
-                    UserAssignment.user_id == command.user_id,
-                    UserAssignment.user_generation == command.user_generation,
+                    UserAssignment.subscription_id == command.subscription_id,
+                    UserAssignment.subscription_generation
+                    == command.subscription_generation,
                     InboundInstance.node_id == node.id,
                 )
             ):
@@ -740,25 +754,27 @@ class CoreService:
             if outbox is not None:
                 outbox.status = "pending"
                 outbox.available_at = command.available_at
-        if command.command_type == "user.delete" and command.user_id:
-            self._finalize_deleted_if_complete(self._user(command.user_id))
+        if command.command_type == "user.delete" and command.subscription_id:
+            self._finalize_deleted_if_complete(self._user(command.subscription_id))
         self.session.commit()
         return command
 
-    def subscription_contents(self, raw_token: str) -> tuple[User, list[str]]:
+    def subscription_contents(self, raw_token: str) -> tuple[Subscription, list[str]]:
         user, entries = self.subscription_entries(raw_token)
         return user, [entry.content for entry in entries]
 
     def subscription_entries(
         self, raw_token: str
-    ) -> tuple[User, list[SubscriptionEntry]]:
-        subscription = self.session.scalar(
-            select(Subscription).where(Subscription.token_hash == token_hash(raw_token))
+    ) -> tuple[Subscription, list[SubscriptionEntry]]:
+        token = self.session.scalar(
+            select(SubscriptionToken).where(
+                SubscriptionToken.token_hash == token_hash(raw_token)
+            )
         )
-        if subscription is None:
+        if token is None:
             raise NotFound("subscription not found")
-        user = self._user(subscription.user_id)
-        if subscription.revoked_at is not None or user.status == "deleted":
+        user = self._user(token.subscription_id)
+        if token.revoked_at is not None or user.status == "deleted":
             raise InvalidTransition("subscription gone")
         rows = self.session.execute(
             select(
@@ -774,8 +790,8 @@ class CoreService:
             )
             .join(Node, InboundInstance.node_id == Node.id)
             .where(
-                UserAssignment.user_id == user.id,
-                UserAssignment.user_generation == user.generation,
+                UserAssignment.subscription_id == user.id,
+                UserAssignment.subscription_generation == user.generation,
                 ClientConfig.published.is_(True),
             )
             .order_by(
@@ -818,8 +834,8 @@ class CoreService:
             "assignments": [
                 {
                     "assignment_id": assignment.id,
-                    "user_id": assignment.user_id,
-                    "user_generation": assignment.user_generation,
+                    "user_id": assignment.subscription_id,
+                    "user_generation": assignment.subscription_generation,
                     "inbound_instance_id": inbound.instance_id,
                     "desired_status": assignment.desired_status,
                     "desired_revision": assignment.desired_revision,
@@ -831,12 +847,15 @@ class CoreService:
     def reconcile(self, now: datetime | None = None) -> int:
         moment = now or utcnow()
         assignments = self.session.execute(
-            select(UserAssignment, InboundInstance, User)
+            select(UserAssignment, InboundInstance, Subscription)
             .join(
                 InboundInstance,
                 UserAssignment.inbound_instance_id == InboundInstance.id,
             )
-            .join(User, UserAssignment.user_id == User.id)
+            .join(
+                Subscription,
+                UserAssignment.subscription_id == Subscription.id,
+            )
             .where(
                 InboundInstance.status == "ready",
                 or_(
@@ -899,7 +918,7 @@ class CoreService:
 
     def _fanout(
         self,
-        user: User,
+        user: Subscription,
         *,
         command_type: str,
         desired_status: str,
@@ -938,8 +957,8 @@ class CoreService:
                 assigned_ids = set(
                     self.session.scalars(
                         select(UserAssignment.inbound_instance_id).where(
-                            UserAssignment.user_id == user.id,
-                            UserAssignment.user_generation == user.generation,
+                            UserAssignment.subscription_id == user.id,
+                            UserAssignment.subscription_generation == user.generation,
                         )
                     )
                 )
@@ -952,15 +971,15 @@ class CoreService:
             for inbound in inbounds:
                 assignment = self.session.scalar(
                     select(UserAssignment).where(
-                        UserAssignment.user_id == user.id,
-                        UserAssignment.user_generation == user.generation,
+                        UserAssignment.subscription_id == user.id,
+                        UserAssignment.subscription_generation == user.generation,
                         UserAssignment.inbound_instance_id == inbound.id,
                     )
                 )
                 if assignment is None:
                     assignment = UserAssignment(
-                        user_id=user.id,
-                        user_generation=user.generation,
+                        subscription_id=user.id,
+                        subscription_generation=user.generation,
                         inbound_instance_id=inbound.id,
                         desired_status=desired_status,
                         actual_status="pending",
@@ -980,7 +999,9 @@ class CoreService:
             )
 
     def _fanout_new_inbound(self, node: Node, inbound: InboundInstance) -> None:
-        users = self.session.scalars(select(User).where(User.status == "active")).all()
+        users = self.session.scalars(
+            select(Subscription).where(Subscription.status == "active")
+        ).all()
         for user in users:
             if "user.create" not in inbound.operations:
                 continue
@@ -988,8 +1009,8 @@ class CoreService:
                 continue
             existing = self.session.scalar(
                 select(UserAssignment).where(
-                    UserAssignment.user_id == user.id,
-                    UserAssignment.user_generation == user.generation,
+                    UserAssignment.subscription_id == user.id,
+                    UserAssignment.subscription_generation == user.generation,
                     UserAssignment.inbound_instance_id == inbound.id,
                 )
             )
@@ -997,8 +1018,8 @@ class CoreService:
                 continue
             node.desired_revision += 1
             assignment = UserAssignment(
-                user_id=user.id,
-                user_generation=user.generation,
+                subscription_id=user.id,
+                subscription_generation=user.generation,
                 inbound_instance_id=inbound.id,
                 desired_status="active",
                 actual_status="pending",
@@ -1024,7 +1045,7 @@ class CoreService:
     def _queue_command(
         self,
         node: Node,
-        user: User,
+        user: Subscription,
         command_type: str,
         targets: list[str],
         user_payload: dict[str, Any] | None,
@@ -1035,8 +1056,8 @@ class CoreService:
         deadline = issued_at + timedelta(seconds=self.command_deadline_seconds)
         command = Command(
             node_id=node.id,
-            user_id=user.id,
-            user_generation=user.generation,
+            subscription_id=user.id,
+            subscription_generation=user.generation,
             command_type=command_type,
             desired_revision=node.desired_revision,
             payload={},
@@ -1094,30 +1115,30 @@ class CoreService:
             raise InvalidTransition("expires_at must be in the future")
         return normalized
 
-    def _finalize_deleted_if_complete(self, user: User) -> None:
+    def _finalize_deleted_if_complete(self, user: Subscription) -> None:
         if user.status != "deleting":
             return
         assignments = self.session.scalars(
             select(UserAssignment).where(
-                UserAssignment.user_id == user.id,
-                UserAssignment.user_generation == user.generation,
+                UserAssignment.subscription_id == user.id,
+                UserAssignment.subscription_generation == user.generation,
             )
         ).all()
         if assignments and any(item.actual_status != "deleted" for item in assignments):
             return
         user.status = "deleted"
         user.deleted_at = utcnow()
-        user.subscription.status = "revoked"
-        user.subscription.revoked_at = utcnow()
+        user.token.status = "revoked"
+        user.token.revoked_at = utcnow()
         for config in self.session.scalars(
             select(ClientConfig)
             .join(UserAssignment, ClientConfig.assignment_id == UserAssignment.id)
-            .where(UserAssignment.user_id == user.id)
+            .where(UserAssignment.subscription_id == user.id)
         ):
             config.published = False
 
-    def _user(self, user_id: int | str) -> User:
-        user = self.session.get(User, int(user_id))
+    def _user(self, user_id: int | str) -> Subscription:
+        user = self.session.get(Subscription, int(user_id))
         if user is None:
             raise NotFound("user not found")
         return user

@@ -15,7 +15,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, synonym
 
 from .database import Base
 
@@ -37,10 +37,24 @@ class TimestampMixin:
 
 class User(TimestampMixin, Base):
     __tablename__ = "users"
-    __table_args__ = (Index("ix_users_active_expiry", "status", "expires_at"),)
+    __table_args__ = (Index("ix_users_telegram_id", "telegram_id"),)
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
-    telegram_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+
+    subscriptions: Mapped[list[Subscription]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+
+class Subscription(TimestampMixin, Base):
+    __tablename__ = "subscriptions"
+    __table_args__ = (Index("ix_subscriptions_active_expiry", "status", "expires_at"),)
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     generation: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     access_tier: Mapped[str] = mapped_column(
@@ -51,23 +65,24 @@ class User(TimestampMixin, Base):
     deletion_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    subscription: Mapped[Subscription] = relationship(
-        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    user: Mapped[User] = relationship(back_populates="subscriptions")
+    token: Mapped[SubscriptionToken] = relationship(
+        back_populates="subscription", uselist=False, cascade="all, delete-orphan"
     )
 
 
-class Subscription(TimestampMixin, Base):
-    __tablename__ = "subscriptions"
+class SubscriptionToken(TimestampMixin, Base):
+    __tablename__ = "subscription_tokens"
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False
+    subscription_id: Mapped[int] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="CASCADE"), unique=True, nullable=False
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    user: Mapped[User] = relationship(back_populates="subscription")
+    subscription: Mapped[Subscription] = relationship(back_populates="token")
 
 
 class IdempotencyRecord(TimestampMixin, Base):
@@ -75,8 +90,8 @@ class IdempotencyRecord(TimestampMixin, Base):
 
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     operation: Mapped[str] = mapped_column(String(64), nullable=False)
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    subscription_id: Mapped[int] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="CASCADE"), nullable=False
     )
     encrypted_token: Mapped[str] = mapped_column(Text, nullable=False)
 
@@ -151,15 +166,19 @@ class InboundInstance(TimestampMixin, Base):
 class UserAssignment(TimestampMixin, Base):
     __tablename__ = "user_assignments"
     __table_args__ = (
-        UniqueConstraint("user_id", "user_generation", "inbound_instance_id"),
+        UniqueConstraint(
+            "subscription_id", "subscription_generation", "inbound_instance_id"
+        ),
         Index("ix_assignments_reconcile", "desired_status", "actual_status"),
     )
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    subscription_id: Mapped[int] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="CASCADE"), nullable=False
     )
-    user_generation: Mapped[int] = mapped_column(Integer, nullable=False)
+    subscription_generation: Mapped[int] = mapped_column(Integer, nullable=False)
+    user_id = synonym("subscription_id")
+    user_generation = synonym("subscription_generation")
     inbound_instance_id: Mapped[int] = mapped_column(
         ForeignKey("inbound_instances.id", ondelete="CASCADE"), nullable=False
     )
@@ -196,10 +215,12 @@ class Command(TimestampMixin, Base):
     node_id: Mapped[int] = mapped_column(
         ForeignKey("nodes.id", ondelete="CASCADE"), nullable=False
     )
-    user_id: Mapped[int | None] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE")
+    subscription_id: Mapped[int | None] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="CASCADE")
     )
-    user_generation: Mapped[int | None] = mapped_column(Integer)
+    subscription_generation: Mapped[int | None] = mapped_column(Integer)
+    user_id = synonym("subscription_id")
+    user_generation = synonym("subscription_generation")
     command_type: Mapped[str] = mapped_column(String(64), nullable=False)
     desired_revision: Mapped[int] = mapped_column(Integer, nullable=False)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
@@ -246,12 +267,13 @@ class NodeReport(TimestampMixin, Base):
 
 class TrafficCounter(TimestampMixin, Base):
     __tablename__ = "traffic_counters"
-    __table_args__ = (UniqueConstraint("user_id", "inbound_instance_id"),)
+    __table_args__ = (UniqueConstraint("subscription_id", "inbound_instance_id"),)
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    subscription_id: Mapped[int] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="CASCADE"), nullable=False
     )
+    user_id = synonym("subscription_id")
     inbound_instance_id: Mapped[int] = mapped_column(
         ForeignKey("inbound_instances.id", ondelete="CASCADE"), nullable=False
     )

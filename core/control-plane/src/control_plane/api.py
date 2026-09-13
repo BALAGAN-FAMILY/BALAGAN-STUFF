@@ -25,7 +25,7 @@ from .dispatcher import CommandDispatcher
 from .enrollment import EnrollmentAuthority
 from .gateway import NodeGateway
 from .messages import envelope, timestamp
-from .models import Node, User
+from .models import Node, Subscription
 from .schemas import (
     BulkRefreshResponse,
     CertificateRotationRequest,
@@ -143,6 +143,7 @@ def build_router(
             _raise_domain(exc)
 
     @admin.post("/users", response_model=UserResponse, status_code=201)
+    @admin.post("/subscriptions", response_model=UserResponse, status_code=201)
     def create_user(
         request: CreateUserRequest,
         session: Session = Depends(get_session),
@@ -169,13 +170,15 @@ def build_router(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @admin.get("/users/{user_id}", response_model=UserResponse)
+    @admin.get("/subscriptions/{user_id}", response_model=UserResponse)
     def get_user(user_id: int, session: Session = Depends(get_session)) -> UserResponse:
-        user = session.get(User, user_id)
+        user = session.get(Subscription, user_id)
         if user is None:
             raise HTTPException(status_code=404, detail="user not found")
         return _user_response(settings, user)
 
     @admin.post("/users/{user_id}/suspend", response_model=UserResponse)
+    @admin.post("/subscriptions/{user_id}/suspend", response_model=UserResponse)
     def suspend_user(
         user_id: int, session: Session = Depends(get_session)
     ) -> UserResponse:
@@ -185,6 +188,7 @@ def build_router(
             _raise_domain(exc)
 
     @admin.post("/users/{user_id}/enable", response_model=UserResponse)
+    @admin.post("/subscriptions/{user_id}/enable", response_model=UserResponse)
     def enable_user(
         user_id: int, session: Session = Depends(get_session)
     ) -> UserResponse:
@@ -194,6 +198,7 @@ def build_router(
             _raise_domain(exc)
 
     @admin.post("/users/{user_id}/refresh-configs", response_model=UserResponse)
+    @admin.post("/subscriptions/{user_id}/refresh-configs", response_model=UserResponse)
     def refresh_user_configs(
         user_id: int, session: Session = Depends(get_session)
     ) -> UserResponse:
@@ -215,6 +220,7 @@ def build_router(
         return BulkRefreshResponse(queued_users=queued_users)
 
     @admin.put("/users/{user_id}/entitlement", response_model=UserResponse)
+    @admin.put("/subscriptions/{user_id}/entitlement", response_model=UserResponse)
     def set_entitlement(
         user_id: int,
         request: SetEntitlementRequest,
@@ -445,10 +451,12 @@ def build_router(
 
 
 def _user_response(
-    settings: Settings, user: User, raw_token: str | None = None
+    settings: Settings, user: Subscription, raw_token: str | None = None
 ) -> UserResponse:
     token_fragment = raw_token if raw_token is not None else "<stable-token-redacted>"
     return UserResponse(
+        account_id=user.user_id,
+        subscription_id=user.id,
         user_id=user.id,
         status=user.status,
         generation=user.generation,

@@ -21,6 +21,7 @@ from billing.models import (
 )
 from billing.plans import seed_plans
 from billing.provider import TestProvider
+from billing.repair_redacted_subscriptions import repair_redacted_subscriptions
 from billing.service import BillingService, process_one_job
 
 
@@ -44,7 +45,7 @@ class FakeCore:
         self.creates.append(kwargs)
         user_id = len(self.creates)
         self.user = CoreUser(
-            user_id=user_id,
+            subscription_id=user_id,
             status="active",
             expires_at=kwargs["expires_at"],
             subscription_url=(
@@ -57,7 +58,7 @@ class FakeCore:
     def set_entitlement(self, **kwargs) -> CoreUser:
         self.renewals.append(kwargs)
         self.user = CoreUser(
-            user_id=kwargs["user_id"],
+            subscription_id=kwargs["subscription_id"],
             status="active",
             expires_at=kwargs["expires_at"],
             subscription_url=(
@@ -71,7 +72,7 @@ class FakeCore:
     def suspend_user(self, **kwargs) -> CoreUser:
         self.suspensions.append(kwargs)
         self.user = CoreUser(
-            user_id=kwargs["user_id"],
+            subscription_id=kwargs["subscription_id"],
             status="suspended",
             expires_at=None,
             subscription_url="https://core.example/subscriptions/stable",
@@ -204,7 +205,7 @@ def test_each_paid_order_creates_independent_subscription() -> None:
         assert len(subscriptions) == 3
         assert len(core.creates) == 3
         assert core.renewals == []
-        assert len({item.core_user_id for item in subscriptions}) == 3
+        assert len({item.core_subscription_id for item in subscriptions}) == 3
         assert len({item.subscription_url for item in subscriptions}) == 3
         for subscription, target in zip(subscriptions, targets, strict=True):
             assert subscription.expires_at is not None
@@ -218,14 +219,16 @@ def test_new_order_does_not_extend_existing_entitlement() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         customer = service.upsert_customer(123456789, "test", "Test User")
-        session.add(Subscription(
-            telegram_id=customer.telegram_id,
-            status="active",
-            plan_code="reg_m1",
-            subscription_url="https://core.example/subscriptions/stable",
-            expires_at=current_expiry,
-            issued_by="admin",
-        ))
+        session.add(
+            Subscription(
+                telegram_id=customer.telegram_id,
+                status="active",
+                plan_code="reg_m1",
+                subscription_url="https://core.example/subscriptions/stable",
+                expires_at=current_expiry,
+                issued_by="admin",
+            )
+        )
         session.commit()
         order, _ = service.create_order(123456789, "reg_m1", "older-retry")
         service.confirm_test_payment(order.id, provider.token(order.id))
@@ -284,14 +287,16 @@ def test_redacted_core_url_is_never_sent_as_subscription() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         customer = service.upsert_customer(123, None, "Broken URL User")
-        session.add(Subscription(
-            telegram_id=customer.telegram_id,
-            status="active",
-            plan_code="reg_m1",
-            subscription_url="https://core.example/subscriptions/<stable-token-redacted>",
-            expires_at=now_utc() + timedelta(days=30),
-            issued_by="admin",
-        ))
+        session.add(
+            Subscription(
+                telegram_id=customer.telegram_id,
+                status="active",
+                plan_code="reg_m1",
+                subscription_url="https://core.example/subscriptions/<stable-token-redacted>",
+                expires_at=now_utc() + timedelta(days=30),
+                issued_by="admin",
+            )
+        )
         order, _ = service.create_order(123, "reg_m1", "redacted-url-retry")
         service.confirm_test_payment(order.id, provider.token(order.id))
 
@@ -333,13 +338,35 @@ def test_redacted_core_url_does_not_reuse_another_subscription() -> None:
     with sessions() as session:
         stored = session.get(Order, order.id)
         subscriptions = list(
-            session.scalars(
-                select(Subscription).order_by(Subscription.id)
-            )
+            session.scalars(select(Subscription).order_by(Subscription.id))
         )
         assert stored is not None and stored.status == "retry_wait"
         assert subscriptions[-1].status == "pending"
         assert subscriptions[-1].subscription_url is None
+    engine.dispose()
+
+
+def test_repair_redacted_subscription_recovers_original_core_token() -> None:
+    engine, sessions, provider = setup_billing()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        service.upsert_customer(123, None, "Repair User")
+        order, _ = service.create_order(123, "reg_m1", "repair-redacted-url")
+        service.confirm_test_payment(order.id, provider.token(order.id))
+        subscription = session.get(Subscription, order.subscription_id)
+        assert subscription is not None
+        subscription.subscription_url = (
+            "https://core.example/subscriptions/<stable-token-redacted>"
+        )
+        session.commit()
+
+    core = FakeCore()
+    assert repair_redacted_subscriptions(sessions, core) == 1
+    with sessions() as session:
+        subscription = session.get(Subscription, order.subscription_id)
+        assert subscription is not None
+        assert "<stable-token-redacted>" not in subscription.subscription_url
+        assert subscription.core_subscription_id == 1
     engine.dispose()
 
 
@@ -489,9 +516,12 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         },
     )
     assert registered.status_code == 200
-    assert client.get(
-        "/internal/v1/admin/stats", headers={"X-Service-Key": "service-key"}
-    ).status_code == 403
+    assert (
+        client.get(
+            "/internal/v1/admin/stats", headers={"X-Service-Key": "service-key"}
+        ).status_code
+        == 403
+    )
     assert client.get("/internal/v1/admin/stats", headers=headers).status_code == 403
     with sessions() as session:
         actor = session.scalar(
@@ -566,9 +596,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
     assert suspended.json()["entitlement_status"] == "suspended"
     assert len(core.suspensions) == 1
 
-    public_customer = client.get(
-        "/api/v1/customers/7500000001", headers=headers
-    )
+    public_customer = client.get("/api/v1/customers/7500000001", headers=headers)
     assert public_customer.status_code == 200
     assert public_customer.json()["is_admin"] is True
     assert public_customer.json()["entitlement_status"] == "suspended"

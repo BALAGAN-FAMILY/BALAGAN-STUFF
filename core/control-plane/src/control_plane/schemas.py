@@ -31,6 +31,9 @@ class CreateUserRequest(BaseModel):
 
 
 class UserResponse(BaseModel):
+    account_id: int
+    subscription_id: int
+    # Deprecated compatibility alias: historically this was the access identity.
     user_id: int
     status: str
     generation: int

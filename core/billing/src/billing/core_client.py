@@ -6,7 +6,7 @@ import httpx
 
 @dataclass(frozen=True)
 class CoreUser:
-    user_id: int
+    subscription_id: int
     status: str
     expires_at: datetime | None
     subscription_url: str
@@ -37,7 +37,7 @@ class CoreClient:
         access_tier: str,
     ) -> CoreUser:
         response = self.http.post(
-            "/api/v1/users",
+            "/api/v1/subscriptions",
             headers={"Idempotency-Key": f"billing:{order_id}"},
             json={
                 "expires_at": expires_at.isoformat(),
@@ -52,13 +52,13 @@ class CoreClient:
     def set_entitlement(
         self,
         *,
-        user_id: int,
+        subscription_id: int,
         order_id: int,
         expires_at: datetime,
         access_tier: str,
     ) -> CoreUser:
         response = self.http.put(
-            f"/api/v1/users/{user_id}/entitlement",
+            f"/api/v1/subscriptions/{subscription_id}/entitlement",
             json={
                 "expires_at": expires_at.isoformat(),
                 "access_tier": access_tier,
@@ -68,8 +68,8 @@ class CoreClient:
         response.raise_for_status()
         return _user(response.json())
 
-    def suspend_user(self, *, user_id: int) -> CoreUser:
-        response = self.http.post(f"/api/v1/users/{user_id}/suspend")
+    def suspend_user(self, *, subscription_id: int) -> CoreUser:
+        response = self.http.post(f"/api/v1/subscriptions/{subscription_id}/suspend")
         response.raise_for_status()
         return _user(response.json())
 
@@ -80,7 +80,7 @@ class CoreClient:
 def _user(data: dict) -> CoreUser:
     expiry = data.get("expires_at")
     return CoreUser(
-        user_id=int(data["user_id"]),
+        subscription_id=int(data.get("subscription_id", data["user_id"])),
         status=data["status"],
         expires_at=datetime.fromisoformat(expiry.replace("Z", "+00:00"))
         if expiry

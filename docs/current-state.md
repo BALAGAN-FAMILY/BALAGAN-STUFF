@@ -2,17 +2,15 @@
 
 ## Независимые подписки с сентября 2026
 
-Каждый новый оплаченный Billing order создаёт отдельного Core user, новый
-subscription token и независимый набор client credentials. Длительность новой
-покупки отсчитывается от момента подтверждения и не суммируется со сроками
-других подписок того же Telegram account. Billing связывает новую строку
-`subscriptions` с Core через nullable `core_user_id`; исторические строки и их
-ссылки миграция не меняет. Bot получает весь список активных Billing
-subscriptions, поэтому новые покупки отображаются отдельными строками и имеют
-разные ссылки.
+Core хранит одну строку `users` на Telegram account и несколько независимых
+`subscriptions`. Каждая подписка имеет собственные token hash, lifecycle,
+тариф, срок, assignments, client configs и traffic counters. Billing связывает
+строку через `core_subscription_id`. Миграция сохраняет прежние subscription ID,
+token hashes, URL, сроки и node credentials, поэтому действующие подключения не
+ротируются. Исторические Billing links сопоставляются с Core по SHA-256 токена.
 
-Решение зафиксировано в ADR 0014. Для rollout требуются Core migration `0007` и
-Billing migration `billing_0009` до запуска новых версий сервисов.
+Решение зафиксировано в ADR 0015 и заменяет промежуточный ADR 0014. Для rollout
+требуются Core migration `0008` и Billing migration `billing_0010`.
 
 Срез состояния: 11 сентября 2026 года. Это точка после успешного
 canary-развёртывания, проверки клиентом Happ, включения production adapter

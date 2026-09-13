@@ -12,7 +12,7 @@ from control_plane.models import (
     ClientConfig,
     Command,
     InboundInstance,
-    User,
+    Subscription,
     UserAssignment,
     utcnow,
 )
@@ -145,9 +145,7 @@ def test_downgrade_removes_cdn_assignment_and_keeps_regular_profiles(
         .order_by(Command.created_at.desc(), Command.id.desc())
     ).all()
     targeted = {
-        command.command_type: command.payload["payload"][
-            "target_inbound_instance_ids"
-        ]
+        command.command_type: command.payload["payload"]["target_inbound_instance_ids"]
         for command in commands[:2]
     }
     assert targeted == {
@@ -326,7 +324,7 @@ def test_entitlement_expiry_is_durable_and_automatically_suspends(
     expiry = utcnow() + timedelta(days=30)
     user, _ = service.create_user(expires_at=expiry)
     session.expire_all()
-    stored = session.get(User, user.id)
+    stored = session.get(Subscription, user.id)
     assert stored is not None
     assert stored.expires_at is not None
     assert stored.expires_at.replace(tzinfo=UTC) == expiry
@@ -430,7 +428,7 @@ def test_create_user_idempotency_returns_same_identity_and_token(
     expiry = utcnow() + timedelta(days=30)
     with TestClient(app) as client:
         first = client.post(
-            "/api/v1/users",
+            "/api/v1/subscriptions",
             headers=headers,
             json={"expires_at": expiry.isoformat(), "labels": {}},
         )
@@ -444,7 +442,7 @@ def test_create_user_idempotency_returns_same_identity_and_token(
     assert first.json()["subscription_token"] == repeated.json()["subscription_token"]
 
 
-def test_same_telegram_account_can_own_multiple_core_users(settings, engine) -> None:
+def test_same_telegram_account_owns_multiple_subscriptions(settings, engine) -> None:
     app = create_app(settings, engine=engine)
     headers = {"X-Admin-Key": "synthetic-admin-key"}
     expiry = utcnow() + timedelta(days=30)
@@ -455,11 +453,12 @@ def test_same_telegram_account_can_own_multiple_core_users(settings, engine) -> 
             json={"telegram_id": 7_500_000_001, "expires_at": expiry.isoformat()},
         )
         second = client.post(
-            "/api/v1/users",
+            "/api/v1/subscriptions",
             headers={**headers, "Idempotency-Key": "billing-order-0002"},
             json={"telegram_id": 7_500_000_001, "expires_at": expiry.isoformat()},
         )
 
     assert first.status_code == second.status_code == 201
-    assert first.json()["user_id"] != second.json()["user_id"]
+    assert first.json()["account_id"] == second.json()["account_id"]
+    assert first.json()["subscription_id"] != second.json()["subscription_id"]
     assert first.json()["subscription_token"] != second.json()["subscription_token"]

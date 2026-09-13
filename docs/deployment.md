@@ -123,6 +123,31 @@ PostgreSQL volume закреплён в compose как `balagan_postgres_data`.
 
 ## Обновление
 
+### Миграция Core account/subscription
+
+Переход на Core migration `0008` и Billing migration `billing_0010` выполняется
+единым release gate. Перед остановкой сервисов обязательны отдельные custom-format
+дампы `balagan` и `balagan_billing` с SHA-256 checksums.
+
+Порядок rollout:
+
+1. Собрать новые образы Core и Billing, пока старые контейнеры работают.
+2. Остановить Billing, затем Core, чтобы покупка не попала между версиями схемы.
+3. Выполнить обе миграции одноразовыми контейнерами.
+4. Запустить `python -m billing.backfill_core_subscription_links`, передав DSN
+   обеих баз только через environment. Скрипт не печатает токены и должен
+   завершиться с `unmatched=0`.
+5. Запустить Core и дождаться успешного healthcheck и WSS-подключения ноды.
+6. Запустить `python -m billing.repair_redacted_subscriptions`: он повторяет
+   идемпотентный Core create только для исторических redacted URL и не ротирует
+   identity. Затем запустить Billing.
+7. Сверить counts и checksums identity/token/assignment/config, отсутствие
+   queued/retrying jobs и desired/applied revision ноды.
+
+Rollback выполняется восстановлением обоих согласованных дампов; downgrade для
+этих миграций намеренно запрещён, поскольку обратное разделение account identity
+не должно выполняться частично.
+
 ```bash
 cd /opt/balagan/BALAGAN-STUFF
 git pull origin main
