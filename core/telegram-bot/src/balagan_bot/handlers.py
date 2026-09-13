@@ -339,6 +339,7 @@ async def callback_plans(
 
 
 @router.callback_query(F.data.startswith("tier:"))
+@router.callback_query(F.data.startswith("renew:"))
 async def callback_tier_plans(
     call: CallbackQuery,
     billing: BillingClient,
@@ -346,7 +347,9 @@ async def callback_tier_plans(
 ) -> None:
     if not isinstance(call.message, Message):
         return
-    access_tier = (call.data or "").split(":", 1)[1]
+    callback_data = call.data or ""
+    access_tier = callback_data.split(":", 1)[1]
+    is_renewal = callback_data.startswith("renew:")
     if access_tier not in {"standard", "regions"}:
         await call.answer("Тариф не найден", show_alert=True)
         return
@@ -362,7 +365,11 @@ async def callback_tier_plans(
         call.message,
         call.from_user.id,
         texts.choose_duration(access_tier),
-        keyboards.plan_buttons(items, access_tier=access_tier),
+        keyboards.plan_buttons(
+            items,
+            access_tier=access_tier,
+            back_to_subscriptions=is_renewal,
+        ),
     )
     await call.answer()
 

@@ -7,10 +7,12 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -108,19 +110,36 @@ class ProvisionJob(Timestamps, Base):
     status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
     attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     available_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=now_utc, nullable=False
+        DateTime(timezone=True),
+        default=now_utc,
+        server_default=func.now(),
+        nullable=False,
     )
     last_error: Mapped[str | None] = mapped_column(Text)
 
 
 class Notification(Timestamps, Base):
     __tablename__ = "notifications"
+    __table_args__ = (
+        UniqueConstraint(
+            "subscription_id",
+            "kind",
+            name="uq_notifications_subscription_kind",
+        ),
+        Index("ix_notifications_delivery", "status", "available_at"),
+    )
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    subscription_id: Mapped[int | None] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="SET NULL")
+    )
     telegram_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     payload: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=now_utc, nullable=False
+    )
 
 
 class Subscription(Timestamps, Base):

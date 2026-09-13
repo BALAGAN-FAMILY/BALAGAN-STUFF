@@ -153,9 +153,9 @@ async def test_profile_description_is_synchronized() -> None:
     assert bot.menu_button.type == "commands"
 
 
-def test_handlers_do_not_send_parallel_bot_messages() -> None:
+def test_only_expiry_reminders_send_parallel_bot_messages() -> None:
     package = Path(__file__).parents[1] / "src" / "balagan_bot"
     handlers = (package / "handlers.py").read_text()
     main = (package / "main.py").read_text()
     assert "message.answer(" not in handlers
-    assert "bot.send_message(" not in main
+    assert main.count("bot.send_message(") == 1

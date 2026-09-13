@@ -2,7 +2,7 @@ import asyncio
 from types import SimpleNamespace
 
 from balagan_bot.config import Settings
-from balagan_bot.main import notification_worker
+from balagan_bot.main import deliver_notification, notification_worker
 
 
 class FakeBilling:
@@ -61,3 +61,43 @@ async def test_undeliverable_user_does_not_block_later_notifications() -> None:
         0.5,
     )
     assert billing.acknowledged == ["delivered"]
+
+
+async def test_expiry_reminder_is_sent_as_separate_message() -> None:
+    class ReminderBot:
+        def __init__(self) -> None:
+            self.messages: list[tuple[int, str]] = []
+
+        async def send_message(self, telegram_id: int, text: str) -> None:
+            self.messages.append((telegram_id, text))
+
+    class ReminderBilling:
+        def __init__(self) -> None:
+            self.acknowledged: list[int] = []
+
+        async def acknowledge(self, notification_id: int) -> None:
+            self.acknowledged.append(notification_id)
+
+    bot = ReminderBot()
+    billing = ReminderBilling()
+    await deliver_notification(
+        bot,  # type: ignore[arg-type]
+        billing,  # type: ignore[arg-type]
+        FakeDashboard(),  # type: ignore[arg-type]
+        SimpleNamespace(),  # type: ignore[arg-type]
+        {
+            "notification_id": 42,
+            "telegram_id": 123456789,
+            "kind": "subscription.expiring.6h",
+            "payload": {"hours_left": 6},
+        },
+    )
+    assert bot.messages == [
+        (
+            123456789,
+            "⏰ <b>Срок подписки скоро закончится</b>\n\n"
+            "До окончания осталось: <b>6 часов</b>.\n"
+            "Откройте раздел «Подписки», чтобы продлить доступ.",
+        )
+    ]
+    assert billing.acknowledged == [42]

@@ -15,7 +15,7 @@ from .config import Settings, get_settings
 from .dashboard import Dashboard
 from .handlers import router
 from .keyboards import subscription_button
-from .texts import PRE_START_DESCRIPTION, subscription_ready
+from .texts import PRE_START_DESCRIPTION, expiry_reminder, subscription_ready
 
 PUBLIC_COMMANDS = (
     BotCommand(command="start", description="Запустить бота"),
@@ -82,6 +82,11 @@ async def deliver_notification(
             telegram_id,
             subscription_ready(payload.get("expires_at")),
             subscription_button(url),
+        )
+    elif item["kind"].startswith("subscription.expiring."):
+        await bot.send_message(
+            item["telegram_id"],
+            expiry_reminder(int(payload["hours_left"])),
         )
     await billing.acknowledge(item["notification_id"])
 

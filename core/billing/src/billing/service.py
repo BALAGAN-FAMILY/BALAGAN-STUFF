@@ -37,6 +37,9 @@ class PaymentProviderUnavailable(BillingError):
     pass
 
 
+EXPIRY_REMINDER_HOURS = (24, 6, 1)
+
+
 class BillingService:
     def __init__(self, session: Session, provider: PaymentProvider) -> None:
         self.session = session
@@ -453,11 +456,15 @@ class BillingService:
         )
 
     def list_notifications(self, limit: int = 50) -> list[Notification]:
+        moment = now_utc()
         return list(
             self.session.scalars(
                 select(Notification)
-                .where(Notification.status == "pending")
-                .order_by(Notification.created_at)
+                .where(
+                    Notification.status == "pending",
+                    Notification.available_at <= moment,
+                )
+                .order_by(Notification.available_at, Notification.created_at)
                 .limit(limit)
             )
         )
@@ -633,6 +640,64 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
             order.last_error = type(exc).__name__
             session.commit()
         return True
+
+
+def schedule_expiry_reminders(
+    session_factory: sessionmaker[Session], *, now: datetime | None = None
+) -> int:
+    moment = _aware(now) or now_utc()
+    created = 0
+    with session_factory() as session:
+        subscriptions = list(
+            session.scalars(
+                select(Subscription).where(
+                    Subscription.status == "active",
+                    Subscription.expires_at.is_not(None),
+                    Subscription.expires_at > moment,
+                )
+            )
+        )
+        for subscription in subscriptions:
+            expiry = _aware(subscription.expires_at)
+            if expiry is None:
+                continue
+            for hours_left in EXPIRY_REMINDER_HOURS:
+                available_at = expiry - timedelta(hours=hours_left)
+                if available_at <= moment:
+                    continue
+                kind = f"subscription.expiring.{hours_left}h"
+                item = session.scalar(
+                    select(Notification).where(
+                        Notification.subscription_id == subscription.id,
+                        Notification.kind == kind,
+                    )
+                )
+                payload = json.dumps(
+                    {
+                        "subscription_id": subscription.id,
+                        "plan_code": subscription.plan_code,
+                        "expires_at": expiry.isoformat(),
+                        "hours_left": hours_left,
+                    },
+                    separators=(",", ":"),
+                )
+                if item is None:
+                    session.add(
+                        Notification(
+                            subscription_id=subscription.id,
+                            telegram_id=subscription.telegram_id,
+                            kind=kind,
+                            payload=payload,
+                            available_at=available_at,
+                        )
+                    )
+                    created += 1
+                elif item.status == "pending":
+                    item.telegram_id = subscription.telegram_id
+                    item.payload = payload
+                    item.available_at = available_at
+        session.commit()
+    return created
 
 
 def process_one_pending_payment(

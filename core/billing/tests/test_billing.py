@@ -22,7 +22,11 @@ from billing.models import (
 from billing.plans import seed_plans
 from billing.provider import TestProvider
 from billing.repair_redacted_subscriptions import repair_redacted_subscriptions
-from billing.service import BillingService, process_one_job
+from billing.service import (
+    BillingService,
+    process_one_job,
+    schedule_expiry_reminders,
+)
 
 
 class FakeCore:
@@ -167,6 +171,74 @@ def test_payment_is_idempotent_and_provisions_automatically() -> None:
         assert len(subscriptions) == 1
         assert subscriptions[0].subscription_url is not None
         assert len(notifications) == 1
+    engine.dispose()
+
+
+def test_expiry_reminders_are_scheduled_once_for_each_future_threshold() -> None:
+    engine, sessions, provider = setup_billing()
+    moment = now_utc()
+    expiry = moment + timedelta(days=2)
+    with sessions() as session:
+        service = BillingService(session, provider)
+        customer = service.upsert_customer(123456789, "test", "Test User")
+        session.add(
+            Subscription(
+                telegram_id=customer.telegram_id,
+                status="active",
+                plan_code="std_m1",
+                subscription_url="https://core.example/subscriptions/stable",
+                expires_at=expiry,
+                issued_by="test",
+            )
+        )
+        session.commit()
+
+    assert schedule_expiry_reminders(sessions, now=moment) == 3
+    assert schedule_expiry_reminders(sessions, now=moment) == 0
+    with sessions() as session:
+        reminders = list(
+            session.scalars(select(Notification).order_by(Notification.available_at))
+        )
+        assert [item.kind for item in reminders] == [
+            "subscription.expiring.24h",
+            "subscription.expiring.6h",
+            "subscription.expiring.1h",
+        ]
+        scheduled_at = [
+            item.available_at.replace(tzinfo=expiry.tzinfo) for item in reminders
+        ]
+        assert scheduled_at == [
+            expiry - timedelta(hours=24),
+            expiry - timedelta(hours=6),
+            expiry - timedelta(hours=1),
+        ]
+        assert all(item.status == "pending" for item in reminders)
+    engine.dispose()
+
+
+def test_expiry_reminders_do_not_backfill_missed_thresholds() -> None:
+    engine, sessions, provider = setup_billing()
+    moment = now_utc()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        customer = service.upsert_customer(123456789, "test", "Test User")
+        session.add(
+            Subscription(
+                telegram_id=customer.telegram_id,
+                status="active",
+                plan_code="std_m1",
+                subscription_url="https://core.example/subscriptions/stable",
+                expires_at=moment + timedelta(hours=5),
+                issued_by="test",
+            )
+        )
+        session.commit()
+
+    assert schedule_expiry_reminders(sessions, now=moment) == 1
+    with sessions() as session:
+        reminder = session.scalar(select(Notification))
+        assert reminder is not None
+        assert reminder.kind == "subscription.expiring.1h"
     engine.dispose()
 
 

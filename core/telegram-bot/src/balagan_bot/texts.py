@@ -173,6 +173,17 @@ def subscription_ready(expires_at: str | None) -> str:
     )
 
 
+def expiry_reminder(hours_left: int) -> str:
+    remaining = "1 день" if hours_left == 24 else f"{hours_left} час"
+    if hours_left == 6:
+        remaining = "6 часов"
+    return (
+        "⏰ <b>Срок подписки скоро закончится</b>\n\n"
+        f"До окончания осталось: <b>{remaining}</b>.\n"
+        "Откройте раздел «Подписки», чтобы продлить доступ."
+    )
+
+
 def support(url: str) -> str:
     return (
         "💬 <b>Поддержка</b>\n\n"

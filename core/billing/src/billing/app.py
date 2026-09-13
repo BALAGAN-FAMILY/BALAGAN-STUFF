@@ -37,6 +37,7 @@ from .service import (
     PaymentProviderUnavailable,
     process_one_job,
     process_one_pending_payment,
+    schedule_expiry_reminders,
 )
 
 logger = logging.getLogger("billing.worker")
@@ -52,6 +53,7 @@ async def _run_worker(
     worker_interval_seconds: float,
 ) -> None:
     consecutive_failures = 0
+    next_reminder_scan = 0.0
     while not stop.is_set():
         iteration_failed = False
         try:
@@ -69,6 +71,14 @@ async def _run_worker(
         except Exception:
             iteration_failed = True
             logger.exception("provisioning iteration failed")
+        clock = asyncio.get_running_loop().time()
+        if clock >= next_reminder_scan:
+            next_reminder_scan = clock + 60
+            try:
+                await asyncio.to_thread(schedule_expiry_reminders, sessions)
+            except Exception:
+                iteration_failed = True
+                logger.exception("expiry reminder scheduling iteration failed")
 
         if iteration_failed:
             consecutive_failures += 1

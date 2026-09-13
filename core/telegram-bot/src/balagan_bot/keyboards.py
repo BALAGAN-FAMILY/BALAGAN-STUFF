@@ -88,12 +88,12 @@ def subscriptions(items: list[dict]) -> InlineKeyboardMarkup:
 
 def _renewal_callback(plan_or_tier: str | None) -> str:
     if plan_or_tier in {"standard", "regions"}:
-        return f"tier:{plan_or_tier}"
+        return f"renew:{plan_or_tier}"
     if isinstance(plan_or_tier, str):
         if plan_or_tier.startswith("std_"):
-            return "tier:standard"
+            return "renew:standard"
         if plan_or_tier.startswith("reg_"):
-            return "tier:regions"
+            return "renew:regions"
     return "goto:buy"
 
 
@@ -223,7 +223,9 @@ def tier_buttons() -> InlineKeyboardMarkup:
     )
 
 
-def plan_buttons(plans: list[Plan], *, access_tier: str) -> InlineKeyboardMarkup:
+def plan_buttons(
+    plans: list[Plan], *, access_tier: str, back_to_subscriptions: bool = False
+) -> InlineKeyboardMarkup:
     ordered = sorted(
         (plan for plan in plans if plan.access_tier == access_tier),
         key=lambda item: item.duration_days,
@@ -243,7 +245,18 @@ def plan_buttons(plans: list[Plan], *, access_tier: str) -> InlineKeyboardMarkup
                 )
             ]
         )
-    rows.append([InlineKeyboardButton(text="« Выбор тарифа", callback_data="goto:buy")])
+    if back_to_subscriptions:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="« К подпискам", callback_data="goto:subscriptions"
+                )
+            ]
+        )
+    else:
+        rows.append(
+            [InlineKeyboardButton(text="« Выбор тарифа", callback_data="goto:buy")]
+        )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

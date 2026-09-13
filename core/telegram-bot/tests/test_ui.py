@@ -206,7 +206,16 @@ def test_active_main_menu_contains_copy_and_renewal_buttons() -> None:
     assert copy_button.text == "📋 Скопировать подписку"
     assert copy_button.copy_text is not None
     assert renewal_button.text == "🔄 Продлить подписку"
-    assert renewal_button.callback_data == "tier:regions"
+    assert renewal_button.callback_data == "renew:regions"
+
+    renewal_terms = plan_buttons(
+        [Plan("reg_m1", "Регионы · 1 месяц", 30, 300, "regions")],
+        access_tier="regions",
+        back_to_subscriptions=True,
+    )
+    back = renewal_terms.inline_keyboard[-1][0]
+    assert back.text == "« К подпискам"
+    assert back.callback_data == "goto:subscriptions"
 
 
 def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> None:
@@ -238,9 +247,9 @@ def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> Non
         ["« Главное меню"],
     ]
     assert keyboard.inline_keyboard[0][0].copy_text is not None
-    assert keyboard.inline_keyboard[0][1].callback_data == "tier:standard"
+    assert keyboard.inline_keyboard[0][1].callback_data == "renew:standard"
     assert keyboard.inline_keyboard[1][0].copy_text is not None
-    assert keyboard.inline_keyboard[1][1].callback_data == "tier:regions"
+    assert keyboard.inline_keyboard[1][1].callback_data == "renew:regions"
     rendered = subscriptions_list(items)
     assert "Источник" not in rendered
     assert "plan_code" not in rendered
