@@ -1,5 +1,6 @@
 descriptor_version: "1.0"
 instance_id: {{ agent.instance_id | to_json }}
+name: {{ (agent.xui_remark | default(agent.instance_id)) | to_json }}
 inbound_type: {{ ("xray-" ~ agent.inbound.protocol) | to_json }}
 profile: {{ agent.profile | to_json }}
 adapter: "legacy_vpn_agent_v0"

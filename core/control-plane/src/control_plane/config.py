@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     subscription_profile_title: str = Field(default="BALAGAN VPN", max_length=25)
     subscription_country_flag: str = "🇳🇱"
     subscription_country_name: str = "Нидерланды"
+    subscription_node_countries: dict[str, dict[str, str]] = Field(
+        default_factory=dict
+    )
     subscription_whitelist_profiles: str = "xhttp-cdn"
     subscription_update_interval_hours: int = Field(default=1, ge=1)
     subscription_support_url: str | None = "https://t.me/balagan_vpn_bot"

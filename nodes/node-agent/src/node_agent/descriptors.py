@@ -24,6 +24,7 @@ class InboundDescriptor:
     adapter: str
     config_schema: str
     capabilities: tuple[str, ...]
+    name: str | None = None
     base_url: str | None = None
     token_file: Path | None = None
     socket_path: Path | None = None
@@ -82,6 +83,7 @@ class DescriptorLoader:
         return InboundDescriptor(
             descriptor_version=document["descriptor_version"],
             instance_id=document["instance_id"],
+            name=document.get("name"),
             inbound_type=document["inbound_type"],
             profile=document["profile"],
             adapter=document["adapter"],

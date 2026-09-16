@@ -87,6 +87,43 @@ def test_happ_labels_support_hysteria2_and_trojan() -> None:
     ]
 
 
+def test_happ_labels_use_country_and_numbering_per_node() -> None:
+    entries = [
+        SubscriptionEntry(
+            content="vless://uuid@nl.example:9443?type=grpc#old",
+            node_name="neth1",
+            instance_id="neth1-grpc",
+            profile="grpc",
+        ),
+        SubscriptionEntry(
+            content="vless://uuid@fr.example:9443?type=grpc#old",
+            node_name="fra1",
+            instance_id="fra1-grpc",
+            profile="grpc",
+        ),
+        SubscriptionEntry(
+            content="vless://uuid@fr.example:443?type=xhttp#old",
+            node_name="fra1",
+            instance_id="fra1-xhttp-cdn",
+            profile="xhttp-cdn",
+        ),
+    ]
+
+    rendered = render_happ_contents(
+        entries,
+        country_flag="🇳🇱",
+        country_name="Нидерланды",
+        whitelist_profiles=frozenset({"xhttp-cdn"}),
+        node_countries={"fra1": {"flag": "🇫🇷", "name": "Франция"}},
+    )
+
+    assert [unquote(item.rpartition("#")[2]) for item in rendered] == [
+        "🇳🇱 Нидерланды-1 · gRPC",
+        "🇫🇷 Франция-1 · gRPC",
+        "🇫🇷 Белые списки",
+    ]
+
+
 def test_happ_headers_include_card_metadata_and_exact_expiry() -> None:
     expiry = datetime(2026, 9, 5, 12, 0, tzinfo=UTC)
     headers = happ_headers(
@@ -269,7 +306,7 @@ def test_subscription_endpoint_returns_happ_card_and_friendly_names(
         if line
     ]
     assert labels == [
-        "🇳🇱 Нидерланды-1 · Reality",
-        "🇳🇱 Нидерланды-2 · gRPC",
+        "🇳🇱 Нидерланды-1 · gRPC",
         "🇳🇱 Белые списки",
+        "🇳🇱 Нидерланды-2 · Reality",
     ]

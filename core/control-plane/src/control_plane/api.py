@@ -257,6 +257,7 @@ def build_router(
             country_flag=settings.subscription_country_flag,
             country_name=settings.subscription_country_name,
             whitelist_profiles=whitelist_profiles,
+            node_countries=settings.subscription_node_countries,
         )
         routing_link = None
         if settings.subscription_routing_enabled:

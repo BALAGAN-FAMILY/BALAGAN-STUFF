@@ -214,6 +214,19 @@ def _build_stream(
         }
         xhttp.setdefault("scMaxBufferedPosts", 30)
         stream["xhttpSettings"] = xhttp
+        if instance.get("profile") == "xhttp-cdn":
+            stream["externalProxy"] = [
+                {
+                    "forceTls": "tls",
+                    "dest": str(inbound["public"]["host"]),
+                    "port": int(inbound["public"]["port"]),
+                    "remark": "",
+                    "sni": str(inbound["public"]["host"]),
+                    "fingerprint": str(
+                        (inbound.get("client") or {}).get("fingerprint") or "chrome"
+                    ),
+                }
+            ]
     elif network == "grpc":
         grpc = inbound.get("grpc") or {}
         existing_grpc = existing_stream.get("grpcSettings") or {}
@@ -339,6 +352,7 @@ def _managed_signature(inbound: dict[str, Any]) -> dict[str, Any]:
             key: copy.deepcopy(settings.get(key))
             for key in XHTTP_MANAGED_SETTINGS
         }
+        signature["externalProxy"] = copy.deepcopy(stream.get("externalProxy") or [])
     elif network == "grpc":
         settings = stream.get("grpcSettings") or {}
         signature["transport"] = {

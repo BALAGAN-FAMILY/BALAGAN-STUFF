@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Прямой эфир — Hinterland</title>
+<meta name="description" content="Прямой эфир Hinterland: архивный поток и открытая сеть подобранных интернет-радиостанций — эмбиент, дрон, природа, классика, джаз и lossless-хайфай.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="alternate" hreflang="ru" href="listen.html">
+<link rel="alternate" hreflang="en" href="en/listen.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="wrap">
+    <span><span class="live-dot"></span><a href="listen.html" id="topbar-live">В эфире — Тихие часы: Онежское озеро, 04:00 UTC</a></span>
+    <span class="right-cluster">
+      <span>Слушают сейчас: <span id="listeners">418</span></span>
+      <span class="lang-switcher">
+        <a href="index.html" class="active">RU</a><span class="sep">·</span><a href="en/index.html">EN</a>
+      </span>
+    </span>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="meta">Том XII · Выпуск 4</div>
+    <h1 class="title"><a href="index.html">Hinterland</a></h1>
+    <div class="meta right">Архив полевых записей</div>
+  </div>
+  <p class="tagline">Звуки с края карты, в открытом доступе с 2014 года.</p>
+</header>
+
+<nav class="nav" aria-label="Основная навигация">
+  <div class="wrap">
+    <a href="index.html">Свежее</a>
+    <a href="listen.html" class="active">Прямой эфир</a>
+    <a href="archive.html">Архив</a>
+    <a href="regions.html">Регионы</a>
+    <a href="about.html">О проекте</a>
+    <a href="contact.html">Контакты</a>
+  </div>
+</nav>
+
+<main>
+<div class="wrap">
+
+  <div class="kicker">Открытая эфирная сеть</div>
+  <h1 class="h1">Прямой эфир</h1>
+  <p class="lede">Помимо архивного потока мы держим открытую сеть подобранных интернет-радиостанций — эмбиент, дрон, природа, классика, джаз и lossless-хайфай, — собранных в тон тому, что слушаем сами в студии. Выберите станцию ниже и нажмите Play.</p>
+
+  <div class="player-card">
+    <div class="now-playing"><span class="live-dot"></span>&nbsp;Сейчас в эфире · прямой поток</div>
+    <h2 class="track-title" id="np-title">Выберите станцию</h2>
+    <p class="track-meta" id="np-meta">Открытая сеть · 8 разделов, около 60 станций</p>
+    <div class="np-now" id="np-now"></div>
+
+    <div class="waveform" id="waveform" aria-hidden="true"></div>
+
+    <div class="player-controls">
+      <button class="play-btn" id="playBtn" aria-label="Включить эфир">
+        <svg viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"/></svg>
+      </button>
+      <div class="player-status">
+        <div class="ps-state" id="status">Выберите станцию и нажмите Play</div>
+        <div class="ps-fmt" id="bitrate">—</div>
+      </div>
+      <div class="vol-wrap">
+        <span style="font-family: var(--font-sans); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-mute);">Громк.</span>
+        <input type="range" id="vol" min="0" max="100" value="70" aria-label="Громкость">
+      </div>
+    </div>
+
+    <div class="player-toolbar">
+      <button class="pt-btn" id="favBtn" type="button" aria-pressed="false" aria-label="В избранное">
+        <span class="star">☆</span><span class="label">В избранное</span>
+      </button>
+      <select class="sleep-timer" id="sleepTimer" aria-label="Таймер сна">
+        <option value="0">⏲ Таймер сна: выкл.</option>
+        <option value="15">Сон через 15 мин</option>
+        <option value="30">Сон через 30 мин</option>
+        <option value="45">Сон через 45 мин</option>
+        <option value="60">Сон через 60 мин</option>
+        <option value="90">Сон через 90 мин</option>
+      </select>
+      <span class="sleep-pill" id="sleepPill"></span>
+      <span class="station-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input type="search" id="stationSearch" placeholder="Поиск по станциям…" aria-label="Поиск по станциям">
+      </span>
+    </div>
+  </div>
+
+  <p class="network-note">Все потоки в сети отдаются по защищённому HTTPS напрямую с публичных эндпоинтов вещателей (SomaFM, Radio Paradise, Radio France, Mother Earth и др.) — они играют в любом браузере, без плагинов и без блокировок смешанного содержимого. Помечайте станции звёздочкой, ставьте таймер сна, ищите по названию; на телефоне работают кнопки управления с экрана блокировки. Записи без потерь (FLAC) лучше всего звучат в Chrome, Firefox и Edge на десктопе.</p>
+
+  <section class="station-network" id="station-network" aria-label="Сеть станций">
+    <noscript>
+      <p>Для интерактивного плеера нужен JavaScript. Полный список станций можно скачать одним файлом:
+      <a href="static/hinterland-network.m3u" download>hinterland-network.m3u</a>.</p>
+    </noscript>
+  </section>
+
+  <hr class="rule">
+
+  <div class="two-col">
+    <div>
+      <h2 class="h2">Архивный поток · программа</h2>
+      <p>Параллельно с открытой сетью идёт наш собственный архивный поток — непрерывная подборка из каталога, которую раз в две недели пересобирает ротационная коллегия редакторов. Расписание предварительное и сдвигается по мере поступления свежего материала с полей. Время указано в UTC.</p>
+
+      <ul class="schedule">
+        <li>
+          <span class="time">22:00</span>
+          <span class="program">Тихие часы: северные озёра<em>куратор Х. Линдквист — непрерывный поток с карельской сети станций</em></span>
+          <span class="duration">4 ч</span>
+        </li>
+        <li>
+          <span class="time">Чт 02:00</span>
+          <span class="program">Длинное слушание: ледники<em>непрерывные записи с Ватнайёкюдля и из Патагонии, друг за другом</em></span>
+          <span class="duration">4 ч</span>
+        </li>
+        <li>
+          <span class="time">Чт 06:00</span>
+          <span class="program">Утренний хор, мульти-станция<em>одновременный захват с Водлозерского, Беловежской пущи и Килларни</em></span>
+          <span class="duration">3 ч</span>
+        </li>
+        <li>
+          <span class="time">Чт 18:00</span>
+          <span class="program">Базарные плёнки<em>живой комментарий звукорежиссёра А. Раззакова — три центральноазиатских рынка</em></span>
+          <span class="duration">90 мин</span>
+        </li>
+        <li>
+          <span class="time">Пт 12:00</span>
+          <span class="program">Час гидрофона<em>судоходные пути у пролива Бель-Иль, восемь лет спустя</em></span>
+          <span class="duration">2 ч</span>
+        </li>
+        <li>
+          <span class="time">Пт 22:00</span>
+          <span class="program">Сезон свистунов<em>VLF-записи с патагонской антенной сети · программа Д. Ортиса</em></span>
+          <span class="duration">3 ч</span>
+        </li>
+        <li>
+          <span class="time">Сб 06:00</span>
+          <span class="program">Утренний хор, мульти-станция<em>еженедельный одновременный эфир</em></span>
+          <span class="duration">3 ч</span>
+        </li>
+        <li>
+          <span class="time">Сб 14:00</span>
+          <span class="program">Ледоход реки<em>карельская весна · 21 день, сжатый в четыре часа</em></span>
+          <span class="duration">4 ч</span>
+        </li>
+        <li>
+          <span class="time">Вс 06:00</span>
+          <span class="program">Один колокол, шесть деревень<em>молитвенное слушание, полная длительность</em></span>
+          <span class="duration">41 мин</span>
+        </li>
+        <li>
+          <span class="time">Вс 14:00</span>
+          <span class="program">Длинное слушание: ледники<em>повтор для южного полушария</em></span>
+          <span class="duration">4 ч</span>
+        </li>
+      </ul>
+
+      <p style="margin-top: 24px;"><a href="archive.html" style="font-family: var(--font-sans); font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); text-decoration: none;">Открыть полный архив →</a></p>
+    </div>
+
+    <aside class="sidebar">
+      <h4>Прямые ссылки на потоки</h4>
+      <ul style="font-family: var(--font-mono); font-size: 12px;">
+        <li><a href="https://ice2.somafm.com/dronezone-128-mp3" target="_blank" rel="noopener">Drone Zone · SomaFM</a><span class="meta">MP3 128 · эмбиент</span></li>
+        <li><a href="https://stream.radioparadise.com/aac-320" target="_blank" rel="noopener">Radio Paradise · Main</a><span class="meta">AAC 320 · эклектика</span></li>
+        <li><a href="https://icecast.radiofrance.fr/fip-hifi.aac" target="_blank" rel="noopener">FIP</a><span class="meta">AAC · Франция</span></li>
+        <li><a href="https://stream.radioparadise.com/flac" target="_blank" rel="noopener">Radio Paradise · FLAC</a><span class="meta">FLAC · lossless</span></li>
+        <li><a href="static/hinterland-network.m3u" download>hinterland-network.m3u</a><span class="meta">весь плейлист · скачать</span></li>
+      </ul>
+
+      <h4>Возможности плеера</h4>
+      <p style="font-family: var(--font-serif); font-style: italic; font-size: 14px; color: var(--ink-soft);">Обычный потоковый звук в браузере — без плагинов и трекинга. Звёздочка добавляет станцию в избранное, таймер сна мягко останавливает эфир, поиск фильтрует каталог. Выбранная станция, громкость и избранное хранятся локально. У потоков Radio Paradise подтягивается название текущего трека, а на телефоне работают кнопки play/pause с экрана блокировки.</p>
+
+      <h4>Источники потоков</h4>
+      <ul>
+        <li><a href="https://somafm.com" target="_blank" rel="noopener">SomaFM</a><span class="meta">эмбиент · грув · фолк · инди</span></li>
+        <li><a href="https://radioparadise.com" target="_blank" rel="noopener">Radio Paradise</a><span class="meta">эклектика · lossless FLAC</span></li>
+        <li><a href="https://www.radiofrance.fr/fip" target="_blank" rel="noopener">Radio France · FIP / France Musique</a><span class="meta">FIP · классика · джаз</span></li>
+        <li><a href="https://www.motherearthradio.de" target="_blank" rel="noopener">Mother Earth Radio · Radio Calico · OrganLive</a><span class="meta">lossless · орган</span></li>
+      </ul>
+    </aside>
+  </div>
+
+</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <h5>Архив Hinterland</h5>
+      <p class="colophon">Открытый архив высококачественных полевых аудиозаписей из удалённых экосистем. Работаем непрерывно с 2014 года, существуем на средства слушателей.</p>
+    </div>
+    <div><h5>Навигация</h5><ul><li><a href="archive.html">Полный архив</a></li><li><a href="regions.html">По регионам</a></li><li><a href="listen.html">Прямой эфир</a></li><li><a href="feed.xml">RSS-лента</a></li></ul></div>
+    <div><h5>О проекте</h5><ul><li><a href="about.html">О проекте</a></li><li><a href="about.html#contributors">Контрибьюторы</a></li><li><a href="contact.html">Контакты</a></li></ul></div>
+    <div><h5>Практическое</h5><ul><li><a href="about.html#license">Лицензия</a></li><li><a href="about.html#privacy">Приватность</a></li></ul></div>
+    <div class="legal" style="grid-column: 1 / -1;">
+      <span>© 2014–2026 Hinterland — Архив полевых записей.</span>
+      <span>Аптайм потока за месяц: 99,94%.</span>
+    </div>
+  </div>
+</footer>
+
+<script src="static/js/main.js"></script>
+<script src="static/js/stations.js"></script>
+<script src="static/js/player.js"></script>
+</body>
+</html>

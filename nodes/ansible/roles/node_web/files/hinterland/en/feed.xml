@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Hinterland Archive — New recordings</title>
+    <link>https://harknmav.fun/en/</link>
+    <atom:link href="https://harknmav.fun/en/feed.xml" rel="self" type="application/rss+xml"/>
+    <description>Newly catalogued field recordings from the open Hinterland archive: remote ecologies, vanishing soundscapes, and seasonal phenomena.</description>
+    <language>en</language>
+    <copyright>© 2014–2026 Hinterland. CC BY-NC 4.0 unless otherwise noted.</copyright>
+    <lastBuildDate>Tue, 16 Jun 2026 09:00:00 +0000</lastBuildDate>
+    <ttl>360</ttl>
+
+    <item>
+      <title>HFR-0418 · Glacier voice, late thaw</title>
+      <link>https://harknmav.fun/en/archive.html#hfr-0418</link>
+      <guid isPermaLink="false">hinterland-hfr-0418</guid>
+      <pubDate>Wed, 22 Apr 2026 09:00:00 +0000</pubDate>
+      <category>North Atlantic</category>
+      <description>A two-hour continuous capture of the Skaftafell ice tongue retreating into a kettle lake. Recorded by Þóra Helgadóttir · Vatnajökull, Iceland.</description>
+    </item>
+    <item>
+      <title>HFR-0417 · Dawn chorus, week 18</title>
+      <link>https://harknmav.fun/en/archive.html#hfr-0417</link>
+      <guid isPermaLink="false">hinterland-hfr-0417</guid>
+      <pubDate>Sun, 19 Apr 2026 09:00:00 +0000</pubDate>
+      <category>Boreal forest</category>
+      <description>A 43-minute pre-dawn capture from a continuous monitoring station in the Vodlozersky reserve. P. Vainio · Karelia.</description>
+    </item>
+    <item>
+      <title>HFR-0416 · Whale-fall thirty kilometres north</title>
+      <link>https://harknmav.fun/en/archive.html#hfr-0416</link>
+      <guid isPermaLink="false">hinterland-hfr-0416</guid>
+      <pubDate>Tue, 14 Apr 2026 09:00:00 +0000</pubDate>
+      <category>Pacific</category>
+      <description>Forty hours of hydrophone capture over a confirmed whale-fall site at 1,400 m depth. Submitted by MBARI under permit.</description>
+    </item>
+    <item>
+      <title>HFR-0415 · Bazaar at closing, three perspectives</title>
+      <link>https://harknmav.fun/en/archive.html#hfr-0415</link>
+      <guid isPermaLink="false">hinterland-hfr-0415</guid>
+      <pubDate>Wed, 08 Apr 2026 09:00:00 +0000</pubDate>
+      <category>Central Asia</category>
+      <description>Three simultaneous recordings of the Chorsu bazaar in the final forty minutes of trading. A. Razzakov · Tashkent.</description>
+    </item>
+    <item>
+      <title>HFR-0414 · Solar wind, August perihelion</title>
+      <link>https://harknmav.fun/en/archive.html#hfr-0414</link>
+      <guid isPermaLink="false">hinterland-hfr-0414</guid>
+      <pubDate>Wed, 01 Apr 2026 09:00:00 +0000</pubDate>
+      <category>Atmospheric / VLF</category>
+      <description>VLF recordings of geomagnetic activity from the Patagonian plateau during the August coronal mass ejection. D. Ortiz · Patagonia.</description>
+    </item>
+    <item>
+      <title>HFR-0413 · Fumarole, slowly cooling</title>
+      <link>https://harknmav.fun/en/archive.html#hfr-0413</link>
+      <guid isPermaLink="false">hinterland-hfr-0413</guid>
+      <pubDate>Wed, 25 Mar 2026 09:00:00 +0000</pubDate>
+      <category>North Atlantic</category>
+      <description>Twelve weeks of intermittent capture at a single fumarole as it transitioned from active venting to dormancy. S. Jónsdóttir · Reykjanes.</description>
+    </item>
+    <item>
+      <title>HFR-0412 · Gaelic psalmody, full evening service</title>
+      <link>https://harknmav.fun/en/archive.html#hfr-0412</link>
+      <guid isPermaLink="false">hinterland-hfr-0412</guid>
+      <pubDate>Sat, 21 Mar 2026 09:00:00 +0000</pubDate>
+      <category>British Isles</category>
+      <description>A complete recording of a precentor-led Gaelic psalm service from a congregation in Stornoway, Outer Hebrides. Released with consent.</description>
+    </item>
+    <item>
+      <title>HFR-0411 · Loom shed at Maesycoed, full shift</title>
+      <link>https://harknmav.fun/en/archive.html#hfr-0411</link>
+      <guid isPermaLink="false">hinterland-hfr-0411</guid>
+      <pubDate>Sat, 14 Mar 2026 09:00:00 +0000</pubDate>
+      <category>British Isles</category>
+      <description>A full 7:45:00 shift recorded at a working loom shed. E. Davies · Pontypridd, Wales.</description>
+    </item>
+    <item>
+      <title>HFR-0410 · Subterranean river, spring flood</title>
+      <link>https://harknmav.fun/en/archive.html#hfr-0410</link>
+      <guid isPermaLink="false">hinterland-hfr-0410</guid>
+      <pubDate>Sun, 08 Mar 2026 09:00:00 +0000</pubDate>
+      <category>Subterranean</category>
+      <description>A subterranean river in the Aggtelek karst system during the spring flood. M. Kovács · Aggtelek, Hungary.</description>
+    </item>
+    <item>
+      <title>HFR-0409 · Pack-ice retreat, three nights</title>
+      <link>https://harknmav.fun/en/archive.html#hfr-0409</link>
+      <guid isPermaLink="false">hinterland-hfr-0409</guid>
+      <pubDate>Mon, 02 Mar 2026 09:00:00 +0000</pubDate>
+      <category>Northern Europe</category>
+      <description>A twelve-hour capture of pack-ice retreat recorded across three nights. K. Eriksen · Svalbard, Norway.</description>
+    </item>
+  </channel>
+</rss>

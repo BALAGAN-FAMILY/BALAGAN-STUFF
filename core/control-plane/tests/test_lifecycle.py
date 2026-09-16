@@ -35,6 +35,29 @@ def _result(command: Command, effects: list[dict], configs: list[dict], status: 
     }
 
 
+def test_operator_order_id_survives_capability_refresh(session_factory) -> None:
+    service, node_id, session = seeded_service(
+        session_factory, "test-xhttp", "test-grpc"
+    )
+    inbound = session.scalar(
+        select(InboundInstance).where(InboundInstance.instance_id == "test-grpc")
+    )
+    assert inbound is not None
+    inbound.order_id = 100
+    session.commit()
+
+    service.update_capabilities(
+        node_id,
+        capability_payload("test-xhttp", "test-grpc"),
+    )
+
+    refreshed = session.scalar(
+        select(InboundInstance).where(InboundInstance.instance_id == "test-grpc")
+    )
+    assert refreshed is not None
+    assert refreshed.order_id == 100
+
+
 def test_all_inbound_fanout_and_partial_subscription(session_factory) -> None:
     service, node_id, session = seeded_service(
         session_factory, "test-xhttp", "test-grpc"

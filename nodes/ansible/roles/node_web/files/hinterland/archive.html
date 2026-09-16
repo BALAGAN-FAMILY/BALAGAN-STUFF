@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Архив — Hinterland</title>
+<meta name="description" content="Полный архив полевых записей Hinterland с поиском. Фильтрация по региону, году, контрибьютору и длительности. Все записи доступны в lossless FLAC.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="alternate" hreflang="ru" href="archive.html">
+<link rel="alternate" hreflang="en" href="en/archive.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="wrap">
+    <span><span class="live-dot"></span><a href="listen.html">В эфире — Тихие часы: Онежское озеро</a></span>
+    <span class="right-cluster">
+      <span>Каталог · 3 847 записей · 141 ТБ lossless</span>
+      <span class="lang-switcher">
+        <a href="index.html" class="active">RU</a><span class="sep">·</span><a href="en/index.html">EN</a>
+      </span>
+    </span>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="meta">Том XII · Выпуск 4</div>
+    <h1 class="title"><a href="index.html">Hinterland</a></h1>
+    <div class="meta right">Архив полевых записей</div>
+  </div>
+  <p class="tagline">Звуки с края карты, в открытом доступе с 2014 года.</p>
+</header>
+
+<nav class="nav" aria-label="Основная навигация">
+  <div class="wrap">
+    <a href="index.html">Свежее</a>
+    <a href="listen.html">Прямой эфир</a>
+    <a href="archive.html" class="active">Архив</a>
+    <a href="regions.html">Регионы</a>
+    <a href="about.html">О проекте</a>
+    <a href="contact.html">Контакты</a>
+  </div>
+</nav>
+
+<main>
+<div class="wrap">
+
+  <div class="kicker">Полный каталог</div>
+  <h1 class="h1">Архив</h1>
+  <p class="lede">Открытый веб-индекс архива: 418 позиций каталога, занесённых с момента основания в июне 2014 года. Каждая доступна в lossless FLAC и Opus более низкого битрейта; оригинальные сессионные файлы и полный массив (3 847 записей, 141 ТБ) хранятся в холодном архиве и предоставляются по запросу. Фильтры и сортировка работают по реальным полям записи.</p>
+
+  <div class="archive-filters">
+    <span><label for="f-region">Регион</label>
+      <select id="f-region" aria-label="Фильтр по региону">
+        <option value="">Все регионы</option>
+      </select>
+    </span>
+    <span><label for="f-year">Год</label>
+      <select id="f-year" aria-label="Фильтр по году">
+        <option value="">Все годы</option>
+      </select>
+    </span>
+    <span><label for="f-dur">Длительность</label>
+      <select id="f-dur" aria-label="Фильтр по длительности">
+        <option value="">Любая</option>
+        <option value="u10">До 10 мин</option>
+        <option value="10-60">10–60 мин</option>
+        <option value="1-4">1–4 ч</option>
+        <option value="4+">Более 4 ч</option>
+      </select>
+    </span>
+    <span><label for="f-sort">Сортировка</label>
+      <select id="f-sort" aria-label="Сортировка">
+        <option value="new">Новые сверху</option>
+        <option value="old">Старые сверху</option>
+        <option value="long">Самые длинные</option>
+        <option value="short">Самые короткие</option>
+        <option value="plays">По прослушиваниям</option>
+      </select>
+    </span>
+    <span style="margin-left: auto; flex: 1; min-width: 200px;"><label for="f-q">Поиск</label>
+      <input type="search" id="f-q" placeholder="название, место, инженер, № каталога…" aria-label="Поиск">
+    </span>
+  </div>
+
+  <div class="archive-count"><span id="rec-count">Загрузка…</span></div>
+
+  <ul class="recordings" id="rec-list"></ul>
+
+  <div style="text-align: center; margin: 48px 0; font-family: var(--font-sans); font-size: 13px;">
+    <button id="load-more" type="button" style="display: inline-block; padding: 12px 32px; border: 1px solid var(--rule); background: transparent; color: var(--ink); cursor: pointer; font: inherit; letter-spacing: 0.1em; text-transform: uppercase;">Загрузить ещё 24</button>
+    <div id="page-info" style="margin-top: 16px; color: var(--ink-mute);"></div>
+  </div>
+
+</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <h5>Архив Hinterland</h5>
+      <p class="colophon">Открытый архив высококачественных полевых аудиозаписей. Работаем непрерывно с 2014 года, существуем на средства слушателей.</p>
+    </div>
+    <div><h5>Навигация</h5><ul><li><a href="archive.html">Полный архив</a></li><li><a href="regions.html">По регионам</a></li><li><a href="listen.html">Прямой эфир</a></li></ul></div>
+    <div><h5>О проекте</h5><ul><li><a href="about.html">О проекте</a></li><li><a href="about.html#contributors">Контрибьюторы</a></li><li><a href="contact.html">Контакты</a></li></ul></div>
+    <div><h5>Практическое</h5><ul><li><a href="about.html#license">Лицензия</a></li><li><a href="about.html#privacy">Приватность</a></li></ul></div>
+    <div class="legal" style="grid-column: 1 / -1;">
+      <span>© 2014–2026 Hinterland — Архив полевых записей.</span>
+      <span>3 847 записей · 141 ТБ · 62 контрибьютора.</span>
+    </div>
+  </div>
+</footer>
+
+<script src="static/js/main.js"></script>
+<script src="static/js/archive-data.js"></script>
+<script src="static/js/archive.js"></script>
+</body>
+</html>

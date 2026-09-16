@@ -233,6 +233,7 @@ def test_trojan_payload_has_only_protocol_settings() -> None:
 def test_cdn_xhttp_settings_keep_supported_padding_and_omit_empty_values() -> None:
     instance = {
         "instance_id": "node-xhttp-cdn",
+        "profile": "xhttp-cdn",
         "inbound": {
             "network": "xhttp",
             "security": "none",
@@ -276,6 +277,16 @@ def test_cdn_xhttp_settings_keep_supported_padding_and_omit_empty_values() -> No
         "xPaddingPlacement": "queryInHeader",
         "xPaddingMethod": "tokenish",
     }
+    assert stream["externalProxy"] == [
+        {
+            "forceTls": "tls",
+            "dest": "cdn.example",
+            "port": 443,
+            "remark": "",
+            "sni": "cdn.example",
+            "fingerprint": "chrome",
+        }
+    ]
 
 
 def test_cdn_xhttp_trusts_forwarded_for_from_loopback_proxy_idempotently() -> None:
@@ -300,6 +311,27 @@ def test_cdn_xhttp_trusts_forwarded_for_from_loopback_proxy_idempotently() -> No
 
     changed, _, _ = _run(api, {"instances": [instance]}, state)
     assert changed is False
+
+
+def test_cdn_external_proxy_change_updates_existing_inbound() -> None:
+    instance = _xhttp_instance(8003)
+    instance["instance_id"] = "node-xhttp-cdn"
+    instance["profile"] = "xhttp-cdn"
+    instance["inbound"]["listen"] = {"host": "127.0.0.1", "port": 8003}
+    instance["inbound"]["public"] = {"host": "cdn.example", "port": 443}
+    instance["inbound"]["security"] = "none"
+    instance["inbound"].pop("reality")
+    api = FakeApi()
+
+    _, _, state = _run(api, {"instances": [instance]})
+    stream = MODULE._as_object(api.inbounds[0]["streamSettings"])
+    stream.pop("externalProxy")
+    api.inbounds[0]["streamSettings"] = stream
+
+    changed, _, _ = _run(api, {"instances": [instance]}, state)
+
+    assert changed is True
+    assert api.updates == 1
 
 
 def test_invalid_forwarded_for_header_name_is_rejected() -> None:

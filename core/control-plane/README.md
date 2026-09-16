@@ -14,6 +14,13 @@ Subscription endpoint добавляет стандартное оформлен
 XHTTP CDN. В fragment отображается transport (`Reality`, `XHTTP`, `gRPC`), но
 Core не меняет ни одного connection parameter в opaque URI от ноды.
 
+Отображение каждого inbound управляется непосредственно через
+`inbound_instances`: `name` задаёт точный fragment URI в клиентском приложении,
+а `status=FALSE` скрывает профиль из всех subscription URL. Возврат
+`status=TRUE` публикует уже подготовленный конфиг снова, без ротации UUID и
+без повторного provisioning. Техническая доступность агента хранится отдельно
+в `runtime_status` и обновляется capability report ноды.
+
 Background worker перехватывает временные ошибки PostgreSQL и gateway, пишет
 полный traceback в журнал и продолжает dispatch/reconciliation с ограниченным
 exponential backoff до 30 секунд. Краткий перезапуск зависимости не требует
@@ -43,7 +50,7 @@ Agent в поле протокола `user_id`. Миграция сохраня�
 Вызов защищён тем же `X-Admin-Key`, что и остальной operator API, и безопасен
 для повтора благодаря идемпотентным локальным adapter-операциям.
 
-Перед запуском нормализованной модели необходимо применить migrations до `0008`:
+Перед запуском нормализованной модели необходимо применить migrations до `0011`:
 
 ```bash
 .venv/bin/alembic -c core/control-plane/alembic.ini upgrade head

@@ -14,13 +14,18 @@
   ],
   "properties": {
     "descriptor_version": {"const": "1.0"},
-    "instance_id": {
-      "type": "string",
-      "minLength": 3,
-      "maxLength": 64,
-      "pattern": "^[a-z0-9][a-z0-9._-]*$"
-    },
-    "inbound_type": {
+  "instance_id": {
+    "type": "string",
+    "minLength": 3,
+    "maxLength": 64,
+    "pattern": "^[a-z0-9][a-z0-9._-]*$"
+  },
+  "name": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 256
+  },
+  "inbound_type": {
       "type": "string",
       "minLength": 1,
       "maxLength": 128,

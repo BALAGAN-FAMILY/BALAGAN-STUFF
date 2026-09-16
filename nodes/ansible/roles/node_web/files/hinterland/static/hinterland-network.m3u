@@ -1,0 +1,132 @@
+#EXTM3U
+# Hinterland Archive — open radio network (HTTPS-only edition)
+# Every entry is served over HTTPS, straight from the broadcaster's own
+# public endpoint — SomaFM · Radio Paradise · Radio France (FIP / France
+# Musique) · Jazz Radio · Mother Earth Radio · Radio Calico · OrganLive.
+# Generated for https://harknmav.fun/listen.html
+
+#EXTINF:-1 group-title="Эмбиент и дрон",Drone Zone · SomaFM
+https://ice2.somafm.com/dronezone-128-mp3
+#EXTINF:-1 group-title="Эмбиент и дрон",Deep Space One · SomaFM
+https://ice2.somafm.com/deepspaceone-128-mp3
+#EXTINF:-1 group-title="Эмбиент и дрон",Space Station Soma · SomaFM
+https://ice2.somafm.com/spacestation-128-mp3
+#EXTINF:-1 group-title="Эмбиент и дрон",Synphaera · SomaFM
+https://ice2.somafm.com/synphaera-128-mp3
+#EXTINF:-1 group-title="Эмбиент и дрон",The Dark Zone · SomaFM
+https://ice2.somafm.com/darkzone-128-mp3
+#EXTINF:-1 group-title="Эмбиент и дрон",Mission Control · SomaFM
+https://ice2.somafm.com/missioncontrol-128-mp3
+#EXTINF:-1 group-title="Эмбиент и дрон",Cliqhop idm · SomaFM
+https://ice2.somafm.com/cliqhop-128-mp3
+#EXTINF:-1 group-title="Эмбиент и дрон",n5MD Radio · SomaFM
+https://ice2.somafm.com/n5md-128-mp3
+#EXTINF:-1 group-title="Эмбиент и дрон",Vaporwaves · SomaFM
+https://ice2.somafm.com/vaporwaves-128-mp3
+
+#EXTINF:-1 group-title="Покой и медитация",Radio Paradise · Mellow Mix
+https://stream.radioparadise.com/mellow-320
+#EXTINF:-1 group-title="Покой и медитация",Fluid · SomaFM
+https://ice2.somafm.com/fluid-128-mp3
+#EXTINF:-1 group-title="Покой и медитация",The Trip · SomaFM
+https://ice2.somafm.com/thetrip-128-mp3
+#EXTINF:-1 group-title="Покой и медитация",France Musique · Classique Easy
+https://icecast.radiofrance.fr/francemusiqueclassiqueeasy-hifi.aac
+#EXTINF:-1 group-title="Покой и медитация",Mother Earth Radio
+https://motherearth.streamserver24.com/listen/motherearth/motherearth.flac-lo
+
+#EXTINF:-1 group-title="Классика и хоралы",France Musique
+https://icecast.radiofrance.fr/francemusique-hifi.aac
+#EXTINF:-1 group-title="Классика и хоралы",France Musique · Classique Plus
+https://icecast.radiofrance.fr/francemusiqueclassiqueplus-hifi.aac
+#EXTINF:-1 group-title="Классика и хоралы",France Musique · Baroque
+https://icecast.radiofrance.fr/francemusiquebaroque-hifi.aac
+#EXTINF:-1 group-title="Классика и хоралы",France Musique · Concerts
+https://icecast.radiofrance.fr/francemusiqueconcertsradiofrance-hifi.aac
+#EXTINF:-1 group-title="Классика и хоралы",France Musique · La Contemporaine
+https://icecast.radiofrance.fr/francemusiquelacontemporaine-hifi.aac
+#EXTINF:-1 group-title="Классика и хоралы",France Musique · Ocora Monde
+https://icecast.radiofrance.fr/francemusiqueocoramonde-hifi.aac
+#EXTINF:-1 group-title="Классика и хоралы",OrganLive
+https://play.organlive.com:7010/320
+
+#EXTINF:-1 group-title="Джаз и лаунж",FIP Jazz
+https://icecast.radiofrance.fr/fipjazz-hifi.aac
+#EXTINF:-1 group-title="Джаз и лаунж",France Musique · La Jazz
+https://icecast.radiofrance.fr/francemusiquelajazz-hifi.aac
+#EXTINF:-1 group-title="Джаз и лаунж",Jazz Radio Nationale
+https://jazzradio.ice.infomaniak.ch/frequencejazz-high.mp3
+#EXTINF:-1 group-title="Джаз и лаунж",Jazz Radio
+https://jazzradio.ice.infomaniak.ch/jazzradio-high.mp3
+#EXTINF:-1 group-title="Джаз и лаунж",The In-Sound · SomaFM
+https://ice2.somafm.com/insound-128-mp3
+#EXTINF:-1 group-title="Джаз и лаунж",Bossa Beyond · SomaFM
+https://ice2.somafm.com/bossa-128-mp3
+#EXTINF:-1 group-title="Джаз и лаунж",Sonic Universe · SomaFM
+https://ice2.somafm.com/sonicuniverse-128-mp3
+#EXTINF:-1 group-title="Джаз и лаунж",Secret Agent · SomaFM
+https://ice2.somafm.com/secretagent-128-mp3
+
+#EXTINF:-1 group-title="FIP и его оттенки",FIP
+https://icecast.radiofrance.fr/fip-hifi.aac
+#EXTINF:-1 group-title="FIP и его оттенки",FIP Rock
+https://icecast.radiofrance.fr/fiprock-hifi.aac
+#EXTINF:-1 group-title="FIP и его оттенки",FIP Groove
+https://icecast.radiofrance.fr/fipgroove-hifi.aac
+#EXTINF:-1 group-title="FIP и его оттенки",FIP Pop
+https://icecast.radiofrance.fr/fippop-hifi.aac
+#EXTINF:-1 group-title="FIP и его оттенки",FIP Electro
+https://icecast.radiofrance.fr/fipelectro-hifi.aac
+#EXTINF:-1 group-title="FIP и его оттенки",FIP Nouveautés
+https://icecast.radiofrance.fr/fipnouveautes-hifi.aac
+#EXTINF:-1 group-title="FIP и его оттенки",FIP Metal
+https://icecast.radiofrance.fr/fipmetal-hifi.aac
+#EXTINF:-1 group-title="FIP и его оттенки",FIP Hip-Hop
+https://icecast.radiofrance.fr/fiphiphop-hifi.aac
+
+#EXTINF:-1 group-title="Фолк и мир",FIP Monde
+https://icecast.radiofrance.fr/fipworld-hifi.aac
+#EXTINF:-1 group-title="Фолк и мир",FIP Reggae
+https://icecast.radiofrance.fr/fipreggae-hifi.aac
+#EXTINF:-1 group-title="Фолк и мир",Folk Forward · SomaFM
+https://ice2.somafm.com/folkfwd-128-mp3
+#EXTINF:-1 group-title="Фолк и мир",ThistleRadio · SomaFM
+https://ice2.somafm.com/thistle-128-mp3
+#EXTINF:-1 group-title="Фолк и мир",Boot Liquor · SomaFM
+https://ice2.somafm.com/bootliquor-128-mp3
+#EXTINF:-1 group-title="Фолк и мир",Suburbs of Goa · SomaFM
+https://ice2.somafm.com/suburbsofgoa-128-mp3
+#EXTINF:-1 group-title="Фолк и мир",Heavyweight Reggae · SomaFM
+https://ice2.somafm.com/reggae-128-mp3
+#EXTINF:-1 group-title="Фолк и мир",Radio Paradise · World Mix
+https://stream.radioparadise.com/global-320
+
+#EXTINF:-1 group-title="Грув, инди и ретро",Radio Paradise · Main Mix
+https://stream.radioparadise.com/aac-320
+#EXTINF:-1 group-title="Грув, инди и ретро",Radio Paradise · Rock Mix
+https://stream.radioparadise.com/rock-320
+#EXTINF:-1 group-title="Грув, инди и ретро",Groove Salad · SomaFM
+https://ice2.somafm.com/groovesalad-128-mp3
+#EXTINF:-1 group-title="Грув, инди и ретро",Groove Salad Classic · SomaFM
+https://ice2.somafm.com/gsclassic-128-mp3
+#EXTINF:-1 group-title="Грув, инди и ретро",Lush · SomaFM
+https://ice2.somafm.com/lush-128-mp3
+#EXTINF:-1 group-title="Грув, инди и ретро",Beat Blender · SomaFM
+https://ice2.somafm.com/beatblender-128-mp3
+#EXTINF:-1 group-title="Грув, инди и ретро",Indie Pop Rocks! · SomaFM
+https://ice2.somafm.com/indiepop-128-mp3
+#EXTINF:-1 group-title="Грув, инди и ретро",Underground 80s · SomaFM
+https://ice2.somafm.com/u80s-128-mp3
+#EXTINF:-1 group-title="Грув, инди и ретро",Left Coast 70s · SomaFM
+https://ice2.somafm.com/seventies-128-mp3
+
+#EXTINF:-1 group-title="Lossless и хай-фай",Radio Paradise · Main (FLAC)
+https://stream.radioparadise.com/flac
+#EXTINF:-1 group-title="Lossless и хай-фай",Radio Paradise · Mellow (FLAC)
+https://stream.radioparadise.com/mellow-flac
+#EXTINF:-1 group-title="Lossless и хай-фай",Radio Paradise · Rock (FLAC)
+https://stream.radioparadise.com/rock-flac
+#EXTINF:-1 group-title="Lossless и хай-фай",Mother Earth Radio (FLAC)
+https://motherearth.streamserver24.com/listen/motherearth/motherearth.flac-lo
+#EXTINF:-1 group-title="Lossless и хай-фай",Radio Calico (FLAC)
+https://stream.radio-calico.com/calico

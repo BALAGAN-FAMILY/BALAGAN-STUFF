@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Hinterland — новые поступления</title>
+    <link>https://harknmav.fun/</link>
+    <atom:link href="https://harknmav.fun/feed.xml" rel="self" type="application/rss+xml"/>
+    <description>Свежие полевые аудиозаписи из открытого архива Hinterland: удалённые экосистемы, исчезающие звуковые ландшафты и сезонные явления.</description>
+    <language>ru</language>
+    <copyright>© 2014–2026 Hinterland. CC BY-NC 4.0, если не указано иное.</copyright>
+    <lastBuildDate>Tue, 16 Jun 2026 09:00:00 +0000</lastBuildDate>
+    <ttl>360</ttl>
+
+    <item>
+      <title>HFR-0418 · Голос ледника, поздняя оттепель</title>
+      <link>https://harknmav.fun/archive.html#hfr-0418</link>
+      <guid isPermaLink="false">hinterland-hfr-0418</guid>
+      <pubDate>Wed, 22 Apr 2026 09:00:00 +0000</pubDate>
+      <category>Северная Атлантика</category>
+      <description>Двухчасовая непрерывная запись отступления ледникового языка Скафтафедль в подпрудное озеро. Записала Тоура Хельгадоттир · Ватнайёкюдль, Исландия.</description>
+    </item>
+    <item>
+      <title>HFR-0417 · Утренний хор, неделя 18</title>
+      <link>https://harknmav.fun/archive.html#hfr-0417</link>
+      <guid isPermaLink="false">hinterland-hfr-0417</guid>
+      <pubDate>Sun, 19 Apr 2026 09:00:00 +0000</pubDate>
+      <category>Бореальный лес</category>
+      <description>43-минутная предрассветная запись со станции непрерывного мониторинга в Водлозерском заповеднике. П. Вайнио · Карелия.</description>
+    </item>
+    <item>
+      <title>HFR-0416 · Падение кита, тридцать километров севернее</title>
+      <link>https://harknmav.fun/archive.html#hfr-0416</link>
+      <guid isPermaLink="false">hinterland-hfr-0416</guid>
+      <pubDate>Tue, 14 Apr 2026 09:00:00 +0000</pubDate>
+      <category>Тихий океан</category>
+      <description>Сорок часов гидрофонной записи над подтверждённой точкой whale-fall на глубине 1400 метров. Получено от MBARI по разрешению.</description>
+    </item>
+    <item>
+      <title>HFR-0415 · Базар на закрытии, три ракурса</title>
+      <link>https://harknmav.fun/archive.html#hfr-0415</link>
+      <guid isPermaLink="false">hinterland-hfr-0415</guid>
+      <pubDate>Wed, 08 Apr 2026 09:00:00 +0000</pubDate>
+      <category>Центральная Азия</category>
+      <description>Три синхронные записи базара Чорсу в последние сорок минут торгового дня. А. Раззаков · Ташкент.</description>
+    </item>
+    <item>
+      <title>HFR-0414 · Солнечный ветер, августовский перигелий</title>
+      <link>https://harknmav.fun/archive.html#hfr-0414</link>
+      <guid isPermaLink="false">hinterland-hfr-0414</guid>
+      <pubDate>Wed, 01 Apr 2026 09:00:00 +0000</pubDate>
+      <category>Атмосфера / VLF</category>
+      <description>VLF-записи геомагнитной активности с Патагонского плато во время августовского коронального выброса. Д. Ортис · Патагония.</description>
+    </item>
+    <item>
+      <title>HFR-0413 · Фумарола, медленно остывающая</title>
+      <link>https://harknmav.fun/archive.html#hfr-0413</link>
+      <guid isPermaLink="false">hinterland-hfr-0413</guid>
+      <pubDate>Wed, 25 Mar 2026 09:00:00 +0000</pubDate>
+      <category>Северная Атлантика</category>
+      <description>Двенадцать недель прерывистой записи одной фумаролы при переходе от активного парения к покою. С. Йонсдоттир · Рейкьянес.</description>
+    </item>
+    <item>
+      <title>HFR-0412 · Гэльская псалмодия, полная вечерняя служба</title>
+      <link>https://harknmav.fun/archive.html#hfr-0412</link>
+      <guid isPermaLink="false">hinterland-hfr-0412</guid>
+      <pubDate>Sat, 21 Mar 2026 09:00:00 +0000</pubDate>
+      <category>Британские острова</category>
+      <description>Полная запись гэльской псалмодической службы из общины в Сторновее, Внешние Гебриды. Опубликовано с согласия общины.</description>
+    </item>
+    <item>
+      <title>HFR-0411 · Ткацкий цех Мейсикойд, полная смена</title>
+      <link>https://harknmav.fun/archive.html#hfr-0411</link>
+      <guid isPermaLink="false">hinterland-hfr-0411</guid>
+      <pubDate>Sat, 14 Mar 2026 09:00:00 +0000</pubDate>
+      <category>Британские острова</category>
+      <description>Запись полной смены ткацкого цеха длительностью 7:45:00. Э. Дэвис · Понтипридд, Уэльс.</description>
+    </item>
+    <item>
+      <title>HFR-0410 · Подземная река, весеннее половодье</title>
+      <link>https://harknmav.fun/archive.html#hfr-0410</link>
+      <guid isPermaLink="false">hinterland-hfr-0410</guid>
+      <pubDate>Sun, 08 Mar 2026 09:00:00 +0000</pubDate>
+      <category>Подземное</category>
+      <description>Запись подземной реки в карстовой системе Аггтелек во время весеннего половодья. М. Ковач · Аггтелек, Венгрия.</description>
+    </item>
+    <item>
+      <title>HFR-0409 · Отступление паковых льдов, три ночи</title>
+      <link>https://harknmav.fun/archive.html#hfr-0409</link>
+      <guid isPermaLink="false">hinterland-hfr-0409</guid>
+      <pubDate>Mon, 02 Mar 2026 09:00:00 +0000</pubDate>
+      <category>Северная Европа</category>
+      <description>Двенадцатичасовая запись отступления паковых льдов, сделанная за три ночи. К. Эриксен · Шпицберген, Норвегия.</description>
+    </item>
+  </channel>
+</rss>

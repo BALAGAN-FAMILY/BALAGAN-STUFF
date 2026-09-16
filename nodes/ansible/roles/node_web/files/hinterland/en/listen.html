@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Listen Live — Hinterland Field Recordings Archive</title>
+<meta name="description" content="The Hinterland live page: the archive stream plus an open network of curated internet-radio stations — ambient, drone, nature, classical, jazz and lossless hi-fi.">
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="alternate" hreflang="ru" href="../listen.html">
+<link rel="alternate" hreflang="en" href="listen.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../static/css/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="wrap">
+    <span><span class="live-dot"></span><a href="listen.html" id="topbar-live">On air now — Quiet hours: Lake Onega, 04:00 UTC</a></span>
+    <span class="right-cluster"><span>Listeners online: <span id="listeners">418</span></span><span class="lang-switcher"><a href="../index.html">RU</a><span class="sep">·</span><a href="index.html" class="active">EN</a></span></span>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="meta">Volume XII · Issue 4</div>
+    <h1 class="title"><a href="index.html">Hinterland</a></h1>
+    <div class="meta right">Field Recordings Archive</div>
+  </div>
+  <p class="tagline">Sounds from the edge of the map, kept open since 2014.</p>
+</header>
+
+<nav class="nav" aria-label="Primary">
+  <div class="wrap">
+    <a href="index.html">Latest</a>
+    <a href="listen.html" class="active">Listen Live</a>
+    <a href="archive.html">Archive</a>
+    <a href="regions.html">Regions</a>
+    <a href="about.html">About</a>
+    <a href="contact.html">Contact</a>
+  </div>
+</nav>
+
+<main>
+<div class="wrap">
+
+  <div class="kicker">An open broadcast network</div>
+  <h1 class="h1">Listen live</h1>
+  <p class="lede">Alongside the archive stream we keep an open network of curated internet-radio stations — ambient, drone, nature, classical, jazz and lossless hi-fi — chosen to match what we listen to in the studio. Pick a station below and press play.</p>
+
+  <div class="player-card">
+    <div class="now-playing"><span class="live-dot"></span>&nbsp;Now playing · live</div>
+    <h2 class="track-title" id="np-title">Pick a station</h2>
+    <p class="track-meta" id="np-meta">Open network · 8 sections, ~60 stations</p>
+    <div class="np-now" id="np-now"></div>
+
+    <div class="waveform" id="waveform" aria-hidden="true"></div>
+
+    <div class="player-controls">
+      <button class="play-btn" id="playBtn" aria-label="Play stream">
+        <svg viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"/></svg>
+      </button>
+      <div class="player-status">
+        <div class="ps-state" id="status">Pick a station and press play</div>
+        <div class="ps-fmt" id="bitrate">—</div>
+      </div>
+      <div class="vol-wrap">
+        <span style="font-family: var(--font-sans); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-mute);">Vol</span>
+        <input type="range" id="vol" min="0" max="100" value="70" aria-label="Volume">
+      </div>
+    </div>
+
+    <div class="player-toolbar">
+      <button class="pt-btn" id="favBtn" type="button" aria-pressed="false" aria-label="Add to favourites">
+        <span class="star">☆</span><span class="label">Add to favourites</span>
+      </button>
+      <select class="sleep-timer" id="sleepTimer" aria-label="Sleep timer">
+        <option value="0">⏲ Sleep timer: off</option>
+        <option value="15">Sleep in 15 min</option>
+        <option value="30">Sleep in 30 min</option>
+        <option value="45">Sleep in 45 min</option>
+        <option value="60">Sleep in 60 min</option>
+        <option value="90">Sleep in 90 min</option>
+      </select>
+      <span class="sleep-pill" id="sleepPill"></span>
+      <span class="station-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input type="search" id="stationSearch" placeholder="Search stations…" aria-label="Search stations">
+      </span>
+    </div>
+  </div>
+
+  <p class="network-note">Every stream in the network is served over secure HTTPS, taken directly from the broadcasters’ own public endpoints (SomaFM, Radio Paradise, Radio France, Mother Earth and others) — so they play in any browser, with no plugins and no mixed-content blocking. Star stations to save them, set a sleep timer, search by name; on phones the lock-screen play/pause controls work. Lossless (FLAC) streams sound best on desktop Chrome, Firefox and Edge.</p>
+
+  <section class="station-network" id="station-network" aria-label="Station network">
+    <noscript>
+      <p>The interactive player needs JavaScript. You can download the full station list as a single file:
+      <a href="../static/hinterland-network.m3u" download>hinterland-network.m3u</a>.</p>
+    </noscript>
+  </section>
+
+  <hr class="rule">
+
+  <div class="two-col">
+    <div>
+      <h2 class="h2">Archive stream · programme</h2>
+      <p>Running in parallel with the open network is our own archive stream — a continuous selection from the catalogue, reassembled fortnightly by a rotating panel of editors. The schedule is provisional and shifts as fresh material arrives from the field. Times shown in UTC.</p>
+
+      <ul class="schedule">
+        <li>
+          <span class="time">22:00</span>
+          <span class="program">Quiet hours: northern lakes<em>curated by H. Lindqvist — continuous from the Karelian station network</em></span>
+          <span class="duration">4 h</span>
+        </li>
+        <li>
+          <span class="time">Thu 02:00</span>
+          <span class="program">Long-form listening: glaciers<em>uninterrupted recordings from Vatnajökull and Patagonia, in sequence</em></span>
+          <span class="duration">4 h</span>
+        </li>
+        <li>
+          <span class="time">Thu 06:00</span>
+          <span class="program">Dawn chorus, multi-station<em>simultaneous capture from Vodlozersky, Białowieża, and Killarney</em></span>
+          <span class="duration">3 h</span>
+        </li>
+        <li>
+          <span class="time">Thu 18:00</span>
+          <span class="program">The bazaar tapes<em>live commentary by recordist A. Razzakov — three Central Asian markets</em></span>
+          <span class="duration">90 m</span>
+        </li>
+        <li>
+          <span class="time">Fri 12:00</span>
+          <span class="program">Hydrophone hour<em>shipping lanes off the Strait of Belle Isle, eight years on</em></span>
+          <span class="duration">2 h</span>
+        </li>
+        <li>
+          <span class="time">Fri 22:00</span>
+          <span class="program">Whistler season<em>VLF recordings from the Patagonian array, programmed by D. Ortiz</em></span>
+          <span class="duration">3 h</span>
+        </li>
+        <li>
+          <span class="time">Sat 06:00</span>
+          <span class="program">Dawn chorus, multi-station<em>weekly simulcast</em></span>
+          <span class="duration">3 h</span>
+        </li>
+        <li>
+          <span class="time">Sat 14:00</span>
+          <span class="program">A river breaking up<em>spring ice break, 21-day capture compressed to four hours</em></span>
+          <span class="duration">4 h</span>
+        </li>
+        <li>
+          <span class="time">Sun 06:00</span>
+          <span class="program">Single bell, six villages<em>devotional listening, full duration</em></span>
+          <span class="duration">41 m</span>
+        </li>
+        <li>
+          <span class="time">Sun 14:00</span>
+          <span class="program">Long-form listening: glaciers<em>repeat broadcast for southern hemisphere</em></span>
+          <span class="duration">4 h</span>
+        </li>
+      </ul>
+
+      <p style="margin-top: 24px;"><a href="archive.html" style="font-family: var(--font-sans); font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); text-decoration: none;">View the full archive →</a></p>
+    </div>
+
+    <aside class="sidebar">
+      <h4>Direct stream URLs</h4>
+      <ul style="font-family: var(--font-mono); font-size: 12px;">
+        <li><a href="https://ice2.somafm.com/dronezone-128-mp3" target="_blank" rel="noopener">Drone Zone · SomaFM</a><span class="meta">MP3 128 · ambient</span></li>
+        <li><a href="https://stream.radioparadise.com/aac-320" target="_blank" rel="noopener">Radio Paradise · Main</a><span class="meta">AAC 320 · eclectic</span></li>
+        <li><a href="https://icecast.radiofrance.fr/fip-hifi.aac" target="_blank" rel="noopener">FIP</a><span class="meta">AAC · France</span></li>
+        <li><a href="https://stream.radioparadise.com/flac" target="_blank" rel="noopener">Radio Paradise · FLAC</a><span class="meta">FLAC · lossless</span></li>
+        <li><a href="../static/hinterland-network.m3u" download>hinterland-network.m3u</a><span class="meta">full playlist · download</span></li>
+      </ul>
+
+      <h4>Player features</h4>
+      <p style="font-family: var(--font-serif); font-style: italic; font-size: 14px; color: var(--ink-soft);">Ordinary streaming audio in the browser — no plugins, no tracking. The star saves a station to favourites, the sleep timer fades the stream out, search filters the directory. Your station, volume and favourites are kept locally. Radio Paradise streams show the current track title, and on phones the lock-screen play/pause controls work.</p>
+
+      <h4>Stream sources</h4>
+      <ul>
+        <li><a href="https://somafm.com" target="_blank" rel="noopener">SomaFM</a><span class="meta">ambient · groove · folk · indie</span></li>
+        <li><a href="https://radioparadise.com" target="_blank" rel="noopener">Radio Paradise</a><span class="meta">eclectic · lossless FLAC</span></li>
+        <li><a href="https://www.radiofrance.fr/fip" target="_blank" rel="noopener">Radio France · FIP / France Musique</a><span class="meta">FIP · classical · jazz</span></li>
+        <li><a href="https://www.motherearthradio.de" target="_blank" rel="noopener">Mother Earth Radio · Radio Calico · OrganLive</a><span class="meta">lossless · organ</span></li>
+      </ul>
+    </aside>
+  </div>
+
+</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <h5>Hinterland Archive</h5>
+      <p class="colophon">An open archive of high-fidelity field recordings from remote ecologies. Operating continuously since 2014, supported entirely by its listeners.</p>
+    </div>
+    <div><h5>Explore</h5><ul><li><a href="archive.html">Full archive</a></li><li><a href="regions.html">By region</a></li><li><a href="listen.html">Listen live</a></li><li><a href="feed.xml">RSS feed</a></li></ul></div>
+    <div><h5>About</h5><ul><li><a href="about.html">The project</a></li><li><a href="about.html#contributors">Contributors</a></li><li><a href="contact.html">Contact</a></li></ul></div>
+    <div><h5>Practical</h5><ul><li><a href="about.html#license">Licensing</a></li><li><a href="about.html#privacy">Privacy</a></li></ul></div>
+    <div class="legal" style="grid-column: 1 / -1;">
+      <span>© 2014–2026 Hinterland Field Recordings Archive.</span>
+      <span>Streaming uptime this month: 99.94%.</span>
+    </div>
+  </div>
+</footer>
+
+<script src="../static/js/main.js"></script>
+<script src="../static/js/stations.js"></script>
+<script src="../static/js/player.js"></script>
+</body>
+</html>

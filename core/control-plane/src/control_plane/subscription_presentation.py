@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import json
+from collections import Counter, defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import quote
@@ -13,6 +15,7 @@ class SubscriptionEntry:
     node_name: str
     instance_id: str
     profile: str
+    name: str | None = None
 
 
 DIRECT_RU_GEOSITES = (
@@ -49,23 +52,40 @@ def render_happ_contents(
     country_flag: str,
     country_name: str,
     whitelist_profiles: frozenset[str],
+    node_countries: Mapping[str, Mapping[str, str]] | None = None,
 ) -> list[str]:
     """Apply presentation-only labels without touching connection parameters."""
 
     rendered: list[str] = []
-    regular_number = 0
-    whitelist_number = 0
-    whitelist_total = sum(
-        entry.profile in whitelist_profiles for entry in entries
+    countries = node_countries or {}
+    regular_numbers: defaultdict[str, int] = defaultdict(int)
+    whitelist_numbers: defaultdict[str, int] = defaultdict(int)
+    whitelist_totals = Counter(
+        entry.node_name
+        for entry in entries
+        if entry.profile in whitelist_profiles
     )
     for entry in entries:
+        if entry.name:
+            rendered.append(_replace_uri_label(entry.content, entry.name))
+            continue
+        node_country = countries.get(entry.node_name, {})
+        entry_flag = node_country.get("flag") or country_flag
+        entry_country = node_country.get("name") or country_name
         if entry.profile in whitelist_profiles:
-            whitelist_number += 1
-            suffix = f"-{whitelist_number}" if whitelist_total > 1 else ""
-            label = f"{country_flag} Белые списки{suffix}"
+            whitelist_numbers[entry.node_name] += 1
+            suffix = (
+                f"-{whitelist_numbers[entry.node_name]}"
+                if whitelist_totals[entry.node_name] > 1
+                else ""
+            )
+            label = f"{entry_flag} Белые списки{suffix}"
         else:
-            regular_number += 1
-            label = f"{country_flag} {country_name}-{regular_number}"
+            regular_numbers[entry.node_name] += 1
+            label = (
+                f"{entry_flag} {entry_country}-"
+                f"{regular_numbers[entry.node_name]}"
+            )
             if transport := PROFILE_LABELS.get(entry.profile):
                 label = f"{label} · {transport}"
         rendered.append(_replace_uri_label(entry.content, label))

@@ -38,6 +38,9 @@ logs/
 backups/
 data/
 secrets/
+.private/
+*.tgz
+tools/*.log
 infra/ansible/inventory/core-vars.yml
 
 # === Ключи и сертификаты ===

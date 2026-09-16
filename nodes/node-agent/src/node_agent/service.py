@@ -305,6 +305,7 @@ class NodeAgentService:
             instances.append(
                 {
                     "instance_id": instance_id,
+                    "name": descriptor.name or instance_id,
                     "inbound_type": descriptor.inbound_type,
                     "profile": descriptor.profile,
                     "adapter": descriptor.adapter,

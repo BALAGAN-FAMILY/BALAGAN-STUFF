@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, case, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from .crypto import ConfigCipher
@@ -35,16 +35,6 @@ SUCCESS_EFFECTS = frozenset(
     {"applied", "disabled", "enabled", "deleted", "already_absent"}
 )
 VALID_ACCESS_TIERS = frozenset({"standard", "regions"})
-SUBSCRIPTION_PROFILE_ORDER = {
-    "vless-tcp": 0,
-    "xhttp-direct": 1,
-    "grpc": 2,
-    "hysteria2": 3,
-    "trojan-grpc": 4,
-    "xhttp-cdn": 5,
-}
-
-
 class DomainError(RuntimeError):
     pass
 
@@ -408,6 +398,11 @@ class CoreService:
 
     def update_capabilities(self, node_id: str, payload: dict[str, Any]) -> None:
         node = self._node(node_id)
+        locked_node = self.session.scalar(
+            select(Node).where(Node.id == node.id).with_for_update()
+        )
+        if locked_node is not None:
+            node = locked_node
         sequence = int(payload.get("sequence", 0))
         report = self.session.scalar(
             select(NodeReport).where(
@@ -442,32 +437,43 @@ class CoreService:
         }
         newly_ready: list[InboundInstance] = []
         seen: set[str] = set()
+        next_order_id = self.session.scalar(select(func.max(InboundInstance.order_id))) or 0
         for raw in payload.get("inbound_instances", []):
             instance_id = str(raw["instance_id"])
             seen.add(instance_id)
             inbound = existing.get(instance_id)
-            was_ready = inbound is not None and inbound.status == "ready"
+            was_ready = inbound is not None and inbound.runtime_status == "ready"
             if inbound is None:
                 inbound = InboundInstance(
                     node_id=node.id,
                     instance_id=instance_id,
+                    order_id=next_order_id + 1,
                     inbound_type=str(raw["inbound_type"]),
                     profile=str(raw["profile"]),
                     adapter=str(raw["adapter"]),
-                    status=str(raw["status"]),
+                    name="",
+                    status=True,
+                    runtime_status=str(raw["status"]),
                 )
                 self.session.add(inbound)
+                next_order_id += 1
             inbound.inbound_type = str(raw["inbound_type"])
             inbound.profile = str(raw["profile"])
             inbound.adapter = str(raw["adapter"])
-            inbound.status = str(raw["status"])
+            # The database is the source of truth for the presentation name.
+            # Node reports may provide an initial name, but must not overwrite
+            # a name that was edited by an operator in the control plane DB.
+            reported_name = raw.get("name")
+            if not inbound.name and reported_name:
+                inbound.name = str(reported_name)
+            inbound.runtime_status = str(raw["status"])
             inbound.operations = list(raw.get("operations", []))
             inbound.manifest = dict(raw)
-            if inbound.status == "ready" and not was_ready:
+            if inbound.runtime_status == "ready" and not was_ready:
                 newly_ready.append(inbound)
         for instance_id, inbound in existing.items():
             if instance_id not in seen:
-                inbound.status = "offline"
+                inbound.runtime_status = "offline"
         self.session.flush()
         for inbound in newly_ready:
             self._fanout_new_inbound(node, inbound)
@@ -782,6 +788,7 @@ class CoreService:
                 Node.name,
                 InboundInstance.instance_id,
                 InboundInstance.profile,
+                InboundInstance.name,
             )
             .join(UserAssignment, ClientConfig.assignment_id == UserAssignment.id)
             .join(
@@ -793,18 +800,14 @@ class CoreService:
                 UserAssignment.subscription_id == user.id,
                 UserAssignment.subscription_generation == user.generation,
                 ClientConfig.published.is_(True),
+                InboundInstance.status.is_(True),
             )
             .order_by(
-                case(
-                    *(
-                        (InboundInstance.profile == profile, priority)
-                        for profile, priority in SUBSCRIPTION_PROFILE_ORDER.items()
-                    ),
-                    else_=100,
-                ),
+                InboundInstance.order_id,
+                InboundInstance.name,
+                ClientConfig.id,
                 Node.name,
                 InboundInstance.instance_id,
-                ClientConfig.id,
             )
         ).all()
         return user, [
@@ -813,8 +816,9 @@ class CoreService:
                 node_name=node_name,
                 instance_id=instance_id,
                 profile=profile,
+                name=name,
             )
-            for content, node_name, instance_id, profile in rows
+            for content, node_name, instance_id, profile, name in rows
             if self._profile_allowed(user.access_tier, profile)
         ]
 
@@ -857,7 +861,7 @@ class CoreService:
                 UserAssignment.subscription_id == Subscription.id,
             )
             .where(
-                InboundInstance.status == "ready",
+                InboundInstance.runtime_status == "ready",
                 or_(
                     UserAssignment.actual_status.in_(["pending", "retrying", "failed"]),
                     and_(
@@ -938,7 +942,7 @@ class CoreService:
             inbounds = self.session.scalars(
                 select(InboundInstance).where(
                     InboundInstance.node_id == node.id,
-                    InboundInstance.status == "ready",
+                    InboundInstance.runtime_status == "ready",
                 )
             ).all()
             inbounds = [

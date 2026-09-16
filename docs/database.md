@@ -8,6 +8,27 @@ PostgreSQL 16 на Core Server. Доступна только на `127.0.0.1:54
 > в `docs/affiliate.md` и migrations `billing_0005`–`billing_0006`. Этот раздел ниже сохраняет
 > историческую схему старого Backend.
 
+### Актуальная таблица `inbound_instances` в production Core
+
+Управляемые оператором поля выдачи отделены от технического состояния ноды:
+
+- `name VARCHAR(256) NOT NULL` — точное имя профиля в клиентском приложении;
+  пустое значение включает совместимый автоматический fallback;
+- `status BOOLEAN NOT NULL DEFAULT TRUE` — `TRUE` публикует inbound, `FALSE`
+  скрывает его из клиентских ссылок, но его клиенты и готовые
+  конфиги сохраняются;
+- `runtime_status VARCHAR(16) NOT NULL` — технический статус из capability
+  report (`ready`/`offline` и т. п.), оператором для управления выдачей не
+  используется.
+
+Изменение `name` или `status` действует при следующем HTTP-обновлении
+подписки и не требует ротации subscription token либо client UUID. Схема
+вводится миграциями Core `0009_manage_inbound_presentation.py` и
+`0010_boolean_inbound_status.py`. Порядок подписки хранится в `order_id` и
+вводится миграцией `0011_inbound_order_id.py`; его можно менять вручную в базе,
+а при совпадении используется детерминированная сортировка по `name`,
+`client_configs.id` и техническим полям.
+
 ---
 
 ## ENUMs

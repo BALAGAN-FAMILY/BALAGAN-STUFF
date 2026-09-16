@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 
 from vpn_agent.api import _select_native_client_uri, create_app
 from vpn_agent.config import Settings, load_settings
-from vpn_agent.uri_builder import build_client_uri
 from vpn_agent.xui_client import XUINotFoundError
 
 UUID = "550e8400-e29b-41d4-a716-446655440000"
@@ -253,23 +252,6 @@ def test_get_user_config_fails_instead_of_publishing_a_different_inbound(
 
     assert resp.status_code == 502
     assert "share link" in resp.json()["detail"]
-
-
-def test_get_user_config_builds_cdn_link_when_panel_cannot_represent_edge(
-    settings, xui_mock
-):
-    object.__setattr__(settings, "agent_type", "xhttp-cdn")
-    xui_mock.find_client.return_value = {"id": UUID, "email": "u1", "enable": True}
-    xui_mock.get_client_links.return_value = [
-        f"vless://{UUID}@127.0.0.1:8003?type=xhttp#origin-only"
-    ]
-    expected = build_client_uri(UUID, settings.agent.id, settings.inbound)
-
-    with TestClient(create_app(settings, xui_mock)) as cdn_client:
-        response = cdn_client.get(f"/users/{UUID}/config", headers=auth_headers())
-
-    assert response.status_code == 200
-    assert response.json()["config"] == expected
 
 
 def test_info_endpoint(client):

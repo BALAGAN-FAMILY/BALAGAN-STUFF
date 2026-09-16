@@ -13,10 +13,7 @@ Agent не знают XHTTP/CDN/gRPC parameters. Legacy heartbeat направл
 использует для Copy URL и QR. vpn-agent выбирает ссылку своего inbound по UUID,
 public port и transport type; если 3x-ui не вернул точное совпадение, команда
 завершается ошибкой и не публикует самостоятельно реконструированный URI.
-Единственное исключение — профиль `xhttp-cdn`: native endpoint 3x-ui не умеет
-представить внешний CDN host/port и его дополнительные XHTTP-параметры, поэтому
-для этого профиля URI собирается из валидированного inbound descriptor через
-`uri_builder.py`. Для остальных профилей descriptor fallback запрещён.
+`uri_builder.py` остаётся golden-fixture генератором для контрактных тестов.
 
 Локальные тесты:
 

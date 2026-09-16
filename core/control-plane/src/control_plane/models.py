@@ -154,11 +154,14 @@ class InboundInstance(TimestampMixin, Base):
     node_id: Mapped[int] = mapped_column(
         ForeignKey("nodes.id", ondelete="CASCADE"), nullable=False
     )
+    name: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    status: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    order_id: Mapped[int] = mapped_column(Integer, nullable=False)
     instance_id: Mapped[str] = mapped_column(String(128), nullable=False)
     inbound_type: Mapped[str] = mapped_column(String(128), nullable=False)
     profile: Mapped[str] = mapped_column(String(128), nullable=False)
     adapter: Mapped[str] = mapped_column(String(128), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    runtime_status: Mapped[str] = mapped_column(String(16), nullable=False)
     operations: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     manifest: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 

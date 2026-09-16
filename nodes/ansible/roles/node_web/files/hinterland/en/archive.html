@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Archive — Hinterland Field Recordings</title>
+<meta name="description" content="The complete searchable archive of Hinterland field recordings. Browse by region, year, contributor, or duration. All recordings available as lossless FLAC.">
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="alternate" hreflang="ru" href="../archive.html">
+<link rel="alternate" hreflang="en" href="archive.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../static/css/style.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="wrap">
+    <span><span class="live-dot"></span><a href="listen.html">On air — Quiet hours: Lake Onega</a></span>
+    <span class="right-cluster"><span>Catalogue · 3,847 recordings · 141 TB lossless</span><span class="lang-switcher"><a href="../index.html">RU</a><span class="sep">·</span><a href="index.html" class="active">EN</a></span></span>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="meta">Volume XII · Issue 4</div>
+    <h1 class="title"><a href="index.html">Hinterland</a></h1>
+    <div class="meta right">Field Recordings Archive</div>
+  </div>
+  <p class="tagline">Sounds from the edge of the map, kept open since 2014.</p>
+</header>
+
+<nav class="nav" aria-label="Primary">
+  <div class="wrap">
+    <a href="index.html">Latest</a>
+    <a href="listen.html">Listen Live</a>
+    <a href="archive.html" class="active">Archive</a>
+    <a href="regions.html">Regions</a>
+    <a href="about.html">About</a>
+    <a href="contact.html">Contact</a>
+  </div>
+</nav>
+
+<main>
+<div class="wrap">
+
+  <div class="kicker">The full catalogue</div>
+  <h1 class="h1">Archive</h1>
+  <p class="lede">The archive's open web index: 418 catalogue positions logged since the project's founding in June 2014. Each is available as lossless FLAC and lower-bitrate Opus; the original session files and the full holdings (3,847 recordings, 141 TB) are preserved on cold storage and available on request. Filters and sorting operate on real record fields.</p>
+
+  <div class="archive-filters">
+    <span><label for="f-region">Region</label>
+      <select id="f-region" aria-label="Filter by region">
+        <option value="">All regions</option>
+      </select>
+    </span>
+    <span><label for="f-year">Year</label>
+      <select id="f-year" aria-label="Filter by year">
+        <option value="">All years</option>
+      </select>
+    </span>
+    <span><label for="f-dur">Duration</label>
+      <select id="f-dur" aria-label="Filter by duration">
+        <option value="">Any length</option>
+        <option value="u10">Under 10 min</option>
+        <option value="10-60">10–60 min</option>
+        <option value="1-4">1–4 h</option>
+        <option value="4+">Over 4 h</option>
+      </select>
+    </span>
+    <span><label for="f-sort">Sort</label>
+      <select id="f-sort" aria-label="Sort">
+        <option value="new">Newest first</option>
+        <option value="old">Oldest first</option>
+        <option value="long">Longest</option>
+        <option value="short">Shortest</option>
+        <option value="plays">Most played</option>
+      </select>
+    </span>
+    <span style="margin-left: auto; flex: 1; min-width: 200px;"><label for="f-q">Search</label>
+      <input type="search" id="f-q" placeholder="title, place, contributor, cat no.…" aria-label="Search">
+    </span>
+  </div>
+
+  <div class="archive-count"><span id="rec-count">Loading…</span></div>
+
+  <ul class="recordings" id="rec-list"></ul>
+
+  <div style="text-align: center; margin: 48px 0; font-family: var(--font-sans); font-size: 13px;">
+    <button id="load-more" type="button" style="display: inline-block; padding: 12px 32px; border: 1px solid var(--rule); background: transparent; color: var(--ink); cursor: pointer; font: inherit; letter-spacing: 0.1em; text-transform: uppercase;">Load 24 more</button>
+    <div id="page-info" style="margin-top: 16px; color: var(--ink-mute);"></div>
+  </div>
+
+</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <h5>Hinterland Archive</h5>
+      <p class="colophon">An open archive of high-fidelity field recordings. Operating continuously since 2014, supported entirely by its listeners.</p>
+    </div>
+    <div><h5>Explore</h5><ul><li><a href="archive.html">Full archive</a></li><li><a href="regions.html">By region</a></li><li><a href="listen.html">Listen live</a></li></ul></div>
+    <div><h5>About</h5><ul><li><a href="about.html">The project</a></li><li><a href="about.html#contributors">Contributors</a></li><li><a href="contact.html">Contact</a></li></ul></div>
+    <div><h5>Practical</h5><ul><li><a href="about.html#license">Licensing</a></li><li><a href="about.html#privacy">Privacy</a></li></ul></div>
+    <div class="legal" style="grid-column: 1 / -1;">
+      <span>© 2014–2026 Hinterland Field Recordings Archive.</span>
+      <span>3,847 recordings · 141 TB · 62 contributors.</span>
+    </div>
+  </div>
+</footer>
+
+<script src="../static/js/main.js"></script>
+<script src="../static/js/archive-data.js"></script>
+<script src="../static/js/archive.js"></script>
+</body>
+</html>

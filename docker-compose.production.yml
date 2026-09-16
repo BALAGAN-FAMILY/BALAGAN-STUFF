@@ -1,0 +1,17 @@
+services:
+  postgres:
+    restart: unless-stopped
+    ports: !override ["127.0.0.1:5432:5432/tcp"]
+  core:
+    ports: !override ["127.0.0.1:18080:8080"]
+  billing:
+    ports: !override ["127.0.0.1:18090:8090"]
+    environment:
+      BALAGAN_BILLING_YOOKASSA_SHOP_ID: ${BALAGAN_BILLING_YOOKASSA_SHOP_ID:?required}
+      BALAGAN_BILLING_YOOKASSA_SECRET_KEY: ${BALAGAN_BILLING_YOOKASSA_SECRET_KEY:?required}
+      BALAGAN_BILLING_YOOKASSA_RETURN_URL: ${BALAGAN_BILLING_YOOKASSA_RETURN_URL:-https://t.me/balagan_vpn_bot}
+  telegram_bot:
+    environment:
+      BALAGAN_BOT_ADMIN_IDS: ${BALAGAN_BOT_ADMIN_IDS:-}
+      BALAGAN_BOT_SUPPORT_URL: ${BALAGAN_BOT_SUPPORT_URL:-}
+      BALAGAN_BOT_TERMS_URL: ${BALAGAN_BOT_TERMS_URL:-}
