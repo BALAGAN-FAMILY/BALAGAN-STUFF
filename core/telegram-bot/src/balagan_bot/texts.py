@@ -113,11 +113,22 @@ def choose_duration(access_tier: str) -> str:
     )
 
 
-def payment(plan: Plan) -> str:
-    monthly = plan.price_rubles / max(plan.duration_days / 30, 1)
+def payment(plan: Plan, order: dict | None = None) -> str:
+    amount = int((order or {}).get("amount_rubles", plan.price_rubles))
+    base_amount = int((order or {}).get("base_amount_rubles", plan.price_rubles))
+    discount = int((order or {}).get("discount_amount_rubles", 0))
+    promo_code = (order or {}).get("discount_promo_code")
+    monthly = amount / max(plan.duration_days / 30, 1)
+    price = f"Стоимость: <b>{amount} ₽</b>"
+    if discount > 0:
+        price = (
+            f"Стоимость: <s>{base_amount} ₽</s> <b>{amount} ₽</b>\n"
+            f"Промокод: <code>{html.escape(str(promo_code or '—'))}</code> · "
+            f"скидка {discount} ₽"
+        )
     return (
         f"<b>BALAGAN — {html.escape(plan.display_name)}</b>\n\n"
-        f"Стоимость: <b>{plan.price_rubles} ₽</b>\n"
+        f"{price}\n"
         f"Период: {plan.duration_days} дней · примерно {monthly:.0f} ₽/мес.\n\n"
         f"{_plan_description(plan)}\n\n"
         "Нажмите «Перейти к оплате». Платёж откроется на защищённой странице "
@@ -202,6 +213,53 @@ def error_unavailable() -> str:
 
 def admin_menu() -> str:
     return "🛠 <b>Админ-панель</b>\n\nВыберите действие."
+
+
+def discount_promo_list(items: list[dict]) -> str:
+    if not items:
+        return "🏷 <b>Скидочные промокоды</b>\n\nПромокодов пока нет. Нажмите «Создать»."
+    active = sum(1 for item in items if item.get("is_active"))
+    return (
+        "🏷 <b>Скидочные промокоды</b>\n\n"
+        f"Всего: <b>{len(items)}</b> · включено: <b>{active}</b>\n\n"
+        "Выберите промокод для просмотра и редактирования."
+    )
+
+
+def discount_promo_item(data: dict, *, created: bool = False) -> str:
+    heading = "✅ <b>Промокод создан</b>" if created else "🏷 <b>Промокод</b>"
+    state = "включён" if data.get("is_active") else "отключён"
+    return (
+        f"{heading}\n\n"
+        f"Код: <code>{html.escape(str(data['code']))}</code>\n"
+        f"Скидка: <b>{data['discount_percent']}%</b>\n"
+        f"Срок: <b>{data['duration_hours']} ч</b>\n"
+        f"Действует до: <b>{_format_datetime(data.get('valid_until'))}</b>\n"
+        f"Использовано: <b>{data['redemption_count']} / "
+        f"{data['max_redemptions']}</b>\n"
+        f"Статус: <b>{state}</b>"
+    )
+
+
+def discount_promo_create_prompt(*, error: bool = False) -> str:
+    warning = "⚠️ Данные не приняты.\n\n" if error else ""
+    return (
+        f"{warning}➕ <b>Создание скидочного промокода</b>\n\n"
+        "Отправьте одной строкой:\n"
+        "<code>КОД СКИДКА_% ЧАСЫ ЛИМИТ</code>\n\n"
+        "Пример: <code>SALE20 20 48 100</code>"
+    )
+
+
+def discount_promo_edit_prompt(data: dict, field: str) -> str:
+    labels = {
+        "discount_percent": "новый процент скидки (1–99)",
+        "duration_hours": "новый срок действия в часах (1–8760)",
+        "max_redemptions": "новый общий лимит использований",
+    }
+    return (
+        f"🏷 <code>{html.escape(str(data['code']))}</code>\n\nОтправьте {labels[field]}."
+    )
 
 
 def partner_stats(data: dict, bot_username: str) -> str:

@@ -19,6 +19,7 @@ class Plan:
     price_rubles: int
     access_tier: str = "regions"
 
+
 class BillingClient:
     def __init__(self, base_url: str, service_key: str) -> None:
         self.http = httpx.AsyncClient(
@@ -62,9 +63,7 @@ class BillingClient:
             actor_telegram_id, "GET", "/internal/v1/admin/partners"
         )
 
-    async def admin_partner(
-        self, actor_telegram_id: int, ref_code: str
-    ) -> dict | None:
+    async def admin_partner(self, actor_telegram_id: int, ref_code: str) -> dict | None:
         return await self._admin_request(
             actor_telegram_id,
             "GET",
@@ -100,6 +99,52 @@ class BillingClient:
             "POST",
             f"/internal/v1/admin/partners/{ref_code}/active",
             json={"is_active": is_active},
+        )
+
+    async def admin_discount_promos(self, actor_telegram_id: int) -> list[dict]:
+        return await self._admin_request(
+            actor_telegram_id, "GET", "/internal/v1/admin/discount-promos"
+        )
+
+    async def admin_discount_promo(
+        self, actor_telegram_id: int, promo_id: int
+    ) -> dict | None:
+        return await self._admin_request(
+            actor_telegram_id,
+            "GET",
+            f"/internal/v1/admin/discount-promos/{promo_id}",
+            allow_not_found=True,
+        )
+
+    async def admin_create_discount_promo(
+        self,
+        actor_telegram_id: int,
+        *,
+        code: str,
+        discount_percent: int,
+        duration_hours: int,
+        max_redemptions: int,
+    ) -> dict:
+        return await self._admin_request(
+            actor_telegram_id,
+            "POST",
+            "/internal/v1/admin/discount-promos",
+            json={
+                "code": code,
+                "discount_percent": discount_percent,
+                "duration_hours": duration_hours,
+                "max_redemptions": max_redemptions,
+            },
+        )
+
+    async def admin_update_discount_promo(
+        self, actor_telegram_id: int, promo_id: int, **values: int | bool
+    ) -> dict:
+        return await self._admin_request(
+            actor_telegram_id,
+            "PATCH",
+            f"/internal/v1/admin/discount-promos/{promo_id}",
+            json=values,
         )
 
     async def plans(self) -> list[Plan]:
@@ -166,9 +211,7 @@ class BillingClient:
             actor_telegram_id, "GET", "/internal/v1/admin/stats"
         )
 
-    async def admin_customer(
-        self, actor_telegram_id: int, query: str
-    ) -> dict | None:
+    async def admin_customer(self, actor_telegram_id: int, query: str) -> dict | None:
         return await self._admin_request(
             actor_telegram_id,
             "GET",

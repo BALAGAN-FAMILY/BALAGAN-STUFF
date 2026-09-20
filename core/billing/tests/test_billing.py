@@ -762,3 +762,95 @@ def test_admin_grant_creates_unknown_numeric_customer_automatically() -> None:
     assert found.json()["has_subscription"] is True
     assert len(core.creates) == 1
     engine.dispose()
+
+
+def test_discount_promo_admin_api_and_checkout_price() -> None:
+    engine, sessions, _ = setup_billing()
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://core.example/billing",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        test_payer_ids=[222_222_222],
+        core_admin_key="core-key",
+    )
+    client = TestClient(create_app(settings, engine=engine, core_client=FakeCore()))
+    with sessions() as session:
+        session.add_all(
+            [
+                Customer(
+                    telegram_id=111_111_111,
+                    username="admin",
+                    full_name="Admin",
+                    is_admin=True,
+                ),
+                Customer(
+                    telegram_id=222_222_222,
+                    username="buyer",
+                    full_name="Buyer",
+                ),
+            ]
+        )
+        session.commit()
+    service_headers = {"X-Service-Key": "service-key"}
+    admin_headers = {
+        **service_headers,
+        "X-Actor-Telegram-Id": "111111111",
+    }
+
+    denied = client.post(
+        "/internal/v1/admin/discount-promos",
+        headers=service_headers,
+        json={
+            "code": "API25",
+            "discount_percent": 25,
+            "duration_hours": 24,
+            "max_redemptions": 5,
+        },
+    )
+    assert denied.status_code == 403
+    created = client.post(
+        "/internal/v1/admin/discount-promos",
+        headers=admin_headers,
+        json={
+            "code": "API25",
+            "discount_percent": 25,
+            "duration_hours": 24,
+            "max_redemptions": 5,
+        },
+    )
+    assert created.status_code == 200
+    promo_id = created.json()["promo_id"]
+    updated = client.patch(
+        f"/internal/v1/admin/discount-promos/{promo_id}",
+        headers=admin_headers,
+        json={"duration_hours": 48, "max_redemptions": 10},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["duration_hours"] == 48
+    assert updated.json()["max_redemptions"] == 10
+
+    applied = client.post(
+        "/api/v1/promos",
+        headers=service_headers,
+        json={"telegram_id": 222_222_222, "promo_code": "api25"},
+    )
+    assert applied.status_code == 200
+    assert applied.json()["discount"]["discount_percent"] == 25
+    order = client.post(
+        "/api/v1/orders",
+        headers=service_headers,
+        json={
+            "telegram_id": 222_222_222,
+            "plan_code": "reg_m1",
+            "idempotency_key": "api-discount-order",
+        },
+    )
+    assert order.status_code == 200
+    assert order.json()["base_amount_rubles"] == 300
+    assert order.json()["discount_amount_rubles"] == 75
+    assert order.json()["amount_rubles"] == 225
+    assert order.json()["discount_promo_code"] == "API25"
+    engine.dispose()

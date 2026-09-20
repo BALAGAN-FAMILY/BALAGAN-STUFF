@@ -114,6 +114,7 @@ def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
         "admin:grant",
         "admin:suspend",
         "admin:partners",
+        "admin:discounts",
         "goto:main",
     }
 

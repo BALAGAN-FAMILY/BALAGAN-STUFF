@@ -139,3 +139,68 @@ async def test_admin_calls_carry_actor_and_do_not_expose_subscription() -> None:
         "/api/v1/orders/order-1",
     ]
     await client.close()
+
+
+async def test_admin_discount_promo_crud_carries_actor() -> None:
+    requests: list[tuple[str, str, dict | None]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["X-Actor-Telegram-Id"] == "123456789"
+        payload = json.loads(request.content) if request.content else None
+        requests.append((request.method, request.url.path, payload))
+        if request.method == "GET" and request.url.path.endswith("discount-promos"):
+            return httpx.Response(200, json=[])
+        return httpx.Response(
+            200,
+            json={
+                "promo_id": 7,
+                "code": "SALE20",
+                "discount_percent": payload.get("discount_percent", 20)
+                if payload
+                else 20,
+                "duration_hours": payload.get("duration_hours", 48) if payload else 48,
+                "max_redemptions": payload.get("max_redemptions", 100)
+                if payload
+                else 100,
+                "redemption_count": 0,
+                "is_active": payload.get("is_active", True) if payload else True,
+            },
+        )
+
+    client = BillingClient("https://billing.example", "synthetic-key")
+    await client.http.aclose()
+    client.http = httpx.AsyncClient(
+        base_url="https://billing.example",
+        headers={"X-Service-Key": "synthetic-key"},
+        transport=httpx.MockTransport(handler),
+    )
+    await client.admin_discount_promos(123_456_789)
+    await client.admin_create_discount_promo(
+        123_456_789,
+        code="SALE20",
+        discount_percent=20,
+        duration_hours=48,
+        max_redemptions=100,
+    )
+    await client.admin_update_discount_promo(
+        123_456_789, 7, duration_hours=72, max_redemptions=200
+    )
+    assert requests == [
+        ("GET", "/internal/v1/admin/discount-promos", None),
+        (
+            "POST",
+            "/internal/v1/admin/discount-promos",
+            {
+                "code": "SALE20",
+                "discount_percent": 20,
+                "duration_hours": 48,
+                "max_redemptions": 100,
+            },
+        ),
+        (
+            "PATCH",
+            "/internal/v1/admin/discount-promos/7",
+            {"duration_hours": 72, "max_redemptions": 200},
+        ),
+    ]
+    await client.close()

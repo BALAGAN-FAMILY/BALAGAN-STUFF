@@ -11,11 +11,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from .core_client import CoreClient
 from .models import (
     Customer,
+    DiscountPromo,
     Notification,
     Order,
     Partner,
     PaymentEvent,
     Plan,
+    PromoRedemption,
     ProvisionJob,
     Subscription,
     now_utc,
@@ -114,11 +116,59 @@ class BillingService:
         self.session.commit()
         return True
 
+    def apply_promo_code(self, telegram_id: int, promo_code: str) -> dict:
+        customer = self.session.scalar(
+            select(Customer)
+            .where(Customer.telegram_id == telegram_id)
+            .with_for_update()
+        )
+        if customer is None:
+            raise BillingError("customer not found")
+        normalized = _normalize_promo_code(promo_code)
+        partner = self.session.scalar(
+            select(Partner).where(
+                Partner.promo_code == normalized, Partner.is_active.is_(True)
+            )
+        )
+        partner_status = "not_found"
+        if partner is not None:
+            if customer.partner_id is None and partner.telegram_id != telegram_id:
+                customer.partner_id = partner.id
+                customer.referred_at = now_utc()
+                partner_status = "applied"
+            else:
+                partner_status = "already_attributed"
+
+        discount = self.session.scalar(
+            select(DiscountPromo).where(DiscountPromo.code == normalized)
+        )
+        discount_data = None
+        if discount is not None:
+            try:
+                self._validate_discount_promo(discount, customer)
+            except BillingError:
+                if partner is None:
+                    raise
+            else:
+                customer.selected_discount_promo_id = discount.id
+                discount_data = {
+                    "status": "selected",
+                    "code": discount.code,
+                    "discount_percent": discount.discount_percent,
+                    "valid_until": discount.valid_until,
+                }
+        if partner is None and discount is None:
+            raise BillingError("promo code not found")
+        self.session.commit()
+        return {"partner_status": partner_status, "discount": discount_data}
+
     def create_order(
         self, telegram_id: int, plan_code: str, idempotency_key: str
     ) -> tuple[Order, str | None]:
         customer = self.session.scalar(
-            select(Customer).where(Customer.telegram_id == telegram_id)
+            select(Customer)
+            .where(Customer.telegram_id == telegram_id)
+            .with_for_update()
         )
         if customer is None:
             raise BillingError("customer not found")
@@ -134,17 +184,51 @@ class BillingService:
         if plan is None or not plan.active:
             raise BillingError("plan not found")
         self._ensure_tier_can_be_purchased(customer, plan.access_tier)
+        base_amount = plan.price_rubles
+        amount = base_amount
+        discount_amount = 0
+        discount: DiscountPromo | None = None
+        if customer.selected_discount_promo_id is not None:
+            discount = self.session.scalar(
+                select(DiscountPromo)
+                .where(DiscountPromo.id == customer.selected_discount_promo_id)
+                .with_for_update()
+            )
+            if discount is None:
+                customer.selected_discount_promo_id = None
+            else:
+                self._validate_discount_promo(discount, customer)
+                discount_amount = min(
+                    base_amount - 1,
+                    (base_amount * discount.discount_percent + 50) // 100,
+                )
+                amount = base_amount - discount_amount
         order = Order(
             customer_id=customer.id,
             idempotency_key=idempotency_key,
             plan_code=plan.code,
             access_tier=plan.access_tier,
             duration_days=plan.duration_days,
-            amount_rubles=plan.price_rubles,
+            amount_rubles=amount,
+            base_amount_rubles=base_amount,
+            discount_amount_rubles=discount_amount,
+            discount_promo_id=discount.id if discount else None,
             provider=self.provider.name,
             provider_payment_id=None,
         )
         self.session.add(order)
+        self.session.flush()
+        if discount is not None:
+            self.session.add(
+                PromoRedemption(
+                    promo_id=discount.id,
+                    customer_id=customer.id,
+                    order_id=order.id,
+                    status="reserved",
+                )
+            )
+            discount.redemption_count += 1
+            customer.selected_discount_promo_id = None
         self.session.commit()
         return order, self._checkout(order)
 
@@ -226,6 +310,7 @@ class BillingService:
         if payment.status == "canceled":
             if order.status == "pending":
                 order.status = "canceled"
+                self._release_discount_reservation(order)
                 self._record_event(
                     order,
                     provider_event_id=f"{payment.payment_id}:canceled",
@@ -293,6 +378,8 @@ class BillingService:
             access_tier=plan.access_tier,
             duration_days=plan.duration_days,
             amount_rubles=plan.price_rubles,
+            base_amount_rubles=plan.price_rubles,
+            discount_amount_rubles=0,
             provider="admin",
             provider_payment_id=None,
         )
@@ -327,6 +414,11 @@ class BillingService:
         moment = now_utc()
         order.target_expires_at = moment + timedelta(days=order.duration_days)
         order.status = "paid"
+        redemption = self.session.scalar(
+            select(PromoRedemption).where(PromoRedemption.order_id == order.id)
+        )
+        if redemption is not None:
+            redemption.status = "consumed"
         subscription = Subscription(
             telegram_id=customer.telegram_id,
             status="pending",
@@ -400,6 +492,111 @@ class BillingService:
                 "partner ref, promo or telegram id already exists"
             ) from exc
         return partner
+
+    def create_discount_promo(
+        self,
+        *,
+        actor_telegram_id: int,
+        code: str,
+        discount_percent: int,
+        duration_hours: int,
+        max_redemptions: int,
+    ) -> DiscountPromo:
+        normalized = _normalize_promo_code(code)
+        promo = DiscountPromo(
+            code=normalized,
+            discount_percent=discount_percent,
+            duration_hours=duration_hours,
+            valid_until=now_utc() + timedelta(hours=duration_hours),
+            max_redemptions=max_redemptions,
+            created_by_telegram_id=actor_telegram_id,
+        )
+        self.session.add(promo)
+        try:
+            self.session.commit()
+        except IntegrityError as exc:
+            self.session.rollback()
+            raise BillingError("discount promo code already exists") from exc
+        return promo
+
+    def list_discount_promos(self) -> list[DiscountPromo]:
+        return list(
+            self.session.scalars(
+                select(DiscountPromo).order_by(DiscountPromo.created_at.desc())
+            )
+        )
+
+    def discount_promo(self, promo_id: int) -> DiscountPromo:
+        promo = self.session.get(DiscountPromo, promo_id)
+        if promo is None:
+            raise BillingError("discount promo not found")
+        return promo
+
+    def update_discount_promo(
+        self,
+        promo_id: int,
+        *,
+        discount_percent: int | None = None,
+        duration_hours: int | None = None,
+        max_redemptions: int | None = None,
+        is_active: bool | None = None,
+    ) -> DiscountPromo:
+        promo = self.session.scalar(
+            select(DiscountPromo).where(DiscountPromo.id == promo_id).with_for_update()
+        )
+        if promo is None:
+            raise BillingError("discount promo not found")
+        if max_redemptions is not None and max_redemptions < promo.redemption_count:
+            raise BillingError("limit cannot be lower than current usage")
+        if discount_percent is not None:
+            promo.discount_percent = discount_percent
+        if duration_hours is not None:
+            promo.duration_hours = duration_hours
+            promo.valid_until = now_utc() + timedelta(hours=duration_hours)
+        if max_redemptions is not None:
+            promo.max_redemptions = max_redemptions
+        if is_active is not None:
+            promo.is_active = is_active
+        self.session.commit()
+        return promo
+
+    def _validate_discount_promo(
+        self, promo: DiscountPromo, customer: Customer
+    ) -> None:
+        valid_until = _aware(promo.valid_until)
+        if not promo.is_active or valid_until is None or valid_until <= now_utc():
+            raise BillingError("discount promo is inactive or expired")
+        if promo.redemption_count >= promo.max_redemptions:
+            raise BillingError("discount promo limit reached")
+        previous = self.session.scalar(
+            select(PromoRedemption.id).where(
+                PromoRedemption.promo_id == promo.id,
+                PromoRedemption.customer_id == customer.id,
+                PromoRedemption.status.in_(["reserved", "consumed"]),
+            )
+        )
+        if previous is not None:
+            raise BillingError("discount promo was already used")
+
+    def _release_discount_reservation(self, order: Order) -> None:
+        redemption = self.session.scalar(
+            select(PromoRedemption)
+            .where(
+                PromoRedemption.order_id == order.id,
+                PromoRedemption.status == "reserved",
+            )
+            .with_for_update()
+        )
+        if redemption is None:
+            return
+        promo = self.session.scalar(
+            select(DiscountPromo)
+            .where(DiscountPromo.id == redemption.promo_id)
+            .with_for_update()
+        )
+        redemption.status = "released"
+        if promo is not None:
+            promo.redemption_count = max(0, promo.redemption_count - 1)
 
     def set_partner_active(self, ref_code: str, is_active: bool) -> Partner:
         partner = self._partner_by_ref(ref_code)

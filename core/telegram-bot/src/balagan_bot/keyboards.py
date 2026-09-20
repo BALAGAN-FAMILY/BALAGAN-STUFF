@@ -110,6 +110,7 @@ def admin_panel() -> InlineKeyboardMarkup:
                 InlineKeyboardButton(
                     text="🤝 Партнёры", callback_data="admin:partners"
                 ),
+                InlineKeyboardButton(text="🏷 Скидки", callback_data="admin:discounts"),
             ],
             [
                 InlineKeyboardButton(
@@ -120,6 +121,71 @@ def admin_panel() -> InlineKeyboardMarkup:
                 ),
             ],
             [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")],
+        ]
+    )
+
+
+def admin_discount_promos(items: list[dict]) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=(
+                    f"{'✅' if item.get('is_active') else '⛔'} "
+                    f"{item['code']} · {item['discount_percent']}%"
+                ),
+                callback_data=f"admin:dp:{item['promo_id']}",
+            )
+        ]
+        for item in items[:20]
+    ]
+    rows.extend(
+        [
+            [InlineKeyboardButton(text="➕ Создать", callback_data="admin:dpc")],
+            [InlineKeyboardButton(text="🛠 Админ-панель", callback_data="admin:menu")],
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_discount_promo(promo: dict) -> InlineKeyboardMarkup:
+    promo_id = promo["promo_id"]
+    toggle = "⛔ Отключить" if promo.get("is_active") else "✅ Включить"
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✏️ Скидка %",
+                    callback_data=f"admin:dpe:{promo_id}:discount_percent",
+                ),
+                InlineKeyboardButton(
+                    text="⏱ Срок, ч",
+                    callback_data=f"admin:dpe:{promo_id}:duration_hours",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🔢 Лимит",
+                    callback_data=f"admin:dpe:{promo_id}:max_redemptions",
+                ),
+                InlineKeyboardButton(
+                    text=toggle, callback_data=f"admin:dpt:{promo_id}"
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="« К промокодам",
+                    callback_data="admin:discounts",
+                )
+            ],
+        ]
+    )
+
+
+def admin_discount_cancel(promo_id: int | None = None) -> InlineKeyboardMarkup:
+    callback = f"admin:dp:{promo_id}" if promo_id is not None else "admin:discounts"
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="« Отмена", callback_data=callback)]
         ]
     )
 

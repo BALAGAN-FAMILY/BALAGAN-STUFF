@@ -4,6 +4,12 @@ Billing также является source of truth партнёрской пр�
 `billing_0005`, неизменяемая атрибуция customers, recurring rewards, refund и
 payout journal. Полный контракт описан в `docs/affiliate.md`.
 
+Billing также управляет скидочными промокодами независимо от партнёрской
+программы. Администратор создаёт их в Telegram-панели, задаёт процент, срок в
+часах и лимит, а order хранит исходную цену, скидку и итоговую сумму. Применение
+резервируется при создании order, фиксируется после оплаты и освобождается при
+отмене.
+
 Независимый Billing API для Telegram UI: тарифы, durable orders, payment events,
 provisioning retry и notification outbox. Он обращается к Core только по HTTP и
 не импортирует его код.

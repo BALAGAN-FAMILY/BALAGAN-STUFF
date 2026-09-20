@@ -10,6 +10,18 @@ All database primary and foreign keys are autoincrementing `BIGINT` values. `pla
 
 Prices in the Billing database and API are stored in rubles. The payment-provider adapter converts rubles to kopecks only when building an external payment request.
 
+`discount_promos` stores an independently managed discount percentage, expiry,
+usage limit and current reservation/consumption count. `customers` may select one
+promo for the next order. `promo_redemptions` records the durable state
+`reserved`, `consumed` or `released` for each discounted order.
+
+`orders.base_amount_rubles`, `orders.discount_amount_rubles` and
+`orders.amount_rubles` are an immutable price snapshot. The provider receives
+and Billing verifies `amount_rubles`. A reservation increments the promo counter
+when the order is created, becomes consumed after payment, and is released after
+cancellation. Partner attribution remains a separate relation and can be applied
+by the same textual code without changing this lifecycle.
+
 The `admin_actions` table and its API/UI were removed. Operational history remains in orders, payment events, notifications, and Core's `audit_log`.
 
 Administrator access can be granted and revoked directly in PostgreSQL:

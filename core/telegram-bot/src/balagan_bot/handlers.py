@@ -21,6 +21,8 @@ class AdminStates(StatesGroup):
     waiting_search = State()
     waiting_grant_target = State()
     waiting_suspend_target = State()
+    waiting_discount_promo_create = State()
+    waiting_discount_promo_edit = State()
 
 
 def _start_ref_code(text: str | None) -> str | None:
@@ -110,11 +112,20 @@ async def promo(
     else:
         try:
             result = await billing.apply_promo(user.id, parts[1])
-            text = (
-                "✅ Промокод применён."
-                if result.get("status") == "applied"
-                else "Партнёр уже был закреплён ранее."
-            )
+            lines: list[str] = []
+            discount = result.get("discount")
+            if discount:
+                lines.append(
+                    "✅ Скидка "
+                    f"<b>{discount['discount_percent']}%</b> применится "
+                    "к следующей покупке."
+                )
+            partner_status = result.get("partner_status")
+            if partner_status == "applied":
+                lines.append("✅ Партнёрская привязка сохранена.")
+            elif partner_status == "already_attributed" and not discount:
+                lines.append("Партнёр уже был закреплён ранее.")
+            text = "\n\n".join(lines) or "✅ Промокод применён."
         except BillingError:
             text = "⚠️ Промокод недействителен или отключён."
     await dashboard.show_from_message(message, user.id, text, keyboards.main_only())
@@ -407,7 +418,7 @@ async def buy(
     await dashboard.show_from_callback(
         call.message,
         call.from_user.id,
-        texts.payment(plan),
+        texts.payment(plan, order),
         keyboards.payment(order["order_id"], checkout_url, plan.access_tier),
     )
     await call.answer()
@@ -973,9 +984,7 @@ async def admin_suspend_confirm(
         await call.answer("Некорректный Telegram ID", show_alert=True)
         return
     try:
-        customer = await _admin_customer(
-            billing, call.from_user.id, str(telegram_id)
-        )
+        customer = await _admin_customer(billing, call.from_user.id, str(telegram_id))
     except BillingError:
         await call.answer(texts.error_unavailable(), show_alert=True)
         return
@@ -1019,6 +1028,212 @@ async def admin_suspend_do(
         keyboards.admin_panel(),
     )
     await call.answer("Доступ остановлен")
+
+
+@router.callback_query(F.data == "admin:discounts")
+async def admin_discount_promos(
+    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not await _is_admin(billing, call.from_user.id):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    try:
+        items = await billing.admin_discount_promos(call.from_user.id)
+        text = texts.discount_promo_list(items)
+        markup = keyboards.admin_discount_promos(items)
+    except BillingError:
+        text = texts.error_unavailable()
+        markup = keyboards.admin_panel()
+    await dashboard.show_from_callback(call.message, call.from_user.id, text, markup)
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("admin:dp:"))
+async def admin_discount_promo_detail(
+    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not await _is_admin(billing, call.from_user.id):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    try:
+        promo_id = int((call.data or "").rsplit(":", 1)[1])
+        promo = await billing.admin_discount_promo(call.from_user.id, promo_id)
+        if promo is None:
+            raise BillingError("discount promo not found")
+        text = texts.discount_promo_item(promo)
+        markup = keyboards.admin_discount_promo(promo)
+    except (ValueError, BillingError):
+        await call.answer("Промокод не найден", show_alert=True)
+        return
+    await dashboard.show_from_callback(call.message, call.from_user.id, text, markup)
+    await call.answer()
+
+
+@router.callback_query(F.data == "admin:dpc")
+async def admin_discount_promo_create_start(
+    call: CallbackQuery,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not await _is_admin(billing, call.from_user.id):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    await state.set_state(AdminStates.waiting_discount_promo_create)
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.discount_promo_create_prompt(),
+        keyboards.admin_discount_cancel(),
+    )
+    await call.answer()
+
+
+@router.message(AdminStates.waiting_discount_promo_create)
+async def admin_discount_promo_create_finish(
+    message: Message,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    user = message.from_user
+    if user is None:
+        return
+    await dashboard.delete_user_message(message)
+    if not await _is_admin(billing, user.id):
+        await state.clear()
+        return
+    parts = (message.text or "").split()
+    try:
+        if len(parts) != 4:
+            raise ValueError
+        promo = await billing.admin_create_discount_promo(
+            user.id,
+            code=parts[0],
+            discount_percent=int(parts[1]),
+            duration_hours=int(parts[2]),
+            max_redemptions=int(parts[3]),
+        )
+    except (ValueError, BillingError):
+        await dashboard.show_from_message(
+            message,
+            user.id,
+            texts.discount_promo_create_prompt(error=True),
+            keyboards.admin_discount_cancel(),
+        )
+        return
+    await state.clear()
+    await dashboard.show_from_message(
+        message,
+        user.id,
+        texts.discount_promo_item(promo, created=True),
+        keyboards.admin_discount_promo(promo),
+    )
+
+
+@router.callback_query(F.data.startswith("admin:dpe:"))
+async def admin_discount_promo_edit_start(
+    call: CallbackQuery,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not await _is_admin(billing, call.from_user.id):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    try:
+        _, _, promo_id, field = (call.data or "").split(":", 3)
+        if field not in {"discount_percent", "duration_hours", "max_redemptions"}:
+            raise ValueError
+        promo = await billing.admin_discount_promo(call.from_user.id, int(promo_id))
+        if promo is None:
+            raise ValueError
+    except (ValueError, BillingError):
+        await call.answer("Промокод не найден", show_alert=True)
+        return
+    await state.set_state(AdminStates.waiting_discount_promo_edit)
+    await state.update_data(promo_id=int(promo_id), promo_field=field)
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.discount_promo_edit_prompt(promo, field),
+        keyboards.admin_discount_cancel(promo["promo_id"]),
+    )
+    await call.answer()
+
+
+@router.message(AdminStates.waiting_discount_promo_edit)
+async def admin_discount_promo_edit_finish(
+    message: Message,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    user = message.from_user
+    if user is None:
+        return
+    await dashboard.delete_user_message(message)
+    if not await _is_admin(billing, user.id):
+        await state.clear()
+        return
+    data = await state.get_data()
+    try:
+        value = int((message.text or "").strip())
+        promo = await billing.admin_update_discount_promo(
+            user.id, int(data["promo_id"]), **{str(data["promo_field"]): value}
+        )
+    except (ValueError, KeyError, BillingError):
+        await dashboard.show_from_message(
+            message,
+            user.id,
+            "⚠️ Значение не принято. Отправьте целое число в допустимом диапазоне.",
+            keyboards.admin_discount_cancel(data.get("promo_id")),
+        )
+        return
+    await state.clear()
+    await dashboard.show_from_message(
+        message,
+        user.id,
+        texts.discount_promo_item(promo),
+        keyboards.admin_discount_promo(promo),
+    )
+
+
+@router.callback_query(F.data.startswith("admin:dpt:"))
+async def admin_discount_promo_toggle(
+    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not await _is_admin(billing, call.from_user.id):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    try:
+        promo_id = int((call.data or "").rsplit(":", 1)[1])
+        current = await billing.admin_discount_promo(call.from_user.id, promo_id)
+        if current is None:
+            raise BillingError("discount promo not found")
+        promo = await billing.admin_update_discount_promo(
+            call.from_user.id, promo_id, is_active=not bool(current["is_active"])
+        )
+    except (ValueError, BillingError):
+        await call.answer("Не удалось изменить промокод", show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.discount_promo_item(promo),
+        keyboards.admin_discount_promo(promo),
+    )
+    await call.answer("Статус обновлён")
 
 
 @router.message(Command("grant"))
