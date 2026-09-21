@@ -169,11 +169,13 @@ def test_partner_ui_is_referral_counter_only() -> None:
             "ref_code": "partner",
             "promo_code": "PARTNER",
             "referred_users": 7,
+            "paying_referred_users": 4,
             "first_purchase_total_rubles": 12_340,
         },
         "balagan_vpn_bot",
     )
     assert "Приведено пользователей: <b>7</b>" in rendered
+    assert "Оплатили: <b>4</b>" in rendered
     assert "Комис" not in rendered
     assert "Баланс" not in rendered
     assert "Платеж" not in rendered
@@ -200,11 +202,13 @@ def test_partner_ui_is_referral_counter_only() -> None:
                 "promo_code": "PARTNER",
                 "is_active": True,
                 "referred_users": 7,
+                "paying_referred_users": 4,
                 "first_purchase_total_rubles": 12_340,
             }
         ]
     )
     assert "Промокод: <code>PARTNER</code>" in admin_rendered
+    assert "Оплатили: <b>4</b>" in admin_rendered
     assert "Сумма первых покупок: <b>12 340 ₽</b>" in admin_rendered
     help_text = partner_admin_help()
     assert "ПРОЦЕНТ" not in help_text

@@ -149,6 +149,7 @@ def test_stats_count_users_and_only_their_first_paid_purchase() -> None:
         "promo_code": "SALE20",
         "is_active": True,
         "referred_users": 3,
+        "paying_referred_users": 2,
         "first_purchase_total_rubles": 540,
     }
     session.close()

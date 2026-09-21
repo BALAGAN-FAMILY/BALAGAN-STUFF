@@ -798,6 +798,12 @@ class BillingService:
             .group_by(Order.customer_id)
             .subquery()
         )
+        paying_referred_users = (
+            self.session.scalar(
+                select(func.count()).select_from(first_purchase_events)
+            )
+            or 0
+        )
         first_purchase_total_rubles = (
             self.session.scalar(
                 select(func.sum(Order.amount_rubles))
@@ -817,6 +823,7 @@ class BillingService:
             "promo_code": partner.promo_code,
             "is_active": partner.is_active,
             "referred_users": referred_users,
+            "paying_referred_users": paying_referred_users,
             "first_purchase_total_rubles": first_purchase_total_rubles,
         }
 

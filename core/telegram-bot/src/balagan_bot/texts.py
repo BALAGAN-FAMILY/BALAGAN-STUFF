@@ -282,6 +282,7 @@ def partner_stats(data: dict, bot_username: str) -> str:
     return (
         "🤝 <b>Партнёрская программа</b>\n\n"
         f"Приведено пользователей: <b>{data['referred_users']}</b>\n"
+        f"Оплатили: <b>{data.get('paying_referred_users', 0)}</b>\n"
         f"Сумма первых покупок: <b>{purchase_total}</b>\n\n"
         f"Ваша ссылка:\n<code>{html.escape(link)}</code>\n\n"
         f"Промокод: <code>{promo}</code>"
@@ -299,6 +300,7 @@ def partner_admin_item(data: dict) -> str:
         f"Промокод: <code>{html.escape(str(data.get('promo_code') or '—'))}</code>\n"
         f"Статус: {state}\n"
         f"Приведено пользователей: <b>{data.get('referred_users', 0)}</b>\n"
+        f"Оплатили: <b>{data.get('paying_referred_users', 0)}</b>\n"
         f"Сумма первых покупок: <b>{purchase_total}</b>"
     )
 
