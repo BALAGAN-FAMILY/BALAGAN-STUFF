@@ -88,6 +88,11 @@ Core audit log с actor Telegram ID. Полная subscription URL не возв
 вторую запись аудита. Панель читает фактический order status через закрытые
 service-key endpoints.
 
+Партнёра можно удалить через admin API, пока у него нет привязанных customers.
+При наличии приглашённых удаление возвращает конфликт: для прекращения новых
+привязок используется отключение партнёра. Telegram-команда создания принимает
+как числовой Telegram ID, так и `@username` уже зарегистрированного customer.
+
 Suspend не удаляет billing subscription: запись получает статус `suspended`,
 но сохраняет оплаченный срок, тариф и стабильную subscription URL. Публичная
 карточка customer возвращает эти данные вместе с `entitlement_status=suspended`,

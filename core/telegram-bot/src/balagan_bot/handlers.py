@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import uuid
 from datetime import datetime
 
@@ -164,7 +165,14 @@ async def admin_partner_create(
         return
     parts = (message.text or "").split(maxsplit=4)
     try:
-        telegram_id = int(parts[1])
+        target = parts[1]
+        if target.startswith("@"):
+            customer = await billing.admin_customer(message.from_user.id, target)
+            if customer is None:
+                raise BillingError("customer not found")
+            telegram_id = int(customer["telegram_id"])
+        else:
+            telegram_id = int(target)
         ref_code = parts[2]
         promo_code = None if parts[3] == "-" else parts[3]
         name = parts[4]
@@ -174,6 +182,36 @@ async def admin_partner_create(
         text = texts.partner_admin_item(data)
     except (IndexError, ValueError, BillingError):
         text = texts.partner_admin_help()
+    await dashboard.delete_user_message(message)
+    await dashboard.show_from_message(
+        message, message.from_user.id, text, keyboards.admin_panel()
+    )
+
+
+@router.message(Command("partner_delete"))
+async def admin_partner_delete(
+    message: Message,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not _private(message) or not await _is_admin(billing, message.from_user.id):
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    try:
+        result = await billing.admin_delete_partner(message.from_user.id, parts[1])
+        text = (
+            f"✅ Партнёр удалён: <code>{html.escape(str(result['ref_code']))}</code>."
+        )
+    except IndexError:
+        text = texts.partner_admin_help()
+    except BillingError as exc:
+        text = (
+            "⚠️ Партнёра с приглашёнными удалить нельзя. "
+            "Отключите его командой <code>/partner_toggle REF_CODE</code>."
+            if exc.status_code == 409
+            else texts.partner_admin_help()
+        )
     await dashboard.delete_user_message(message)
     await dashboard.show_from_message(
         message, message.from_user.id, text, keyboards.admin_panel()

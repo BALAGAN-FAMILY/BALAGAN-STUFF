@@ -299,9 +299,11 @@ def partner_admin_list(items: list[dict]) -> str:
 def partner_admin_help() -> str:
     return (
         "Команды:\n"
-        "<code>/partner_create TELEGRAM_ID REF_CODE ПРОМО ИМЯ</code>\n"
+        "<code>/partner_create TELEGRAM_ID_ИЛИ_@USERNAME REF_CODE ПРОМО ИМЯ</code>\n"
+        "Для поиска по username пользователь должен сначала запустить бота.\n"
         "Вместо промокода можно указать <code>-</code>.\n"
-        "<code>/partner_toggle REF_CODE</code>"
+        "<code>/partner_toggle REF_CODE</code>\n"
+        "<code>/partner_delete REF_CODE</code> — только если приглашённых ещё нет."
     )
 
 

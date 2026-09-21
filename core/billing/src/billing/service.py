@@ -604,6 +604,30 @@ class BillingService:
         self.session.commit()
         return partner
 
+    def delete_partner(self, ref_code: str) -> str:
+        partner = self.session.scalar(
+            select(Partner)
+            .where(Partner.ref_code == _normalize_ref_code(ref_code))
+            .with_for_update()
+        )
+        if partner is None:
+            raise BillingError("partner not found")
+        referred_customer = self.session.scalar(
+            select(Customer.id).where(Customer.partner_id == partner.id).limit(1)
+        )
+        if referred_customer is not None:
+            raise BillingError("partner has referred users; disable it instead")
+        deleted_ref_code = partner.ref_code
+        self.session.delete(partner)
+        try:
+            self.session.commit()
+        except IntegrityError as exc:
+            self.session.rollback()
+            raise BillingError(
+                "partner has referred users; disable it instead"
+            ) from exc
+        return deleted_ref_code
+
     def partner_for_telegram(self, telegram_id: int) -> Partner | None:
         return self.session.scalar(
             select(Partner).where(Partner.telegram_id == telegram_id)

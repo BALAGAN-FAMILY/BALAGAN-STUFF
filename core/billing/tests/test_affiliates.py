@@ -131,6 +131,30 @@ def test_stats_count_unique_referred_users_only() -> None:
     session.close()
 
 
+def test_partner_can_be_deleted_only_without_referred_users() -> None:
+    session, service = _service()
+    empty = service.create_partner(
+        telegram_id=100,
+        name="Empty",
+        ref_code="empty",
+        promo_code="EMPTY",
+    )
+    assert service.delete_partner("empty") == "empty"
+    assert session.get(type(empty), empty.id) is None
+
+    service.create_partner(
+        telegram_id=200,
+        name="Used",
+        ref_code="used",
+        promo_code="USED",
+    )
+    service.upsert_customer(300, "referred", "Referred", "used")
+    with pytest.raises(BillingError, match="has referred users"):
+        service.delete_partner("used")
+    assert service._partner_by_ref("used").is_active is True
+    session.close()
+
+
 def test_refund_stays_idempotent_without_partner_finance() -> None:
     session, service = _service()
     service.create_partner(

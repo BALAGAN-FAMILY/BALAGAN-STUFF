@@ -102,6 +102,28 @@ async def test_admin_partner_creation_has_no_financial_fields() -> None:
     await client.close()
 
 
+async def test_admin_partner_deletion_carries_actor() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "DELETE"
+        assert request.url.path == "/internal/v1/admin/partners/partner"
+        assert request.headers["X-Actor-Telegram-Id"] == "123456789"
+        return httpx.Response(
+            200,
+            json={"status": "deleted", "ref_code": "partner"},
+        )
+
+    client = BillingClient("https://billing.example", "synthetic-key")
+    await client.http.aclose()
+    client.http = httpx.AsyncClient(
+        base_url="https://billing.example",
+        headers={"X-Service-Key": "synthetic-key"},
+        transport=httpx.MockTransport(handler),
+    )
+    result = await client.admin_delete_partner(123_456_789, "partner")
+    assert result == {"status": "deleted", "ref_code": "partner"}
+    await client.close()
+
+
 async def test_admin_calls_carry_actor_and_do_not_expose_subscription() -> None:
     seen: list[str] = []
 

@@ -101,6 +101,13 @@ class BillingClient:
             json={"is_active": is_active},
         )
 
+    async def admin_delete_partner(self, actor_telegram_id: int, ref_code: str) -> dict:
+        return await self._admin_request(
+            actor_telegram_id,
+            "DELETE",
+            f"/internal/v1/admin/partners/{ref_code}",
+        )
+
     async def admin_discount_promos(self, actor_telegram_id: int) -> list[dict]:
         return await self._admin_request(
             actor_telegram_id, "GET", "/internal/v1/admin/discount-promos"

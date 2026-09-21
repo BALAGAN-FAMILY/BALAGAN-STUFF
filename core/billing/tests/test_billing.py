@@ -854,3 +854,77 @@ def test_discount_promo_admin_api_and_checkout_price() -> None:
     assert order.json()["amount_rubles"] == 225
     assert order.json()["discount_promo_code"] == "API25"
     engine.dispose()
+
+
+def test_admin_partner_delete_endpoint_preserves_referred_history() -> None:
+    engine, sessions, _ = setup_billing()
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://core.example/billing",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        test_payer_ids=[],
+        core_admin_key="core-key",
+    )
+    client = TestClient(create_app(settings, engine=engine, core_client=FakeCore()))
+    with sessions() as session:
+        session.add(
+            Customer(
+                telegram_id=111_111_111,
+                username="admin",
+                full_name="Admin",
+                is_admin=True,
+            )
+        )
+        session.commit()
+    headers = {
+        "X-Service-Key": "service-key",
+        "X-Actor-Telegram-Id": "111111111",
+    }
+    created = client.post(
+        "/internal/v1/admin/partners",
+        headers=headers,
+        json={
+            "telegram_id": 222_222_222,
+            "name": "Partner",
+            "ref_code": "partner",
+            "promo_code": "PARTNER",
+        },
+    )
+    assert created.status_code == 200
+    deleted = client.delete(
+        "/internal/v1/admin/partners/partner",
+        headers=headers,
+    )
+    assert deleted.status_code == 200
+    assert deleted.json() == {"status": "deleted", "ref_code": "partner"}
+
+    client.post(
+        "/internal/v1/admin/partners",
+        headers=headers,
+        json={
+            "telegram_id": 222_222_222,
+            "name": "Partner",
+            "ref_code": "partner",
+            "promo_code": "PARTNER",
+        },
+    )
+    client.post(
+        "/api/v1/customers",
+        headers={"X-Service-Key": "service-key"},
+        json={
+            "telegram_id": 333_333_333,
+            "username": "referred",
+            "full_name": "Referred",
+            "ref_code": "partner",
+        },
+    )
+    blocked = client.delete(
+        "/internal/v1/admin/partners/partner",
+        headers=headers,
+    )
+    assert blocked.status_code == 409
+    assert "disable it instead" in blocked.json()["detail"]
+    engine.dispose()

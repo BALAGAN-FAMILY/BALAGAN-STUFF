@@ -335,6 +335,18 @@ def create_app(
         except BillingError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    @app.delete(
+        "/internal/v1/admin/partners/{ref_code}",
+        dependencies=[Depends(auth), Depends(require_admin_actor)],
+    )
+    def admin_delete_partner(ref_code: str, db: Session = Depends(session)) -> dict:
+        try:
+            deleted_ref_code = BillingService(db, provider).delete_partner(ref_code)
+        except BillingError as exc:
+            status = 404 if str(exc) == "partner not found" else 409
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+        return {"status": "deleted", "ref_code": deleted_ref_code}
+
     @app.post(
         "/internal/v1/admin/discount-promos",
         dependencies=[Depends(auth)],
