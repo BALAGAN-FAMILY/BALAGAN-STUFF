@@ -272,6 +272,21 @@ def test_suspended_or_expired_customer_has_no_copy_button() -> None:
     assert active_subscription_url(active) == active["subscription_url"]
     assert active_subscription_url(suspended) is None
     assert active_subscription_url(expired) is None
+    assert "⌛ Срок подписки истёк" in main_menu_text(expired)
+
+    expired_items = [
+        {
+            "subscription_url": "https://core.example/subscriptions/expired",
+            "status": "active",
+            "plan_code": "reg_m1",
+            "expires_at": "2020-01-01T00:00:00+00:00",
+        }
+    ]
+    assert "⌛ истекла" in subscriptions_list(expired_items)
+    expired_keyboard = subscriptions([{**expired_items[0], "status": "expired"}])
+    assert [button.text for button in expired_keyboard.inline_keyboard[0]] == [
+        "🔄 Продлить подписку 1"
+    ]
 
 
 def test_suspended_subscription_remains_visible_with_stopped_status() -> None:

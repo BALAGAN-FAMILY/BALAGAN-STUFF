@@ -17,7 +17,15 @@ from sqlalchemy.orm import Session
 from .config import Settings, get_settings
 from .core_client import CoreClient
 from .database import Base, create_database_engine, create_session_factory
-from .models import Customer, DiscountPromo, Order, Partner, Plan, Subscription
+from .models import (
+    Customer,
+    DiscountPromo,
+    Order,
+    Partner,
+    Plan,
+    Subscription,
+    now_utc,
+)
 from .plans import seed_plans
 from .provider import PaymentProvider, TestProvider, YooKassaProvider
 from .schemas import (
@@ -37,6 +45,7 @@ from .service import (
     BillingError,
     BillingService,
     PaymentProviderUnavailable,
+    expire_subscriptions,
     process_one_job,
     process_one_pending_payment,
     schedule_expiry_reminders,
@@ -77,6 +86,7 @@ async def _run_worker(
         if clock >= next_reminder_scan:
             next_reminder_scan = clock + 60
             try:
+                await asyncio.to_thread(expire_subscriptions, sessions)
                 await asyncio.to_thread(schedule_expiry_reminders, sessions)
             except Exception:
                 iteration_failed = True
@@ -628,19 +638,41 @@ def _partner(service: BillingService, partner: Partner) -> dict:
 def _customer(customer: Customer, *, include_private: bool = True) -> dict:
     subscriptions = list(customer.__dict__.get("_subscriptions", ()))
     active = [
-        item for item in subscriptions if item.status == "active" and item.expires_at
+        item
+        for item in subscriptions
+        if item.status == "active"
+        and item.expires_at
+        and not _subscription_expired(item)
     ]
     latest_active = max(active, key=lambda item: item.expires_at) if active else None
-    suspended = [item for item in subscriptions if item.status == "suspended"]
+    suspended = [
+        item
+        for item in subscriptions
+        if item.status == "suspended" and not _subscription_expired(item)
+    ]
     latest_suspended = (
         max(suspended, key=lambda item: item.expires_at or item.created_at)
         if suspended
         else None
     )
-    current = latest_active or latest_suspended
-    current_group = active if latest_active else suspended
+    expired = [item for item in subscriptions if _subscription_expired(item)]
+    latest_expired = (
+        max(expired, key=lambda item: item.expires_at or item.created_at)
+        if expired
+        else None
+    )
+    current = latest_active or latest_suspended or latest_expired
+    current_group = (
+        active if latest_active else (suspended if latest_suspended else expired)
+    )
     entitlement_status = (
-        "active" if latest_active else ("suspended" if latest_suspended else "none")
+        "active"
+        if latest_active
+        else (
+            "suspended"
+            if latest_suspended
+            else ("expired" if latest_expired else "none")
+        )
     )
     data = {
         "customer_id": customer.id,
@@ -675,7 +707,7 @@ def _subscription(item: Subscription) -> dict:
     return {
         "subscription_id": item.id,
         "telegram_id": item.telegram_id,
-        "status": item.status,
+        "status": "expired" if _subscription_expired(item) else item.status,
         "plan_code": item.plan_code,
         "subscription_url": item.subscription_url,
         "issued_at": item.issued_at,
@@ -684,3 +716,17 @@ def _subscription(item: Subscription) -> dict:
         "expires_at": item.expires_at,
         "issued_by": item.issued_by,
     }
+
+
+def _subscription_expired(item: Subscription) -> bool:
+    if item.status == "expired":
+        return True
+    if item.status not in {"active", "suspended"}:
+        return False
+    if item.expires_at is None:
+        return False
+    expiry = item.expires_at
+    moment = now_utc()
+    if expiry.tzinfo is None:
+        moment = moment.replace(tzinfo=None)
+    return expiry <= moment

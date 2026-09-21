@@ -24,6 +24,7 @@ from billing.provider import TestProvider
 from billing.repair_redacted_subscriptions import repair_redacted_subscriptions
 from billing.service import (
     BillingService,
+    expire_subscriptions,
     process_one_job,
     schedule_expiry_reminders,
 )
@@ -927,4 +928,61 @@ def test_admin_partner_delete_endpoint_preserves_referred_history() -> None:
     )
     assert blocked.status_code == 409
     assert "disable it instead" in blocked.json()["detail"]
+    engine.dispose()
+
+
+def test_expired_subscription_is_derived_from_expiry_time_in_api() -> None:
+    engine, sessions, _ = setup_billing()
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://core.example/billing",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        test_payer_ids=[],
+        core_admin_key="core-key",
+    )
+    with sessions() as session:
+        customer = Customer(
+            telegram_id=444_444_444,
+            username="expired",
+            full_name="Expired User",
+        )
+        session.add(customer)
+        session.add(
+            Subscription(
+                telegram_id=customer.telegram_id,
+                status="active",
+                plan_code="reg_m1",
+                subscription_url="https://core.example/subscriptions/expired",
+                expires_at=now_utc() - timedelta(minutes=1),
+                issued_by="test",
+            )
+        )
+        session.commit()
+    client = TestClient(create_app(settings, engine=engine, core_client=FakeCore()))
+    headers = {"X-Service-Key": "service-key"}
+
+    customer_response = client.get(
+        "/api/v1/customers/444444444",
+        headers=headers,
+    )
+    subscriptions_response = client.get(
+        "/api/v1/customers/444444444/subscriptions",
+        headers=headers,
+    )
+
+    assert customer_response.status_code == 200
+    assert customer_response.json()["entitlement_status"] == "expired"
+    assert subscriptions_response.status_code == 200
+    assert subscriptions_response.json()[0]["status"] == "expired"
+
+    assert expire_subscriptions(sessions) == 1
+    assert expire_subscriptions(sessions) == 0
+    with sessions() as session:
+        stored = session.scalar(
+            select(Subscription).where(Subscription.telegram_id == 444_444_444)
+        )
+        assert stored is not None and stored.status == "expired"
     engine.dispose()

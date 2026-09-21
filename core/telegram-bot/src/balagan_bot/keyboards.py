@@ -66,7 +66,7 @@ def subscriptions(items: list[dict]) -> InlineKeyboardMarkup:
     for index, item in enumerate(items, start=1):
         row: list[InlineKeyboardButton] = []
         url = item.get("subscription_url")
-        if url:
+        if url and item.get("status") == "active":
             row.append(
                 InlineKeyboardButton(
                     text=f"📋 Скопировать подписку {index}",

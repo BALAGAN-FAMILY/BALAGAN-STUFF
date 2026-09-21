@@ -921,6 +921,27 @@ def schedule_expiry_reminders(
     return created
 
 
+def expire_subscriptions(
+    session_factory: sessionmaker[Session], *, now: datetime | None = None
+) -> int:
+    moment = now or now_utc()
+    with session_factory() as session:
+        expired = (
+            session.query(Subscription)
+            .filter(
+                Subscription.status == "active",
+                Subscription.expires_at.is_not(None),
+                Subscription.expires_at <= moment,
+            )
+            .update(
+                {Subscription.status: "expired"},
+                synchronize_session=False,
+            )
+        )
+        session.commit()
+        return expired
+
+
 def process_one_pending_payment(
     session_factory: sessionmaker[Session],
     provider: PaymentProvider,

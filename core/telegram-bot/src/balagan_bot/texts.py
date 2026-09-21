@@ -54,6 +54,10 @@ def main_menu(customer: dict | None) -> str:
     lines = ["<b>Главное меню</b>", ""]
     if _active(customer):
         lines.extend(["✅ VPN активен", f"Доступ до: <b>{_expiry(customer)}</b>"])
+    elif _expired(customer):
+        lines.extend(
+            ["⌛ Срок подписки истёк", f"Доступ был до: <b>{_expiry(customer)}</b>"]
+        )
     elif customer and customer.get("entitlement_status") == "suspended":
         lines.append("⛔ VPN остановлен администратором")
     else:
@@ -67,13 +71,16 @@ def subscriptions_list(items: list[dict]) -> str:
         return "<b>Мои подписки</b>\n\nПодписок пока нет."
     lines = ["<b>Мои подписки</b>", ""]
     for index, item in enumerate(items, start=1):
+        raw_status = item.get("status")
+        if raw_status == "active" and _date_expired(item.get("expires_at")):
+            raw_status = "expired"
         status = {
             "active": "✅ активна",
             "pending": "⏳ оформляется",
             "suspended": "⛔ остановлена",
             "expired": "⌛ истекла",
             "cancelled": "❌ отменена",
-        }.get(item.get("status"), "—")
+        }.get(raw_status, "—")
         lines.append(
             f"<b>Подписка {index}</b> · {status}\n"
             f"Тариф: <b>{_subscription_plan_label(item.get('plan_code'))}</b>\n"
@@ -423,6 +430,21 @@ def _active(customer: dict | None) -> bool:
     expiry = datetime.fromisoformat(raw_expiry.replace("Z", "+00:00"))
     now = datetime.now(expiry.tzinfo)
     return expiry > now
+
+
+def _expired(customer: dict | None) -> bool:
+    if not customer or not customer.get("subscription_url"):
+        return False
+    return customer.get("entitlement_status") == "expired" or _date_expired(
+        customer.get("entitlement_expires_at")
+    )
+
+
+def _date_expired(raw: str | None) -> bool:
+    if not raw:
+        return False
+    expiry = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    return expiry <= datetime.now(expiry.tzinfo)
 
 
 def _expiry(customer: dict | None) -> str:
