@@ -65,6 +65,24 @@ def test_tariff_buttons_use_billing_prices() -> None:
         "« Выбор тарифа",
     ]
 
+    discounted = plan_buttons(
+        [
+            Plan(
+                "reg_m1",
+                "Регионы · 1 месяц",
+                30,
+                300,
+                "regions",
+                discounted_price_rubles=240,
+                discount_percent=20,
+            )
+        ],
+        access_tier="regions",
+    )
+    assert discounted.inline_keyboard[0][0].text == (
+        "1 месяц · 300 ₽ → 240 ₽ · промо −20%"
+    )
+
 
 def test_public_tariff_ui_does_not_expose_transport_name() -> None:
     regions = Plan("reg_m1", "Регионы · 1 месяц", 30, 300, "regions")

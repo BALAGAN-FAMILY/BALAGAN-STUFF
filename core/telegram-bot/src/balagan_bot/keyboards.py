@@ -325,15 +325,18 @@ def plan_buttons(
     )
     rows: list[list[InlineKeyboardButton]] = []
     for plan in ordered:
-        discount = _discount(plan, ordered)
-        suffix = f" · −{discount}%" if discount else ""
+        promo_price = plan.discounted_price_rubles
+        if promo_price is not None and promo_price < plan.price_rubles:
+            price = f"{plan.price_rubles} ₽ → {promo_price} ₽"
+            suffix = f" · промо −{plan.discount_percent}%"
+        else:
+            price = f"{plan.price_rubles} ₽"
+            duration_discount = _discount(plan, ordered)
+            suffix = f" · −{duration_discount}%" if duration_discount else ""
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=(
-                        f"{_duration_label(plan.duration_days)} · "
-                        f"{plan.price_rubles} ₽{suffix}"
-                    ),
+                    text=f"{_duration_label(plan.duration_days)} · {price}{suffix}",
                     callback_data=f"buy:{plan.code}",
                 )
             ]

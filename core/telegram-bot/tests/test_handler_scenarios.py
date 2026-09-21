@@ -118,7 +118,8 @@ class FakeBilling:
         _ = telegram_id
         return self.customer_data
 
-    async def plans(self) -> list[Plan]:
+    async def plans(self, telegram_id: int | None = None) -> list[Plan]:
+        _ = telegram_id
         return self.plan_data
 
     async def subscriptions(self, telegram_id: int) -> list[dict]:

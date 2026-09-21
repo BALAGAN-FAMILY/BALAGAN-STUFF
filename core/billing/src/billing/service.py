@@ -197,12 +197,16 @@ class BillingService:
             if discount is None:
                 customer.selected_discount_promo_id = None
             else:
-                self._validate_discount_promo(discount, customer)
-                discount_amount = min(
-                    base_amount - 1,
-                    (base_amount * discount.discount_percent + 50) // 100,
-                )
-                amount = base_amount - discount_amount
+                try:
+                    self._validate_discount_promo(discount, customer)
+                except BillingError:
+                    customer.selected_discount_promo_id = None
+                    discount = None
+                else:
+                    discount_amount = _discount_amount(
+                        base_amount, discount.discount_percent
+                    )
+                    amount = base_amount - discount_amount
         order = Order(
             customer_id=customer.id,
             idempotency_key=idempotency_key,
@@ -231,6 +235,46 @@ class BillingService:
             customer.selected_discount_promo_id = None
         self.session.commit()
         return order, self._checkout(order)
+
+    def list_plan_prices(self, telegram_id: int | None = None) -> list[dict]:
+        plans = list(
+            self.session.scalars(
+                select(Plan).where(Plan.active.is_(True)).order_by(Plan.sort_order)
+            )
+        )
+        customer = None
+        discount = None
+        if telegram_id is not None:
+            customer = self.session.scalar(
+                select(Customer).where(Customer.telegram_id == telegram_id)
+            )
+        if customer is not None and customer.selected_discount_promo_id is not None:
+            discount = self.session.get(
+                DiscountPromo, customer.selected_discount_promo_id
+            )
+            if discount is not None:
+                try:
+                    self._validate_discount_promo(discount, customer)
+                except BillingError:
+                    discount = None
+        result = []
+        for plan in plans:
+            item = {
+                "code": plan.code,
+                "display_name": plan.display_name,
+                "access_tier": plan.access_tier,
+                "duration_days": plan.duration_days,
+                "price_rubles": plan.price_rubles,
+                "discounted_price_rubles": None,
+                "discount_percent": None,
+            }
+            if discount is not None:
+                item["discounted_price_rubles"] = plan.price_rubles - _discount_amount(
+                    plan.price_rubles, discount.discount_percent
+                )
+                item["discount_percent"] = discount.discount_percent
+            result.append(item)
+        return result
 
     def _checkout(self, order: Order) -> str | None:
         if order.status != "pending":
@@ -1010,6 +1054,13 @@ def _aware(value: datetime | None) -> datetime | None:
     if value is None:
         return None
     return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def _discount_amount(base_amount: int, discount_percent: int) -> int:
+    return min(
+        base_amount - 1,
+        (base_amount * discount_percent + 50) // 100,
+    )
 
 
 def _normalize_ref_code(value: str) -> str:

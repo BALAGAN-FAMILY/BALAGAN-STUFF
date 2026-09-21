@@ -82,6 +82,38 @@ def test_selected_discount_is_snapshotted_and_reserved_on_order() -> None:
     session.close()
 
 
+def test_plan_prices_preview_selected_discount_and_reset_after_order() -> None:
+    session, service, _ = _service()
+    promo = _promo(service)
+    service.upsert_customer(200, None, None)
+    service.apply_promo_code(200, promo.code)
+
+    discounted = service.list_plan_prices(200)[0]
+    assert discounted["price_rubles"] == 300
+    assert discounted["discounted_price_rubles"] == 240
+    assert discounted["discount_percent"] == 20
+
+    service.create_order(200, "reg_m1", "discount-preview-order")
+
+    ordinary = service.list_plan_prices(200)[0]
+    assert ordinary["price_rubles"] == 300
+    assert ordinary["discounted_price_rubles"] is None
+    assert ordinary["discount_percent"] is None
+
+    service.upsert_customer(201, None, None)
+    service.apply_promo_code(201, promo.code)
+    promo.is_active = False
+    session.commit()
+    unavailable = service.list_plan_prices(201)[0]
+    assert unavailable["discounted_price_rubles"] is None
+    ordinary_order, _ = service.create_order(
+        201, "reg_m1", "unavailable-discount-order"
+    )
+    assert ordinary_order.amount_rubles == 300
+    assert ordinary_order.discount_promo_id is None
+    session.close()
+
+
 def test_discount_is_single_use_per_customer_and_consumed_on_payment() -> None:
     session, service, provider = _service()
     promo = _promo(service)

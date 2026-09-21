@@ -18,6 +18,8 @@ class Plan:
     duration_days: int
     price_rubles: int
     access_tier: str = "regions"
+    discounted_price_rubles: int | None = None
+    discount_percent: int | None = None
 
 
 class BillingClient:
@@ -154,8 +156,9 @@ class BillingClient:
             json=values,
         )
 
-    async def plans(self) -> list[Plan]:
-        data = await self._request("GET", "/api/v1/plans")
+    async def plans(self, telegram_id: int | None = None) -> list[Plan]:
+        params = {"telegram_id": telegram_id} if telegram_id is not None else None
+        data = await self._request("GET", "/api/v1/plans", params=params)
         return [Plan(**item) for item in data]
 
     async def create_order(

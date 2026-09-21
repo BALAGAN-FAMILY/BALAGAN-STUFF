@@ -98,7 +98,7 @@ backend/
 | GET | /api/v1/users/{telegram_id}/subscription | Статус активной подписки |
 | GET | /api/v1/users/{telegram_id}/token | Subscription-токен для Sub Hub |
 | POST | /api/v1/users/{telegram_id}/token/reissue | Перевыпустить subscription-токен |
-| GET | /api/v1/plans | Список активных тарифов |
+| GET | /api/v1/plans | Список активных тарифов; с `telegram_id` включает цену выбранного скидочного промокода |
 | POST | /api/v1/payments/initiate | Создать счёт → Robokassa URL |
 
 ### Internal API (для Provisioner)

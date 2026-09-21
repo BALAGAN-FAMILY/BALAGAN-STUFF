@@ -8,6 +8,7 @@ from balagan_bot.billing_client import BillingClient
 async def test_client_sends_service_key_and_parses_plans() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         assert request.headers["X-Service-Key"] == "synthetic-key"
+        assert request.url.params["telegram_id"] == "123456789"
         return httpx.Response(
             200,
             json=[
@@ -16,6 +17,8 @@ async def test_client_sends_service_key_and_parses_plans() -> None:
                     "display_name": "1 месяц",
                     "duration_days": 30,
                     "price_rubles": 200,
+                    "discounted_price_rubles": 150,
+                    "discount_percent": 25,
                 }
             ],
         )
@@ -27,8 +30,10 @@ async def test_client_sends_service_key_and_parses_plans() -> None:
         headers={"X-Service-Key": "synthetic-key"},
         transport=httpx.MockTransport(handler),
     )
-    plans = await client.plans()
+    plans = await client.plans(123_456_789)
     assert plans[0].price_rubles == 200
+    assert plans[0].discounted_price_rubles == 150
+    assert plans[0].discount_percent == 25
     await client.close()
 
 

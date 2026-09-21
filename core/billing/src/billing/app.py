@@ -22,7 +22,6 @@ from .models import (
     DiscountPromo,
     Order,
     Partner,
-    Plan,
     Subscription,
     now_utc,
 )
@@ -202,19 +201,10 @@ def create_app(
         return service.partner_stats(partner)
 
     @app.get("/api/v1/plans", dependencies=[Depends(auth)])
-    def plans(db: Session = Depends(session)) -> list[dict]:
-        return [
-            {
-                "code": item.code,
-                "display_name": item.display_name,
-                "access_tier": item.access_tier,
-                "duration_days": item.duration_days,
-                "price_rubles": item.price_rubles,
-            }
-            for item in db.scalars(
-                select(Plan).where(Plan.active.is_(True)).order_by(Plan.sort_order)
-            )
-        ]
+    def plans(
+        telegram_id: int | None = None, db: Session = Depends(session)
+    ) -> list[dict]:
+        return BillingService(db, provider).list_plan_prices(telegram_id)
 
     @app.post("/api/v1/orders", dependencies=[Depends(auth)])
     def create_order(request: OrderRequest, db: Session = Depends(session)) -> dict:

@@ -408,7 +408,7 @@ async def callback_tier_plans(
         await call.answer("Тариф не найден", show_alert=True)
         return
     try:
-        items = await billing.plans()
+        items = await billing.plans(call.from_user.id)
     except BillingError:
         await call.answer(texts.error_unavailable(), show_alert=True)
         return
@@ -438,7 +438,7 @@ async def buy(
         return
     plan_code = (call.data or "").split(":", 1)[1]
     try:
-        items = await billing.plans()
+        items = await billing.plans(call.from_user.id)
         plan = next((item for item in items if item.code == plan_code), None)
         if plan is None:
             await call.answer("Тариф не найден", show_alert=True)
