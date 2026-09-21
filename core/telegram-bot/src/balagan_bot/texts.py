@@ -272,9 +272,11 @@ def discount_promo_edit_prompt(data: dict, field: str) -> str:
 def partner_stats(data: dict, bot_username: str) -> str:
     link = f"https://t.me/{bot_username}?start=ref_{data['ref_code']}"
     promo = html.escape(str(data.get("promo_code") or "—"))
+    purchase_total = _whole_rubles(data.get("first_purchase_total_rubles", 0))
     return (
         "🤝 <b>Партнёрская программа</b>\n\n"
-        f"Приведено пользователей: <b>{data['referred_users']}</b>\n\n"
+        f"Приведено пользователей: <b>{data['referred_users']}</b>\n"
+        f"Сумма первых покупок: <b>{purchase_total}</b>\n\n"
         f"Ваша ссылка:\n<code>{html.escape(link)}</code>\n\n"
         f"Промокод: <code>{promo}</code>"
     )
@@ -284,12 +286,14 @@ def partner_admin_item(data: dict) -> str:
     if not data:
         return partner_admin_help()
     state = "включён" if data.get("is_active") else "отключён"
+    purchase_total = _whole_rubles(data.get("first_purchase_total_rubles", 0))
     return (
         f"🤝 <b>{html.escape(str(data.get('name') or 'Партнёр'))}</b>\n"
         f"Код: <code>{html.escape(str(data.get('ref_code') or '—'))}</code>\n"
         f"Промокод: <code>{html.escape(str(data.get('promo_code') or '—'))}</code>\n"
         f"Статус: {state}\n"
-        f"Приведено пользователей: <b>{data.get('referred_users', 0)}</b>"
+        f"Приведено пользователей: <b>{data.get('referred_users', 0)}</b>\n"
+        f"Сумма первых покупок: <b>{purchase_total}</b>"
     )
 
 
@@ -313,6 +317,10 @@ def partner_admin_help() -> str:
         "<code>/partner_toggle REF_CODE</code>\n"
         "<code>/partner_delete REF_CODE</code> — только если приглашённых ещё нет."
     )
+
+
+def _whole_rubles(value: int | str | None) -> str:
+    return f"{int(value or 0):,} ₽".replace(",", " ")
 
 
 def _rubles(kopecks: int) -> str:

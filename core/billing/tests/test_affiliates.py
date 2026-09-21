@@ -107,26 +107,49 @@ def test_partner_promo_is_immutable_and_inactive_partner_is_rejected() -> None:
     session.close()
 
 
-def test_stats_count_unique_referred_users_only() -> None:
+def test_stats_count_users_and_only_their_first_paid_purchase() -> None:
     session, service = _service()
     partner = service.create_partner(
-        telegram_id=100, name="Partner", ref_code="partner", promo_code=None
+        telegram_id=100, name="Partner", ref_code="partner", promo_code="SALE20"
     )
     service.upsert_customer(300, None, None, "partner")
     service.upsert_customer(301, None, None, "partner")
     service.upsert_customer(300, "updated", None, "partner")
+    service.upsert_customer(302, None, None)
 
-    order, _ = service.create_order(300, "m1", "referral-count-order")
-    service.confirm_test_payment(order.id, service.provider.token(order.id))
+    service.create_discount_promo(
+        actor_telegram_id=100,
+        code="SALE20",
+        discount_percent=20,
+        duration_hours=24,
+        max_redemptions=10,
+    )
+    service.apply_promo_code(300, "SALE20")
+    first_order, _ = service.create_order(300, "m1", "first-purchase")
+    service.confirm_test_payment(first_order.id, service.provider.token(first_order.id))
+    renewal, _ = service.create_order(300, "m1", "renewal")
+    service.confirm_test_payment(renewal.id, service.provider.token(renewal.id))
+    second_customer_order, _ = service.create_order(301, "m1", "second-customer")
+    service.confirm_test_payment(
+        second_customer_order.id,
+        service.provider.token(second_customer_order.id),
+    )
+    pre_referral_order, _ = service.create_order(302, "m1", "before-referral")
+    service.confirm_test_payment(
+        pre_referral_order.id,
+        service.provider.token(pre_referral_order.id),
+    )
+    service.apply_promo_code(302, "SALE20")
 
     assert service.partner_stats(partner) == {
         "partner_id": partner.id,
         "telegram_id": 100,
         "name": "Partner",
         "ref_code": "partner",
-        "promo_code": None,
+        "promo_code": "SALE20",
         "is_active": True,
-        "referred_users": 2,
+        "referred_users": 3,
+        "first_purchase_total_rubles": 540,
     }
     session.close()
 

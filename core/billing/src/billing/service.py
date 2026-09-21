@@ -650,6 +650,33 @@ class BillingService:
             self.session.scalar(select(func.count()).select_from(referred.subquery()))
             or 0
         )
+        first_purchase_events = (
+            select(
+                Order.customer_id.label("customer_id"),
+                func.min(PaymentEvent.id).label("event_id"),
+            )
+            .join(PaymentEvent, PaymentEvent.order_id == Order.id)
+            .join(Customer, Customer.id == Order.customer_id)
+            .where(
+                Customer.partner_id == partner.id,
+                Customer.referred_at.is_not(None),
+                PaymentEvent.event_type == "payment.succeeded",
+                PaymentEvent.created_at >= Customer.referred_at,
+            )
+            .group_by(Order.customer_id)
+            .subquery()
+        )
+        first_purchase_total_rubles = (
+            self.session.scalar(
+                select(func.sum(Order.amount_rubles))
+                .join(PaymentEvent, PaymentEvent.order_id == Order.id)
+                .join(
+                    first_purchase_events,
+                    first_purchase_events.c.event_id == PaymentEvent.id,
+                )
+            )
+            or 0
+        )
         return {
             "partner_id": partner.id,
             "telegram_id": partner.telegram_id,
@@ -658,6 +685,7 @@ class BillingService:
             "promo_code": partner.promo_code,
             "is_active": partner.is_active,
             "referred_users": referred_users,
+            "first_purchase_total_rubles": first_purchase_total_rubles,
         }
 
     def _record_event(
