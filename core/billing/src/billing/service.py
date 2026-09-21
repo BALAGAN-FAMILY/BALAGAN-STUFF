@@ -436,6 +436,90 @@ class BillingService:
         )
         return order
 
+    def create_admin_renewal_order(
+        self,
+        telegram_id: int,
+        subscription_id: int,
+        plan_code: str,
+        idempotency_key: str,
+    ) -> Order:
+        customer = self.session.scalar(
+            select(Customer).where(Customer.telegram_id == telegram_id)
+        )
+        if customer is None:
+            raise BillingError("customer not found")
+        previous = self.session.scalar(
+            select(Order).where(
+                Order.customer_id == customer.id,
+                Order.idempotency_key == idempotency_key,
+            )
+        )
+        if previous is not None:
+            return previous
+        subscription = self.session.scalar(
+            select(Subscription)
+            .where(
+                Subscription.id == subscription_id,
+                Subscription.telegram_id == telegram_id,
+            )
+            .with_for_update()
+        )
+        if subscription is None:
+            raise BillingError("subscription not found")
+        if subscription.status not in {"active", "expired"}:
+            raise BillingError("subscription cannot be renewed")
+        if (
+            subscription.core_subscription_id is None
+            or not subscription.subscription_url
+        ):
+            raise BillingError("subscription is not provisioned")
+        plan = self.session.scalar(select(Plan).where(Plan.code == plan_code))
+        if plan is None or not plan.active:
+            raise BillingError("plan not found")
+        current_plan = self.session.scalar(
+            select(Plan).where(Plan.code == subscription.plan_code)
+        )
+        if current_plan is None or current_plan.access_tier != plan.access_tier:
+            raise BillingError("renewal cannot change access tier")
+        reserved_expiries = [
+            _aware(value)
+            for value in self.session.scalars(
+                select(Order.target_expires_at).where(
+                    Order.subscription_id == subscription.id,
+                    Order.operation == "renew",
+                    Order.status.in_(["paid", "provisioning", "retry_wait", "active"]),
+                    Order.target_expires_at.is_not(None),
+                )
+            )
+        ]
+        base = max(
+            [now_utc(), _aware(subscription.expires_at) or now_utc()]
+            + [value for value in reserved_expiries if value is not None]
+        )
+        order = Order(
+            customer_id=customer.id,
+            subscription_id=subscription.id,
+            idempotency_key=idempotency_key,
+            operation="renew",
+            plan_code=plan.code,
+            access_tier=plan.access_tier,
+            duration_days=plan.duration_days,
+            amount_rubles=plan.price_rubles,
+            base_amount_rubles=plan.price_rubles,
+            discount_amount_rubles=0,
+            provider="admin",
+            provider_payment_id=None,
+            target_expires_at=base + timedelta(days=plan.duration_days),
+        )
+        self.session.add(order)
+        self.session.flush()
+        self._mark_paid(
+            order,
+            provider_event_id=f"admin:{order.id}:renewed",
+            event_type="admin.renewed",
+        )
+        return order
+
     def _mark_paid(
         self,
         order: Order,
@@ -456,23 +540,25 @@ class BillingService:
             event_type=event_type,
         )
         moment = now_utc()
-        order.target_expires_at = moment + timedelta(days=order.duration_days)
+        if order.operation != "renew":
+            order.target_expires_at = moment + timedelta(days=order.duration_days)
         order.status = "paid"
         redemption = self.session.scalar(
             select(PromoRedemption).where(PromoRedemption.order_id == order.id)
         )
         if redemption is not None:
             redemption.status = "consumed"
-        subscription = Subscription(
-            telegram_id=customer.telegram_id,
-            status="pending",
-            plan_code=order.plan_code,
-            issued_by="admin" if order.provider == "admin" else order.provider,
-            expires_at=order.target_expires_at,
-        )
-        self.session.add(subscription)
-        self.session.flush()
-        order.subscription_id = subscription.id
+        if order.operation != "renew":
+            subscription = Subscription(
+                telegram_id=customer.telegram_id,
+                status="pending",
+                plan_code=order.plan_code,
+                issued_by="admin" if order.provider == "admin" else order.provider,
+                expires_at=order.target_expires_at,
+            )
+            self.session.add(subscription)
+            self.session.flush()
+            order.subscription_id = subscription.id
         self.session.add(ProvisionJob(order_id=order.id))
         try:
             self.session.commit()
@@ -885,39 +971,70 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
             target = _aware(order.target_expires_at)
             if target is None:
                 raise BillingError("order expiry is unavailable")
-            core_user = core.create_user(
-                order_id=order.id,
-                telegram_id=customer.telegram_id,
-                expires_at=target,
-                access_tier=order.access_tier,
+            previous_expiry = _aware(subscription.expires_at)
+            advances_expiry = previous_expiry is None or target > previous_expiry
+            effective_target = (
+                max(target, previous_expiry) if previous_expiry is not None else target
             )
-            subscription_url = core_user.subscription_url
+            if order.operation == "renew":
+                if subscription.core_subscription_id is None:
+                    raise BillingError("Core subscription link is unavailable")
+                core_user = core.set_entitlement(
+                    subscription_id=subscription.core_subscription_id,
+                    order_id=order.id,
+                    expires_at=effective_target,
+                    access_tier=order.access_tier,
+                )
+                subscription_url = subscription.subscription_url
+            else:
+                core_user = core.create_user(
+                    order_id=order.id,
+                    telegram_id=customer.telegram_id,
+                    expires_at=effective_target,
+                    access_tier=order.access_tier,
+                )
+                subscription_url = core_user.subscription_url
             if not subscription_url or "<stable-token-redacted>" in subscription_url:
                 raise BillingError("customer subscription URL is unavailable")
             subscription.core_subscription_id = core_user.subscription_id
-            subscription.expires_at = target
+            subscription.expires_at = effective_target
             subscription.subscription_url = subscription_url
+            if advances_expiry:
+                subscription.plan_code = order.plan_code
             subscription.issued_at = subscription.issued_at or now_utc()
             subscription.status = "active"
             order.status = "active"
             order.last_error = None
             job.status = "done"
             job.last_error = None
-            session.add(
-                Notification(
-                    telegram_id=customer.telegram_id,
-                    kind="entitlement.active",
-                    payload=json.dumps(
-                        {
-                            "order_id": order.id,
-                            "plan_code": order.plan_code,
-                            "expires_at": target.isoformat(),
-                            "subscription_url": subscription.subscription_url,
-                        },
-                        separators=(",", ":"),
-                    ),
+            payload = json.dumps(
+                {
+                    "order_id": order.id,
+                    "plan_code": order.plan_code,
+                    "expires_at": effective_target.isoformat(),
+                    "subscription_url": subscription.subscription_url,
+                },
+                separators=(",", ":"),
+            )
+            notification = session.scalar(
+                select(Notification).where(
+                    Notification.subscription_id == subscription.id,
+                    Notification.kind == "entitlement.active",
                 )
             )
+            if notification is None:
+                notification = Notification(
+                    subscription_id=subscription.id,
+                    telegram_id=customer.telegram_id,
+                    kind="entitlement.active",
+                    payload=payload,
+                )
+                session.add(notification)
+            else:
+                notification.telegram_id = customer.telegram_id
+                notification.payload = payload
+                notification.status = "pending"
+                notification.available_at = now_utc()
             session.commit()
         except Exception as exc:
             session.rollback()

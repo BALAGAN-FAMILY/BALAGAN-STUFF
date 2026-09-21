@@ -139,6 +139,14 @@ async def test_admin_calls_carry_actor_and_do_not_expose_subscription() -> None:
         if request.url.path.endswith("/grants"):
             assert json.loads(request.content)["actor_telegram_id"] == 123_456_789
             return httpx.Response(200, json={"order_id": "order-1"})
+        if request.url.path.endswith("/renewals"):
+            payload = json.loads(request.content)
+            assert payload["subscription_id"] == 42
+            assert payload["actor_telegram_id"] == 123_456_789
+            return httpx.Response(
+                200,
+                json={"order_id": "order-2", "operation": "renew"},
+            )
         if request.url.path.endswith("/suspend"):
             assert json.loads(request.content) == {"actor_telegram_id": 123_456_789}
             return httpx.Response(200, json={"entitlement_status": "suspended"})
@@ -155,12 +163,20 @@ async def test_admin_calls_carry_actor_and_do_not_expose_subscription() -> None:
         transport=httpx.MockTransport(handler),
     )
     await client.admin_grant(123_456_789, 7_500_000_001, "m1", "admin:request-1")
+    await client.admin_renew(
+        123_456_789,
+        7_500_000_001,
+        42,
+        "reg_m3",
+        "admin:renew-request-1",
+    )
     found = await client.admin_customer(123_456_789, "@tester")
     assert found == {"telegram_id": 7_500_000_001}
     await client.admin_suspend(123_456_789, 7_500_000_001)
     assert (await client.order("order-1"))["status"] == "active"
     assert seen == [
         "/internal/v1/admin/grants",
+        "/internal/v1/admin/renewals",
         "/internal/v1/admin/customers",
         "/internal/v1/admin/customers/7500000001/suspend",
         "/api/v1/orders/order-1",

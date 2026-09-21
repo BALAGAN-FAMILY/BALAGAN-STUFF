@@ -30,6 +30,7 @@ from .provider import PaymentProvider, TestProvider, YooKassaProvider
 from .schemas import (
     AckRequest,
     AdminGrantRequest,
+    AdminRenewRequest,
     AdminSuspendRequest,
     CustomerRequest,
     DiscountPromoCreateRequest,
@@ -445,6 +446,28 @@ def create_app(
         )
         return _order(order, db=db)
 
+    @app.post(
+        "/internal/v1/admin/renewals",
+        dependencies=[Depends(auth)],
+    )
+    def admin_renew(
+        request: AdminRenewRequest,
+        db: Session = Depends(session),
+        actor_telegram_id: int = Depends(require_admin_actor),
+    ) -> dict:
+        if request.actor_telegram_id != actor_telegram_id:
+            raise HTTPException(status_code=403, detail="administrator mismatch")
+        try:
+            order = BillingService(db, provider).create_admin_renewal_order(
+                request.telegram_id,
+                request.subscription_id,
+                request.plan_code,
+                request.idempotency_key,
+            )
+        except BillingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return _order(order, db=db)
+
     @app.get(
         "/internal/v1/admin/stats",
         dependencies=[Depends(auth), Depends(require_admin_actor)],
@@ -593,6 +616,7 @@ def _order(
     return {
         "order_id": order.id,
         "status": order.status,
+        "operation": order.operation,
         "plan_code": order.plan_code,
         "access_tier": order.access_tier,
         "amount_rubles": order.amount_rubles,
@@ -682,6 +706,7 @@ def _customer(customer: Customer, *, include_private: bool = True) -> dict:
     }
     if include_private:
         data["subscription_url"] = current.subscription_url if current else None
+        data["subscriptions"] = [_subscription(item) for item in subscriptions]
     return data
 
 

@@ -366,14 +366,31 @@ def admin_audit(items: list[dict]) -> str:
 
 def admin_grant_result(order: dict) -> str:
     status = order.get("status")
+    renewal = order.get("operation") == "renew"
     if status == "active":
-        heading = "✅ <b>Подписка выдана</b>"
-        detail = "Core подтвердил доступ. Пользователь получит подписку автоматически."
+        heading = (
+            "✅ <b>Подписка продлена</b>"
+            if renewal
+            else "✅ <b>Подписка выдана</b>"
+        )
+        detail = (
+            "Core подтвердил новый срок. Ссылка подписки осталась прежней."
+            if renewal
+            else "Core подтвердил доступ. Пользователь получит подписку автоматически."
+        )
     elif status == "retry_wait":
-        heading = "⚠️ <b>Выдача ожидает повтора</b>"
+        heading = (
+            "⚠️ <b>Продление ожидает повтора</b>"
+            if renewal
+            else "⚠️ <b>Выдача ожидает повтора</b>"
+        )
         detail = "Billing повторит запрос к Core автоматически."
     elif status in {"paid", "provisioning"}:
-        heading = "⏳ <b>Выдача выполняется</b>"
+        heading = (
+            "⏳ <b>Продление выполняется</b>"
+            if renewal
+            else "⏳ <b>Выдача выполняется</b>"
+        )
         detail = "Платёж подтверждён, Billing доводит доступ до Core."
     else:
         heading = "⚠️ <b>Неожиданный статус выдачи</b>"
@@ -471,9 +488,11 @@ def _subscription_plan_label(plan_code: str | None) -> str:
         "std_m1": "Обычный 1 мес",
         "std_m3": "Обычный 3 мес",
         "std_m12": "Обычный 12 мес",
+        "std_m6": "Обычный 6 мес",
         "reg_m1": "Регионы 1 мес",
         "reg_m3": "Регионы 3 мес",
         "reg_m12": "Регионы 12 мес",
+        "reg_m6": "Регионы 6 мес",
     }.get(plan_code, "—")
 
 

@@ -37,11 +37,11 @@ from balagan_bot.texts import payment as payment_text
 def test_tariff_buttons_use_billing_prices() -> None:
     plans = [
         Plan("std_m1", "Обычный · 1 месяц", 30, 200, "standard"),
-        Plan("std_m3", "Обычный · 3 месяца", 90, 510, "standard"),
-        Plan("std_m12", "Обычный · 12 месяцев", 365, 1_920, "standard"),
+        Plan("std_m3", "Обычный · 3 месяца", 90, 540, "standard"),
+        Plan("std_m6", "Обычный · 6 месяцев", 180, 960, "standard"),
         Plan("reg_m1", "Регионы · 1 месяц", 30, 300, "regions"),
-        Plan("reg_m3", "Регионы · 3 месяца", 90, 765, "regions"),
-        Plan("reg_m12", "Регионы · 12 месяцев", 365, 2_880, "regions"),
+        Plan("reg_m3", "Регионы · 3 месяца", 90, 810, "regions"),
+        Plan("reg_m6", "Регионы · 6 месяцев", 180, 1_440, "regions"),
     ]
     first_step = tier_buttons()
     assert [row[0].text for row in first_step.inline_keyboard] == [
@@ -57,14 +57,14 @@ def test_tariff_buttons_use_billing_prices() -> None:
     regions = plan_buttons(plans, access_tier="regions")
     assert [row[0].text for row in standard.inline_keyboard] == [
         "1 месяц · 200 ₽",
-        "3 месяца · 510 ₽ · −15%",
-        "12 месяцев · 1920 ₽ · −20%",
+        "3 месяца · 540 ₽ · −10%",
+        "6 месяцев · 960 ₽ · −20%",
         "« Выбор тарифа",
     ]
     assert [row[0].text for row in regions.inline_keyboard] == [
         "1 месяц · 300 ₽",
-        "3 месяца · 765 ₽ · −15%",
-        "12 месяцев · 2880 ₽ · −20%",
+        "3 месяца · 810 ₽ · −10%",
+        "6 месяцев · 1440 ₽ · −20%",
         "« Выбор тарифа",
     ]
 
@@ -270,6 +270,13 @@ def test_admin_customer_can_copy_private_subscription() -> None:
     button = keyboard.inline_keyboard[0][0]
     assert button.text == "📋 Скопировать подписку пользователя"
     assert button.copy_text is not None
+    callbacks = [
+        item.callback_data
+        for row in keyboard.inline_keyboard
+        for item in row
+        if item.callback_data
+    ]
+    assert "admin:renew_to:123456789" in callbacks
 
 
 def test_active_main_menu_contains_copy_and_renewal_buttons() -> None:

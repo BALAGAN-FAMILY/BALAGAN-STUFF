@@ -79,6 +79,9 @@ class Order(Timestamps, Base):
         ForeignKey("subscriptions.id", ondelete="SET NULL")
     )
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    operation: Mapped[str] = mapped_column(
+        String(16), default="issue", server_default="issue", nullable=False
+    )
     plan_code: Mapped[str] = mapped_column(String(16), nullable=False)
     access_tier: Mapped[str] = mapped_column(String(16), nullable=False)
     duration_days: Mapped[int] = mapped_column(Integer, nullable=False)

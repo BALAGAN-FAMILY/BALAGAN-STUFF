@@ -925,6 +925,136 @@ async def admin_grant_plan(
     await call.answer("Выдача принята")
 
 
+@router.callback_query(F.data.startswith("admin:renew_to:"))
+async def admin_renew_to(
+    call: CallbackQuery,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not await _is_admin(billing, call.from_user.id):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    telegram_id = _telegram_id((call.data or "").rsplit(":", 1)[1])
+    if telegram_id is None:
+        await call.answer("Некорректный Telegram ID", show_alert=True)
+        return
+    try:
+        customer = await _admin_customer(billing, call.from_user.id, str(telegram_id))
+    except BillingError:
+        await call.answer(texts.error_unavailable(), show_alert=True)
+        return
+    subscriptions = [
+        item
+        for item in (customer or {}).get("subscriptions", [])
+        if item.get("status") in {"active", "expired"}
+        and item.get("subscription_url")
+    ]
+    if not subscriptions:
+        await call.answer("Нет подписки, которую можно продлить", show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        "🔄 <b>Выберите подписку для продления</b>",
+        keyboards.admin_renew_subscriptions(telegram_id, subscriptions),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("admin:renew_sub:"))
+async def admin_renew_subscription(
+    call: CallbackQuery,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not await _is_admin(billing, call.from_user.id):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    parts = (call.data or "").split(":")
+    if len(parts) != 5:
+        await call.answer("Некорректная команда продления", show_alert=True)
+        return
+    telegram_id = _telegram_id(parts[2])
+    try:
+        subscription_id = int(parts[3])
+        access_tier = parts[4]
+    except ValueError:
+        await call.answer("Некорректная подписка", show_alert=True)
+        return
+    if telegram_id is None or access_tier not in {"standard", "regions"}:
+        await call.answer("Некорректная подписка", show_alert=True)
+        return
+    try:
+        items = await billing.plans()
+    except BillingError:
+        await call.answer(texts.error_unavailable(), show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        "🔄 <b>Выберите срок продления</b>",
+        keyboards.admin_renew_plans(
+            telegram_id,
+            subscription_id,
+            access_tier,
+            items,
+            uuid.uuid4().hex[:10],
+        ),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("admin:renew_plan:"))
+async def admin_renew_plan(
+    call: CallbackQuery,
+    billing: BillingClient,
+    settings: Settings,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    if not await _is_admin(billing, call.from_user.id):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    parts = (call.data or "").split(":")
+    if len(parts) != 6:
+        await call.answer("Некорректная команда продления", show_alert=True)
+        return
+    telegram_id = _telegram_id(parts[2])
+    try:
+        subscription_id = int(parts[3])
+    except ValueError:
+        await call.answer("Некорректная подписка", show_alert=True)
+        return
+    if telegram_id is None:
+        await call.answer("Некорректный Telegram ID", show_alert=True)
+        return
+    try:
+        order = await billing.admin_renew(
+            call.from_user.id,
+            telegram_id,
+            subscription_id,
+            parts[4],
+            f"admin-renew:{call.from_user.id}:{telegram_id}:{subscription_id}:{parts[5]}",
+        )
+    except BillingError:
+        await call.answer("Не удалось запустить продление", show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.admin_grant_result(order),
+        keyboards.admin_grant_status(order["order_id"]),
+    )
+    await call.answer("Продление принято")
+
+
 @router.callback_query(F.data.startswith("admin:order:"))
 async def admin_grant_status(
     call: CallbackQuery,
@@ -1295,8 +1425,8 @@ async def admin_grant_command(
         await dashboard.show_from_message(
             message,
             user.id,
-            "Использование: /grant telegram_id std_m1|std_m3|std_m12|"
-            "reg_m1|reg_m3|reg_m12",
+            "Использование: /grant telegram_id std_m1|std_m3|std_m6|"
+            "reg_m1|reg_m3|reg_m6",
             keyboards.admin_panel(),
         )
         return
@@ -1324,10 +1454,10 @@ async def admin_grant_command(
     if plan_code not in {
         "std_m1",
         "std_m3",
-        "std_m12",
+        "std_m6",
         "reg_m1",
         "reg_m3",
-        "reg_m12",
+        "reg_m6",
     }:
         await dashboard.show_from_message(
             message, user.id, "Неизвестный тариф", keyboards.admin_panel()

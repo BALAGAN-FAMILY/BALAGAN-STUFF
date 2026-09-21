@@ -216,6 +216,27 @@ class BillingClient:
             },
         )
 
+    async def admin_renew(
+        self,
+        actor_telegram_id: int,
+        telegram_id: int,
+        subscription_id: int,
+        plan_code: str,
+        idempotency_key: str,
+    ) -> dict:
+        return await self._admin_request(
+            actor_telegram_id,
+            "POST",
+            "/internal/v1/admin/renewals",
+            json={
+                "actor_telegram_id": actor_telegram_id,
+                "telegram_id": telegram_id,
+                "subscription_id": subscription_id,
+                "plan_code": plan_code,
+                "idempotency_key": idempotency_key,
+            },
+        )
+
     async def admin_stats(self, actor_telegram_id: int) -> dict:
         return await self._admin_request(
             actor_telegram_id, "GET", "/internal/v1/admin/stats"

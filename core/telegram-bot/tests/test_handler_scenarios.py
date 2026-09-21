@@ -93,11 +93,11 @@ class FakeBilling:
         }
         self.plan_data = [
             Plan("std_m1", "Обычный · 1 месяц", 30, 200, "standard"),
-            Plan("std_m3", "Обычный · 3 месяца", 90, 510, "standard"),
-            Plan("std_m12", "Обычный · 12 месяцев", 365, 1_920, "standard"),
+            Plan("std_m3", "Обычный · 3 месяца", 90, 540, "standard"),
+            Plan("std_m6", "Обычный · 6 месяцев", 180, 960, "standard"),
             Plan("reg_m1", "Регионы · 1 месяц", 30, 300, "regions"),
-            Plan("reg_m3", "Регионы · 3 месяца", 90, 765, "regions"),
-            Plan("reg_m12", "Регионы · 12 месяцев", 365, 2_880, "regions"),
+            Plan("reg_m3", "Регионы · 3 месяца", 90, 810, "regions"),
+            Plan("reg_m6", "Регионы · 6 месяцев", 180, 1_440, "regions"),
         ]
         self.grants = 0
         self.suspensions = 0
@@ -296,8 +296,8 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
     tier_keyboard = dashboard.markups[2]
     assert [row[0].text for row in tier_keyboard.inline_keyboard[:3]] == [
         "1 месяц · 300 ₽",
-        "3 месяца · 765 ₽ · −15%",
-        "12 месяцев · 2880 ₽ · −20%",
+        "3 месяца · 810 ₽ · −10%",
+        "6 месяцев · 1440 ₽ · −20%",
     ]
 
     legacy_my = FakeCall(_callback_message(), "goto:my")
