@@ -61,6 +61,33 @@ def main_only() -> InlineKeyboardMarkup:
     )
 
 
+def partner_details(
+    ref_code: str, promo_code: str | None, bot_username: str
+) -> InlineKeyboardMarkup:
+    link = f"https://t.me/{bot_username}?start=ref_{ref_code}"
+    rows = [
+        [
+            InlineKeyboardButton(
+                text="📋 Скопировать ссылку",
+                copy_text=CopyTextButton(text=link),
+            )
+        ]
+    ]
+    if promo_code:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="📋 Скопировать промокод",
+                    copy_text=CopyTextButton(text=promo_code),
+                )
+            ]
+        )
+    rows.append(
+        [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def subscriptions(items: list[dict]) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     for index, item in enumerate(items, start=1):

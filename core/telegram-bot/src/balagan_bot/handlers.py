@@ -146,12 +146,17 @@ async def partner(
         data = await billing.partner(user.id)
     except BillingError:
         data = None
+    markup = keyboards.main_only()
     if data is None:
         text = "⚠️ Партнёрская программа доступна только зарегистрированным партнёрам."
     else:
         bot = await message.bot.get_me()
-        text = texts.partner_stats(data, bot.username or "")
-    await dashboard.show_from_message(message, user.id, text, keyboards.main_only())
+        bot_username = bot.username or ""
+        text = texts.partner_stats(data, bot_username)
+        markup = keyboards.partner_details(
+            str(data["ref_code"]), data.get("promo_code"), bot_username
+        )
+    await dashboard.show_from_message(message, user.id, text, markup)
 
 
 @router.message(Command("partner_create"))

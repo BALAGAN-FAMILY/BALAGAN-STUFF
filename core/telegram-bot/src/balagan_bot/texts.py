@@ -287,6 +287,7 @@ def partner_admin_item(data: dict) -> str:
     return (
         f"🤝 <b>{html.escape(str(data.get('name') or 'Партнёр'))}</b>\n"
         f"Код: <code>{html.escape(str(data.get('ref_code') or '—'))}</code>\n"
+        f"Промокод: <code>{html.escape(str(data.get('promo_code') or '—'))}</code>\n"
         f"Статус: {state}\n"
         f"Приведено пользователей: <b>{data.get('referred_users', 0)}</b>"
     )

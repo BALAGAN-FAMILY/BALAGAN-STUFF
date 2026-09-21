@@ -7,6 +7,7 @@ from balagan_bot.keyboards import (
     admin_panel,
     apps,
     main_menu,
+    partner_details,
     payment,
     plan_buttons,
     subscription_button,
@@ -21,6 +22,7 @@ from balagan_bot.texts import (
     choose_duration,
     choose_plan,
     partner_admin_help,
+    partner_admin_list,
     partner_stats,
     public_payment_notice,
     subscriptions_list,
@@ -132,6 +134,32 @@ def test_partner_ui_is_referral_counter_only() -> None:
     assert "Комис" not in rendered
     assert "Баланс" not in rendered
     assert "Платеж" not in rendered
+    keyboard = partner_details("partner", "PARTNER", "balagan_vpn_bot")
+    copy_link = keyboard.inline_keyboard[0][0]
+    copy_promo = keyboard.inline_keyboard[1][0]
+    assert copy_link.copy_text.text == (
+        "https://t.me/balagan_vpn_bot?start=ref_partner"
+    )
+    assert copy_promo.copy_text.text == "PARTNER"
+
+    without_promo = partner_details("partner", None, "balagan_vpn_bot")
+    assert [row[0].text for row in without_promo.inline_keyboard] == [
+        "📋 Скопировать ссылку",
+        "« Главное меню",
+    ]
+
+    admin_rendered = partner_admin_list(
+        [
+            {
+                "name": "Партнёр",
+                "ref_code": "partner",
+                "promo_code": "PARTNER",
+                "is_active": True,
+                "referred_users": 7,
+            }
+        ]
+    )
+    assert "Промокод: <code>PARTNER</code>" in admin_rendered
     help_text = partner_admin_help()
     assert "ПРОЦЕНТ" not in help_text
     assert "partner_payout" not in help_text
