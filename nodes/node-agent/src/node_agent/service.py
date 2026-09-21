@@ -400,6 +400,7 @@ class NodeAgentService:
         self.journal.set_metadata("traffic_sequence", str(sequence))
         samples: list[dict[str, Any]] = []
         unavailable: list[str] = []
+        user_ids_by_client_uuid = self.journal.user_ids_by_client_uuid()
         for instance_id in sorted(self.adapters):
             try:
                 raw_samples = await self.adapters[instance_id].traffic()
@@ -407,13 +408,13 @@ class NodeAgentService:
                 unavailable.append(instance_id)
                 continue
             for raw in raw_samples:
-                user_id = raw.get("uuid")
+                client_uuid = raw.get("uuid")
+                user_id = user_ids_by_client_uuid.get(str(client_uuid))
                 upload = raw.get("upload_bytes")
                 download = raw.get("download_bytes")
                 if (
-                    not isinstance(user_id, (str, int))
-                    or isinstance(user_id, bool)
-                    or not str(user_id).isdigit()
+                    user_id is None
+                    or not user_id.isdigit()
                     or int(user_id) < 1
                     or not isinstance(upload, int)
                     or isinstance(upload, bool)

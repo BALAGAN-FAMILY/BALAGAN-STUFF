@@ -34,14 +34,14 @@ class DiscountPromoCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: str = Field(min_length=3, max_length=32)
     discount_percent: int = Field(ge=1, le=99)
-    duration_hours: int = Field(ge=1, le=8_760)
+    duration_hours: int = Field(ge=0, le=8_760)
     max_redemptions: int = Field(ge=1, le=1_000_000)
 
 
 class DiscountPromoUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     discount_percent: int | None = Field(default=None, ge=1, le=99)
-    duration_hours: int | None = Field(default=None, ge=1, le=8_760)
+    duration_hours: int | None = Field(default=None, ge=0, le=8_760)
     max_redemptions: int | None = Field(default=None, ge=1, le=1_000_000)
     is_active: bool | None = None
 

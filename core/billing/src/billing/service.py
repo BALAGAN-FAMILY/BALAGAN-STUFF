@@ -551,7 +551,7 @@ class BillingService:
             code=normalized,
             discount_percent=discount_percent,
             duration_hours=duration_hours,
-            valid_until=now_utc() + timedelta(hours=duration_hours),
+            valid_until=_discount_valid_until(duration_hours),
             max_redemptions=max_redemptions,
             created_by_telegram_id=actor_telegram_id,
         )
@@ -596,7 +596,7 @@ class BillingService:
             promo.discount_percent = discount_percent
         if duration_hours is not None:
             promo.duration_hours = duration_hours
-            promo.valid_until = now_utc() + timedelta(hours=duration_hours)
+            promo.valid_until = _discount_valid_until(duration_hours)
         if max_redemptions is not None:
             promo.max_redemptions = max_redemptions
         if is_active is not None:
@@ -608,7 +608,9 @@ class BillingService:
         self, promo: DiscountPromo, customer: Customer
     ) -> None:
         valid_until = _aware(promo.valid_until)
-        if not promo.is_active or valid_until is None or valid_until <= now_utc():
+        if not promo.is_active or (
+            valid_until is not None and valid_until <= now_utc()
+        ):
             raise BillingError("discount promo is inactive or expired")
         if promo.redemption_count >= promo.max_redemptions:
             raise BillingError("discount promo limit reached")
@@ -1075,3 +1077,7 @@ def _normalize_promo_code(value: str) -> str:
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{2,63}", normalized):
         raise BillingError("invalid promo code")
     return normalized
+
+
+def _discount_valid_until(duration_hours: int) -> datetime | None:
+    return None if duration_hours == 0 else now_utc() + timedelta(hours=duration_hours)

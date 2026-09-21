@@ -215,3 +215,27 @@ def test_admin_can_edit_duration_limit_and_discount() -> None:
     assert updated.max_redemptions == 500
     assert updated.valid_until > before
     session.close()
+
+
+def test_zero_duration_promo_is_permanent_and_can_be_selected() -> None:
+    session, service, _ = _service()
+    promo = _promo(service, duration_hours=0)
+    service.upsert_customer(200, None, None)
+
+    result = service.apply_promo_code(200, promo.code)
+
+    assert promo.duration_hours == 0
+    assert promo.valid_until is None
+    assert result["discount"]["status"] == "selected"
+    session.close()
+
+
+def test_editing_duration_to_zero_makes_existing_promo_permanent() -> None:
+    session, service, _ = _service()
+    promo = _promo(service)
+
+    updated = service.update_discount_promo(promo.id, duration_hours=0)
+
+    assert updated.duration_hours == 0
+    assert updated.valid_until is None
+    session.close()

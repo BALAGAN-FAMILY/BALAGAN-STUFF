@@ -807,7 +807,7 @@ def test_discount_promo_admin_api_and_checkout_price() -> None:
         json={
             "code": "API25",
             "discount_percent": 25,
-            "duration_hours": 24,
+            "duration_hours": 0,
             "max_redemptions": 5,
         },
     )
@@ -818,11 +818,13 @@ def test_discount_promo_admin_api_and_checkout_price() -> None:
         json={
             "code": "API25",
             "discount_percent": 25,
-            "duration_hours": 24,
+            "duration_hours": 0,
             "max_redemptions": 5,
         },
     )
     assert created.status_code == 200
+    assert created.json()["duration_hours"] == 0
+    assert created.json()["valid_until"] is None
     promo_id = created.json()["promo_id"]
     updated = client.patch(
         f"/internal/v1/admin/discount-promos/{promo_id}",

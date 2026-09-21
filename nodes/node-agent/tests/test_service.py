@@ -20,6 +20,7 @@ class FakeAdapter:
         self.instance_id = instance_id
         self.behavior = behavior
         self.calls: list[tuple[str, str]] = []
+        self.traffic_uuid = "unknown-client"
 
     async def health(self) -> dict:
         if self.behavior == "health-failure":
@@ -34,7 +35,7 @@ class FakeAdapter:
             raise AdapterError("DEPENDENCY_UNAVAILABLE", "offline", retryable=True)
         return [
             {
-                "uuid": "1",
+                "uuid": self.traffic_uuid,
                 "upload_bytes": 12,
                 "download_bytes": 34,
             }
@@ -206,12 +207,17 @@ async def test_emitted_messages_match_control_schema(
 
 @pytest.mark.asyncio
 async def test_traffic_report_is_absolute_and_marks_unavailable_inbounds(
-    tmp_path: Path, descriptors
+    tmp_path: Path, descriptors, command_factory
 ) -> None:
     unavailable = descriptors[1].instance_id
-    service, journal, _adapters = _service(
+    service, journal, adapters = _service(
         tmp_path, descriptors, {unavailable: "health-failure"}
     )
+    command = command_factory()
+    accepted = service.accept_command(command)
+    client_uuid = journal.client_uuid(str(command["payload"]["user"]["user_id"]))
+    for adapter in adapters.values():
+        adapter.traffic_uuid = client_uuid
 
     report = await service.traffic_report()
 
@@ -221,4 +227,20 @@ async def test_traffic_report_is_absolute_and_marks_unavailable_inbounds(
     assert {
         item["inbound_instance_id"] for item in report["payload"]["samples"]
     } == {descriptors[0].instance_id, descriptors[2].instance_id}
+    assert {
+        item["user_id"] for item in report["payload"]["samples"]
+    } == {command["payload"]["user"]["user_id"]}
+    assert accepted.acceptance is not None
+    journal.close()
+
+
+@pytest.mark.asyncio
+async def test_traffic_report_ignores_unknown_xray_client_uuid(
+    tmp_path: Path, descriptors
+) -> None:
+    service, journal, _adapters = _service(tmp_path, descriptors)
+
+    report = await service.traffic_report()
+
+    assert report["payload"]["samples"] == []
     journal.close()

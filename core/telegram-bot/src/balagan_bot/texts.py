@@ -236,12 +236,17 @@ def discount_promo_list(items: list[dict]) -> str:
 def discount_promo_item(data: dict, *, created: bool = False) -> str:
     heading = "✅ <b>Промокод создан</b>" if created else "🏷 <b>Промокод</b>"
     state = "включён" if data.get("is_active") else "отключён"
+    permanent = int(data.get("duration_hours") or 0) == 0
+    duration = "бессрочно" if permanent else f"{data['duration_hours']} ч"
+    valid_until = (
+        "бессрочно" if permanent else _format_datetime(data.get("valid_until"))
+    )
     return (
         f"{heading}\n\n"
         f"Код: <code>{html.escape(str(data['code']))}</code>\n"
         f"Скидка: <b>{data['discount_percent']}%</b>\n"
-        f"Срок: <b>{data['duration_hours']} ч</b>\n"
-        f"Действует до: <b>{_format_datetime(data.get('valid_until'))}</b>\n"
+        f"Срок: <b>{duration}</b>\n"
+        f"Действует до: <b>{valid_until}</b>\n"
         f"Использовано: <b>{data['redemption_count']} / "
         f"{data['max_redemptions']}</b>\n"
         f"Статус: <b>{state}</b>"
@@ -254,6 +259,7 @@ def discount_promo_create_prompt(*, error: bool = False) -> str:
         f"{warning}➕ <b>Создание скидочного промокода</b>\n\n"
         "Отправьте одной строкой:\n"
         "<code>КОД СКИДКА_% ЧАСЫ ЛИМИТ</code>\n\n"
+        "<code>0</code> часов — бессрочно.\n"
         "Пример: <code>SALE20 20 48 100</code>"
     )
 
@@ -261,7 +267,7 @@ def discount_promo_create_prompt(*, error: bool = False) -> str:
 def discount_promo_edit_prompt(data: dict, field: str) -> str:
     labels = {
         "discount_percent": "новый процент скидки (1–99)",
-        "duration_hours": "новый срок действия в часах (1–8760)",
+        "duration_hours": "новый срок действия в часах (0 — бессрочно, до 8760)",
         "max_redemptions": "новый общий лимит использований",
     }
     return (

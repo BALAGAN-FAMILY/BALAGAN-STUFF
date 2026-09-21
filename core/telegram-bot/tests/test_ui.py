@@ -21,6 +21,9 @@ from balagan_bot.texts import (
     active_subscription_url,
     choose_duration,
     choose_plan,
+    discount_promo_create_prompt,
+    discount_promo_edit_prompt,
+    discount_promo_item,
     partner_admin_help,
     partner_admin_list,
     partner_stats,
@@ -137,6 +140,27 @@ def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
         "admin:discounts",
         "goto:main",
     }
+
+
+def test_permanent_discount_promo_is_explained_and_rendered() -> None:
+    promo = {
+        "code": "FOREVER",
+        "discount_percent": 20,
+        "duration_hours": 0,
+        "valid_until": None,
+        "redemption_count": 0,
+        "max_redemptions": 100,
+        "is_active": True,
+    }
+
+    rendered = discount_promo_item(promo)
+
+    assert "Срок: <b>бессрочно</b>" in rendered
+    assert "Действует до: <b>бессрочно</b>" in rendered
+    assert "<code>0</code> часов — бессрочно" in discount_promo_create_prompt()
+    assert "0 — бессрочно" in discount_promo_edit_prompt(
+        promo, "duration_hours"
+    )
 
 
 def test_partner_ui_is_referral_counter_only() -> None:

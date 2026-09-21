@@ -186,9 +186,9 @@ class DiscountPromo(Timestamps, Base):
     code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
     discount_percent: Mapped[int] = mapped_column(Integer, nullable=False)
     duration_hours: Mapped[int] = mapped_column(Integer, nullable=False)
-    valid_until: Mapped[datetime] = mapped_column(
+    valid_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
-        nullable=False,
+        nullable=True,
     )
     max_redemptions: Mapped[int] = mapped_column(Integer, nullable=False)
     redemption_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
