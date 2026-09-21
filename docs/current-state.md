@@ -149,6 +149,12 @@ migration `billing_0014`. Production API предлагает сроки 1/3/6 �
 имеют `restart=0`, Billing health, Telegram `getMe`, список тарифов и наличие
 renewal route/button проверены без создания платежа или подписки.
 
+Тем же днём развёрнут commit `b5d9c6e`: партнёрская статистика и админский
+список показывают число уникальных приглашённых с успешной первой оплатой.
+Повторные оплаты и административные выдачи счётчик не увеличивают. Production
+smoke подтвердил поле для всех восьми партнёров, UI-строку «Оплатили», Telegram
+`getMe`, Core health и `restart=0` у Billing и Bot; платежи не создавались.
+
 Production release paths после rollout: Core
 `/opt/balagan/core/releases/20260830-mtls-rotation-v2`, Billing
 `/opt/balagan/billing/releases/20260825-admin-subscriptions-ad0439d`, Telegram Bot
