@@ -138,6 +138,17 @@ Telegram Bot показывает один актуальный экран гл�
 главной карточке, а инструкция содержит копирование подписки и ссылки на Happ и
 Anywhere.
 
+21 сентября развёрнут commit `1ed5649` для Billing и Telegram Bot, применена
+migration `billing_0014`. Production API предлагает сроки 1/3/6 месяцев с
+ценами 200/540/960 ₽ для `standard` и 300/810/1440 ₽ для `regions`; годовые
+планы сохранены в БД неактивными. Админ-панель получила явное продление
+выбранной подписки без смены URL. До rollout создан custom-format dump Billing и
+архив прежнего приложения в
+`/opt/balagan/backups/20260921-six-month-plans-1ed5649`. Контрольные count/hash
+52 существующих subscriptions до и после migration совпали, оба контейнера
+имеют `restart=0`, Billing health, Telegram `getMe`, список тарифов и наличие
+renewal route/button проверены без создания платежа или подписки.
+
 Production release paths после rollout: Core
 `/opt/balagan/core/releases/20260830-mtls-rotation-v2`, Billing
 `/opt/balagan/billing/releases/20260825-admin-subscriptions-ad0439d`, Telegram Bot
