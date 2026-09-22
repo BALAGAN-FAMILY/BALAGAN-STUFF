@@ -46,7 +46,7 @@ def test_tariff_buttons_use_billing_prices() -> None:
     first_step = tier_buttons()
     assert [row[0].text for row in first_step.inline_keyboard] == [
         "⚡ Обычный VPN",
-        "🛡 Для регионов",
+        "🛡 Без границ",
         "« Главное меню",
     ]
     assert [row[0].callback_data for row in first_step.inline_keyboard[:2]] == [
@@ -59,12 +59,14 @@ def test_tariff_buttons_use_billing_prices() -> None:
         "1 месяц · 200 ₽",
         "3 месяца · 540 ₽ · −10%",
         "6 месяцев · 960 ₽ · −20%",
+        "🏷 Ввести промокод",
         "« Выбор тарифа",
     ]
     assert [row[0].text for row in regions.inline_keyboard] == [
         "1 месяц · 300 ₽",
         "3 месяца · 810 ₽ · −10%",
         "6 месяцев · 1440 ₽ · −20%",
+        "🏷 Ввести промокод",
         "« Выбор тарифа",
     ]
 
@@ -341,7 +343,7 @@ def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> Non
     assert "plan_code" not in rendered
     assert "Подписка 1" in rendered
     assert "Тариф: <b>Обычный 3 мес</b>" in rendered
-    assert "Тариф: <b>Регионы 12 мес</b>" in rendered
+    assert "Тариф: <b>Без границ 12 мес</b>" in rendered
     assert "скопировать или продлить подписку" in rendered
 
 

@@ -33,6 +33,8 @@ from balagan_bot.handlers import (
     menu,
     plans,
     promo,
+    promo_entry_finish,
+    promo_entry_start,
     start,
     subscriptions_message,
     support,
@@ -43,12 +45,20 @@ from balagan_bot.handlers import (
 class FakeState:
     def __init__(self) -> None:
         self.value = None
+        self.data: dict = {}
 
     async def clear(self) -> None:
         self.value = None
+        self.data = {}
 
     async def set_state(self, value) -> None:
         self.value = value
+
+    async def update_data(self, **values) -> None:
+        self.data.update(values)
+
+    async def get_data(self) -> dict:
+        return self.data.copy()
 
 
 class FakeDashboard:
@@ -112,7 +122,10 @@ class FakeBilling:
 
     async def apply_promo(self, telegram_id: int, promo_code: str) -> dict:
         self.promos.append((telegram_id, promo_code))
-        return {"status": "applied"}
+        return {
+            "partner_status": "not_found",
+            "discount": {"discount_percent": 15},
+        }
 
     async def customer(self, telegram_id: int) -> dict:
         _ = telegram_id
@@ -284,7 +297,7 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
     await callback_main(call, billing, settings, dashboard, state)
     await callback_plans(call, billing, dashboard)
     tier_call = FakeCall(_callback_message(), "tier:regions")
-    await callback_tier_plans(tier_call, billing, dashboard)
+    await callback_tier_plans(tier_call, billing, dashboard, state)
     await callback_instructions(call, billing, dashboard)
     await callback_faq(call, dashboard)
     await callback_support(call, settings, dashboard)
@@ -299,10 +312,30 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
         "3 месяца · 810 ₽ · −10%",
         "6 месяцев · 1440 ₽ · −20%",
     ]
+    assert tier_keyboard.inline_keyboard[3][0].text == "🏷 Ввести промокод"
 
     legacy_my = FakeCall(_callback_message(), "goto:my")
     await callback_main(legacy_my, billing, settings, dashboard, state)
     assert dashboard.messages[-1][1].startswith("<b>Главное меню")
+
+
+async def test_promo_can_be_entered_from_duration_screen() -> None:
+    billing = FakeBilling()
+    dashboard = FakeDashboard()
+    state = FakeState()
+
+    call = FakeCall(_callback_message(), "promo:enter:regions:buy")
+    await promo_entry_start(call, dashboard, state)
+
+    assert "Введите промокод" in dashboard.messages[-1][1]
+    assert state.data["promo_access_tier"] == "regions"
+
+    await promo_entry_finish(_message("LARIN"), billing, dashboard, state)
+
+    assert billing.promos[-1] == (123_456_789, "LARIN")
+    assert "скидка <b>15%</b>" in dashboard.messages[-1][1]
+    assert "Без границ" in dashboard.messages[-1][1]
+    assert state.value is None
 
 
 async def test_live_payment_is_available_to_public_user_and_can_be_checked() -> None:

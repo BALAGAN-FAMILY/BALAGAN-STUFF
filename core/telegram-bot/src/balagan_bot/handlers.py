@@ -26,6 +26,10 @@ class AdminStates(StatesGroup):
     waiting_discount_promo_edit = State()
 
 
+class PurchaseStates(StatesGroup):
+    waiting_promo = State()
+
+
 def _start_ref_code(text: str | None) -> str | None:
     parts = (text or "").split(maxsplit=1)
     if len(parts) != 2 or not parts[1].startswith("ref_"):
@@ -398,6 +402,7 @@ async def callback_tier_plans(
     call: CallbackQuery,
     billing: BillingClient,
     dashboard: Dashboard,
+    state: FSMContext,
 ) -> None:
     if not isinstance(call.message, Message):
         return
@@ -407,6 +412,7 @@ async def callback_tier_plans(
     if access_tier not in {"standard", "regions"}:
         await call.answer("Тариф не найден", show_alert=True)
         return
+    await state.clear()
     try:
         items = await billing.plans(call.from_user.id)
     except BillingError:
@@ -426,6 +432,91 @@ async def callback_tier_plans(
         ),
     )
     await call.answer()
+
+
+@router.callback_query(F.data.startswith("promo:enter:"))
+async def promo_entry_start(
+    call: CallbackQuery,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    parts = (call.data or "").split(":")
+    if len(parts) != 4 or parts[2] not in {"standard", "regions"}:
+        await call.answer("Тариф не найден", show_alert=True)
+        return
+    access_tier = parts[2]
+    back_to_subscriptions = parts[3] == "renew"
+    await state.set_state(PurchaseStates.waiting_promo)
+    await state.update_data(
+        promo_access_tier=access_tier,
+        promo_back_to_subscriptions=back_to_subscriptions,
+    )
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.promo_entry_prompt(),
+        keyboards.promo_entry_cancel(access_tier, back_to_subscriptions),
+    )
+    await call.answer()
+
+
+@router.message(PurchaseStates.waiting_promo)
+async def promo_entry_finish(
+    message: Message,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    if not _private(message):
+        return
+    user = message.from_user
+    assert user is not None
+    data = await state.get_data()
+    access_tier = str(data.get("promo_access_tier") or "standard")
+    back_to_subscriptions = bool(data.get("promo_back_to_subscriptions"))
+    code = (message.text or "").strip()
+    await dashboard.delete_user_message(message)
+    if not code or len(code) > 64 or any(character.isspace() for character in code):
+        await dashboard.show_from_message(
+            message,
+            user.id,
+            texts.promo_entry_prompt(error=True),
+            keyboards.promo_entry_cancel(access_tier, back_to_subscriptions),
+        )
+        return
+    try:
+        result = await billing.apply_promo(user.id, code)
+        discount = result.get("discount")
+        if not discount:
+            raise BillingError("discount promo not found")
+        items = await billing.plans(user.id)
+    except BillingError:
+        await dashboard.show_from_message(
+            message,
+            user.id,
+            texts.promo_entry_prompt(error=True),
+            keyboards.promo_entry_cancel(access_tier, back_to_subscriptions),
+        )
+        return
+    await state.clear()
+    await dashboard.show_from_message(
+        message,
+        user.id,
+        texts.choose_duration(
+            access_tier,
+            notice=(
+                f"✅ Промокод применён: скидка "
+                f"<b>{int(discount['discount_percent'])}%</b>."
+            ),
+        ),
+        keyboards.plan_buttons(
+            items,
+            access_tier=access_tier,
+            back_to_subscriptions=back_to_subscriptions,
+        ),
+    )
 
 
 @router.callback_query(F.data.startswith("buy:"))
