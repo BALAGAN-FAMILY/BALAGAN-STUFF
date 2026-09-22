@@ -11,6 +11,12 @@
 Прежний origin-hostname `core.balaganet.site` остаётся доступным: уже
 импортированные ссылки продолжают обновляться без повторного подключения.
 
+Production rollout применил `billing_0015`: все 57 сохранённых на момент
+проверки ссылок используют CDN-hostname, а 50 уникальных token fragments
+сохранены. Core и Billing отвечают на healthcheck с `restart=0`; выборочный
+старый origin URL продолжает возвращать подписку. Доступность CDN edge остаётся
+ответственностью внешнего CDN-провайдера и проверяется отдельно от Core.
+
 ## Независимые подписки с сентября 2026
 
 Core хранит одну строку `users` на Telegram account и несколько независимых
@@ -38,7 +44,7 @@ canary-развёртывания, проверки клиентом Happ, вк�
 
 Секреты, IP-адреса, приватные inventory, клиентские URI и пути панели в Git не
 записываются. Core application слушает `127.0.0.1:8080`, Billing —
-`127.0.0.1:8090`, PostgreSQL — только loopback. Telegram Bot работает через
+`127.0.0.1:18090`, PostgreSQL — только loopback. Telegram Bot работает через
 long polling и не открывает входящий порт.
 
 В production развёрнут счётчик уникально приведённых пользователей на release
@@ -390,7 +396,7 @@ systemctl is-active balagan-core nginx postgresql
 systemctl is-active balagan-billing balagan-telegram-bot
 systemctl status balagan-core-healthcheck.timer balagan-core-backup.timer
 curl --fail http://127.0.0.1:8080/health
-curl --fail http://127.0.0.1:8090/health
+curl --fail http://127.0.0.1:18090/health
 ```
 
 На canary node:
