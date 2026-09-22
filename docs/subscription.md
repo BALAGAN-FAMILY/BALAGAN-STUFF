@@ -6,6 +6,16 @@
 GET /subscriptions/{stable_token}
 ```
 
+Публичная каноническая ссылка выдаётся через CDN:
+`https://core-cdn.balaganet.site/subscriptions/{stable_token}`. CDN передаёт
+запрос на Core, поэтому содержимое, заголовки Happ и проверка срока остаются
+динамическими. Каждый пользователь сохраняет собственный неизменный
+`stable_token`.
+
+Origin `https://core.balaganet.site/subscriptions/{stable_token}` продолжает
+обслуживаться для обратной совместимости с уже импортированными ссылками. Смена
+публичного hostname не ротирует токен и не изменяет VPN-конфигурации.
+
 Core читает только опубликованные `client_configs`, расшифровывает opaque URI
 непосредственно перед ответом и возвращает обычный `text/plain` список. VPN
 параметры создаёт Node Agent через локальные inbound adapters; Core их не
