@@ -234,7 +234,7 @@ def test_instructions_cover_purchase_import_and_mobile_profile() -> None:
     assert "1. В разделе «💳 Оплата»" in INSTRUCTIONS
     assert "Happ или Anywhere" in INSTRUCTIONS
     assert "вставьте ссылку из буфера обмена" in INSTRUCTIONS
-    assert "профиль «Белые списки»" in INSTRUCTIONS
+    assert "профиль «Обход»" in INSTRUCTIONS
     assert "Мой VPN" not in INSTRUCTIONS
     assert "Hiddify" not in INSTRUCTIONS
 
