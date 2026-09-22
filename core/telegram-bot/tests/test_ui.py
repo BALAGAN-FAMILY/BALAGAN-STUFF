@@ -115,6 +115,7 @@ def test_main_menu_and_expiry_format() -> None:
     assert "🌐 Мой VPN" not in labels
     assert "📱 Инструкция" in labels
     assert "❔ FAQ" not in labels
+    assert "📋 Подписки" not in labels
     expiry = datetime(2026, 12, 1, tzinfo=UTC).isoformat()
     assert _date(expiry) == "01.12.2026"
 
@@ -289,12 +290,16 @@ def test_active_main_menu_contains_copy_and_renewal_buttons() -> None:
     keyboard = main_menu(
         subscription_url="https://core.example/subscriptions/secret",
         renewal_tier="regions",
+        subscription_count=1,
     )
     copy_button, renewal_button = keyboard.inline_keyboard[0]
     assert copy_button.text == "📋 Скопировать подписку"
     assert copy_button.copy_text is not None
     assert renewal_button.text == "🔄 Продлить подписку"
     assert renewal_button.callback_data == "renew:regions"
+    assert "📋 Подписки" not in [
+        button.text for row in keyboard.inline_keyboard for button in row
+    ]
 
     renewal_terms = plan_buttons(
         [Plan("reg_m1", "Регионы · 1 месяц", 30, 300, "regions")],
@@ -314,6 +319,11 @@ def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> Non
         "entitlement_expires_at": (datetime.now(UTC) + timedelta(days=30)).isoformat(),
     }
     assert active_subscription_url(customer) is None
+    menu = main_menu(renewal_tier="regions", subscription_count=2)
+    menu_labels = [button.text for row in menu.inline_keyboard for button in row]
+    assert "📋 Подписки" in menu_labels
+    assert "📋 Скопировать подписку" not in menu_labels
+    assert "🔄 Продлить подписку" not in menu_labels
     items = [
         {
             "subscription_url": "https://core.example/subscriptions/one",

@@ -63,10 +63,14 @@ async def _admin_customer(
 
 
 def _main_keyboard(customer: dict | None):
+    subscription_count = int(customer.get("subscription_count") or 0) if customer else 0
+    if subscription_count == 0 and customer and customer.get("subscription_url"):
+        subscription_count = 1
     return keyboards.main_menu(
         is_admin=_admin(customer),
         subscription_url=texts.active_subscription_url(customer),
         renewal_tier=customer.get("access_tier") if customer else None,
+        subscription_count=subscription_count,
     )
 
 

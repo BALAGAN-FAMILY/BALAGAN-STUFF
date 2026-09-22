@@ -17,9 +17,10 @@ def main_menu(
     is_admin: bool = False,
     subscription_url: str | None = None,
     renewal_tier: str | None = None,
+    subscription_count: int = 0,
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
-    if subscription_url:
+    if subscription_count == 1 and subscription_url:
         rows.append(
             [
                 InlineKeyboardButton(
@@ -32,13 +33,25 @@ def main_menu(
                 ),
             ]
         )
-    rows.extend(
-        [
+    elif subscription_count == 1 and renewal_tier:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="🔄 Продлить подписку",
+                    callback_data=_renewal_callback(renewal_tier),
+                )
+            ]
+        )
+    if subscription_count > 1:
+        rows.append(
             [
                 InlineKeyboardButton(
                     text="📋 Подписки", callback_data="goto:subscriptions"
-                ),
-            ],
+                )
+            ]
+        )
+    rows.extend(
+        [
             [
                 InlineKeyboardButton(text="💳 Оплата", callback_data="goto:buy"),
                 InlineKeyboardButton(text="📱 Инструкция", callback_data="goto:help"),
