@@ -61,12 +61,39 @@ def main_only() -> InlineKeyboardMarkup:
     )
 
 
+def partner_details(
+    ref_code: str, promo_code: str | None, bot_username: str
+) -> InlineKeyboardMarkup:
+    link = f"https://t.me/{bot_username}?start=ref_{ref_code}"
+    rows = [
+        [
+            InlineKeyboardButton(
+                text="📋 Скопировать ссылку",
+                copy_text=CopyTextButton(text=link),
+            )
+        ]
+    ]
+    if promo_code:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="📋 Скопировать промокод",
+                    copy_text=CopyTextButton(text=promo_code),
+                )
+            ]
+        )
+    rows.append(
+        [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def subscriptions(items: list[dict]) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     for index, item in enumerate(items, start=1):
         row: list[InlineKeyboardButton] = []
         url = item.get("subscription_url")
-        if url:
+        if url and item.get("status") == "active":
             row.append(
                 InlineKeyboardButton(
                     text=f"📋 Скопировать подписку {index}",
@@ -110,6 +137,7 @@ def admin_panel() -> InlineKeyboardMarkup:
                 InlineKeyboardButton(
                     text="🤝 Партнёры", callback_data="admin:partners"
                 ),
+                InlineKeyboardButton(text="🏷 Скидки", callback_data="admin:discounts"),
             ],
             [
                 InlineKeyboardButton(
@@ -120,6 +148,71 @@ def admin_panel() -> InlineKeyboardMarkup:
                 ),
             ],
             [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")],
+        ]
+    )
+
+
+def admin_discount_promos(items: list[dict]) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=(
+                    f"{'✅' if item.get('is_active') else '⛔'} "
+                    f"{item['code']} · {item['discount_percent']}%"
+                ),
+                callback_data=f"admin:dp:{item['promo_id']}",
+            )
+        ]
+        for item in items[:20]
+    ]
+    rows.extend(
+        [
+            [InlineKeyboardButton(text="➕ Создать", callback_data="admin:dpc")],
+            [InlineKeyboardButton(text="🛠 Админ-панель", callback_data="admin:menu")],
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_discount_promo(promo: dict) -> InlineKeyboardMarkup:
+    promo_id = promo["promo_id"]
+    toggle = "⛔ Отключить" if promo.get("is_active") else "✅ Включить"
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✏️ Скидка %",
+                    callback_data=f"admin:dpe:{promo_id}:discount_percent",
+                ),
+                InlineKeyboardButton(
+                    text="⏱ Срок, ч",
+                    callback_data=f"admin:dpe:{promo_id}:duration_hours",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🔢 Лимит",
+                    callback_data=f"admin:dpe:{promo_id}:max_redemptions",
+                ),
+                InlineKeyboardButton(
+                    text=toggle, callback_data=f"admin:dpt:{promo_id}"
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="« К промокодам",
+                    callback_data="admin:discounts",
+                )
+            ],
+        ]
+    )
+
+
+def admin_discount_cancel(promo_id: int | None = None) -> InlineKeyboardMarkup:
+    callback = f"admin:dp:{promo_id}" if promo_id is not None else "admin:discounts"
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="« Отмена", callback_data=callback)]
         ]
     )
 
@@ -145,6 +238,12 @@ def admin_customer(
                     callback_data=f"admin:grant_to:{telegram_id}",
                 ),
                 InlineKeyboardButton(
+                    text="🔄 Продлить",
+                    callback_data=f"admin:renew_to:{telegram_id}",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
                     text="⛔ Остановить доступ",
                     callback_data=f"admin:suspend_confirm:{telegram_id}",
                 ),
@@ -168,6 +267,57 @@ def admin_plans(
             )
         ]
         for plan in sorted(plans, key=lambda item: item.duration_days)
+    ]
+    rows.append(
+        [InlineKeyboardButton(text="🛠 Админ-панель", callback_data="admin:menu")]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_renew_subscriptions(
+    telegram_id: int, subscriptions: list[dict]
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for item in subscriptions:
+        plan_code = str(item.get("plan_code") or "")
+        tier = "regions" if plan_code.startswith("reg_") else "standard"
+        expiry = str(item.get("expires_at") or "—")[:10]
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"#{item['subscription_id']} · {plan_code} · до {expiry}",
+                    callback_data=(
+                        f"admin:renew_sub:{telegram_id}:"
+                        f"{item['subscription_id']}:{tier}"
+                    ),
+                )
+            ]
+        )
+    rows.append(
+        [InlineKeyboardButton(text="🛠 Админ-панель", callback_data="admin:menu")]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_renew_plans(
+    telegram_id: int,
+    subscription_id: int,
+    access_tier: str,
+    plans: list[Plan],
+    token: str,
+) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=f"{plan.display_name} · {plan.price_rubles} ₽",
+                callback_data=(
+                    f"admin:renew_plan:{telegram_id}:{subscription_id}:"
+                    f"{plan.code}:{token}"
+                ),
+            )
+        ]
+        for plan in sorted(plans, key=lambda item: item.duration_days)
+        if plan.access_tier == access_tier
     ]
     rows.append(
         [InlineKeyboardButton(text="🛠 Админ-панель", callback_data="admin:menu")]
@@ -232,15 +382,18 @@ def plan_buttons(
     )
     rows: list[list[InlineKeyboardButton]] = []
     for plan in ordered:
-        discount = _discount(plan, ordered)
-        suffix = f" · −{discount}%" if discount else ""
+        promo_price = plan.discounted_price_rubles
+        if promo_price is not None and promo_price < plan.price_rubles:
+            price = f"{plan.price_rubles} ₽ → {promo_price} ₽"
+            suffix = f" · промо −{plan.discount_percent}%"
+        else:
+            price = f"{plan.price_rubles} ₽"
+            duration_discount = _discount(plan, ordered)
+            suffix = f" · −{duration_discount}%" if duration_discount else ""
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=(
-                        f"{_duration_label(plan.duration_days)} · "
-                        f"{plan.price_rubles} ₽{suffix}"
-                    ),
+                    text=f"{_duration_label(plan.duration_days)} · {price}{suffix}",
                     callback_data=f"buy:{plan.code}",
                 )
             ]
@@ -336,6 +489,7 @@ def _duration_label(duration_days: int) -> str:
     return {
         30: "1 месяц",
         90: "3 месяца",
+        180: "6 месяцев",
         365: "12 месяцев",
     }.get(duration_days, f"{duration_days} дней")
 
@@ -351,7 +505,7 @@ def _discount(plan: Plan, plans: list[Plan]) -> int:
     )
     if base is None or base.code == plan.code:
         return 0
-    months = {30: 1, 90: 3, 365: 12}.get(plan.duration_days)
+    months = {30: 1, 90: 3, 180: 6, 365: 12}.get(plan.duration_days)
     if months is None:
         months = max(1, round(plan.duration_days / 30))
     full_price = base.price_rubles * months

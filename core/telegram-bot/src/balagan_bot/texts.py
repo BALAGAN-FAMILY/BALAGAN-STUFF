@@ -54,6 +54,10 @@ def main_menu(customer: dict | None) -> str:
     lines = ["<b>Главное меню</b>", ""]
     if _active(customer):
         lines.extend(["✅ VPN активен", f"Доступ до: <b>{_expiry(customer)}</b>"])
+    elif _expired(customer):
+        lines.extend(
+            ["⌛ Срок подписки истёк", f"Доступ был до: <b>{_expiry(customer)}</b>"]
+        )
     elif customer and customer.get("entitlement_status") == "suspended":
         lines.append("⛔ VPN остановлен администратором")
     else:
@@ -67,13 +71,16 @@ def subscriptions_list(items: list[dict]) -> str:
         return "<b>Мои подписки</b>\n\nПодписок пока нет."
     lines = ["<b>Мои подписки</b>", ""]
     for index, item in enumerate(items, start=1):
+        raw_status = item.get("status")
+        if raw_status == "active" and _date_expired(item.get("expires_at")):
+            raw_status = "expired"
         status = {
             "active": "✅ активна",
             "pending": "⏳ оформляется",
             "suspended": "⛔ остановлена",
             "expired": "⌛ истекла",
             "cancelled": "❌ отменена",
-        }.get(item.get("status"), "—")
+        }.get(raw_status, "—")
         lines.append(
             f"<b>Подписка {index}</b> · {status}\n"
             f"Тариф: <b>{_subscription_plan_label(item.get('plan_code'))}</b>\n"
@@ -113,11 +120,22 @@ def choose_duration(access_tier: str) -> str:
     )
 
 
-def payment(plan: Plan) -> str:
-    monthly = plan.price_rubles / max(plan.duration_days / 30, 1)
+def payment(plan: Plan, order: dict | None = None) -> str:
+    amount = int((order or {}).get("amount_rubles", plan.price_rubles))
+    base_amount = int((order or {}).get("base_amount_rubles", plan.price_rubles))
+    discount = int((order or {}).get("discount_amount_rubles", 0))
+    promo_code = (order or {}).get("discount_promo_code")
+    monthly = amount / max(plan.duration_days / 30, 1)
+    price = f"Стоимость: <b>{amount} ₽</b>"
+    if discount > 0:
+        price = (
+            f"Стоимость: <s>{base_amount} ₽</s> <b>{amount} ₽</b>\n"
+            f"Промокод: <code>{html.escape(str(promo_code or '—'))}</code> · "
+            f"скидка {discount} ₽"
+        )
     return (
         f"<b>BALAGAN — {html.escape(plan.display_name)}</b>\n\n"
-        f"Стоимость: <b>{plan.price_rubles} ₽</b>\n"
+        f"{price}\n"
         f"Период: {plan.duration_days} дней · примерно {monthly:.0f} ₽/мес.\n\n"
         f"{_plan_description(plan)}\n\n"
         "Нажмите «Перейти к оплате». Платёж откроется на защищённой странице "
@@ -204,12 +222,67 @@ def admin_menu() -> str:
     return "🛠 <b>Админ-панель</b>\n\nВыберите действие."
 
 
+def discount_promo_list(items: list[dict]) -> str:
+    if not items:
+        return "🏷 <b>Скидочные промокоды</b>\n\nПромокодов пока нет. Нажмите «Создать»."
+    active = sum(1 for item in items if item.get("is_active"))
+    return (
+        "🏷 <b>Скидочные промокоды</b>\n\n"
+        f"Всего: <b>{len(items)}</b> · включено: <b>{active}</b>\n\n"
+        "Выберите промокод для просмотра и редактирования."
+    )
+
+
+def discount_promo_item(data: dict, *, created: bool = False) -> str:
+    heading = "✅ <b>Промокод создан</b>" if created else "🏷 <b>Промокод</b>"
+    state = "включён" if data.get("is_active") else "отключён"
+    permanent = int(data.get("duration_hours") or 0) == 0
+    duration = "бессрочно" if permanent else f"{data['duration_hours']} ч"
+    valid_until = (
+        "бессрочно" if permanent else _format_datetime(data.get("valid_until"))
+    )
+    return (
+        f"{heading}\n\n"
+        f"Код: <code>{html.escape(str(data['code']))}</code>\n"
+        f"Скидка: <b>{data['discount_percent']}%</b>\n"
+        f"Срок: <b>{duration}</b>\n"
+        f"Действует до: <b>{valid_until}</b>\n"
+        f"Использовано: <b>{data['redemption_count']} / "
+        f"{data['max_redemptions']}</b>\n"
+        f"Статус: <b>{state}</b>"
+    )
+
+
+def discount_promo_create_prompt(*, error: bool = False) -> str:
+    warning = "⚠️ Данные не приняты.\n\n" if error else ""
+    return (
+        f"{warning}➕ <b>Создание скидочного промокода</b>\n\n"
+        "Отправьте одной строкой:\n"
+        "<code>КОД СКИДКА_% ЧАСЫ ЛИМИТ</code>\n\n"
+        "<code>0</code> часов — бессрочно.\n"
+        "Пример: <code>SALE20 20 48 100</code>"
+    )
+
+
+def discount_promo_edit_prompt(data: dict, field: str) -> str:
+    labels = {
+        "discount_percent": "новый процент скидки (1–99)",
+        "duration_hours": "новый срок действия в часах (0 — бессрочно, до 8760)",
+        "max_redemptions": "новый общий лимит использований",
+    }
+    return (
+        f"🏷 <code>{html.escape(str(data['code']))}</code>\n\nОтправьте {labels[field]}."
+    )
+
+
 def partner_stats(data: dict, bot_username: str) -> str:
     link = f"https://t.me/{bot_username}?start=ref_{data['ref_code']}"
     promo = html.escape(str(data.get("promo_code") or "—"))
+    purchase_total = _whole_rubles(data.get("first_purchase_total_rubles", 0))
     return (
         "🤝 <b>Партнёрская программа</b>\n\n"
-        f"Приведено пользователей: <b>{data['referred_users']}</b>\n\n"
+        f"Приведено пользователей: <b>{data['referred_users']}</b>\n"
+        f"Сумма первых покупок: <b>{purchase_total}</b>\n\n"
         f"Ваша ссылка:\n<code>{html.escape(link)}</code>\n\n"
         f"Промокод: <code>{promo}</code>"
     )
@@ -219,11 +292,14 @@ def partner_admin_item(data: dict) -> str:
     if not data:
         return partner_admin_help()
     state = "включён" if data.get("is_active") else "отключён"
+    purchase_total = _whole_rubles(data.get("first_purchase_total_rubles", 0))
     return (
         f"🤝 <b>{html.escape(str(data.get('name') or 'Партнёр'))}</b>\n"
         f"Код: <code>{html.escape(str(data.get('ref_code') or '—'))}</code>\n"
+        f"Промокод: <code>{html.escape(str(data.get('promo_code') or '—'))}</code>\n"
         f"Статус: {state}\n"
-        f"Приведено пользователей: <b>{data.get('referred_users', 0)}</b>"
+        f"Приведено пользователей: <b>{data.get('referred_users', 0)}</b>\n"
+        f"Сумма первых покупок: <b>{purchase_total}</b>"
     )
 
 
@@ -241,10 +317,16 @@ def partner_admin_list(items: list[dict]) -> str:
 def partner_admin_help() -> str:
     return (
         "Команды:\n"
-        "<code>/partner_create TELEGRAM_ID REF_CODE ПРОМО ИМЯ</code>\n"
+        "<code>/partner_create TELEGRAM_ID_ИЛИ_@USERNAME REF_CODE ПРОМО ИМЯ</code>\n"
+        "Для поиска по username пользователь должен сначала запустить бота.\n"
         "Вместо промокода можно указать <code>-</code>.\n"
-        "<code>/partner_toggle REF_CODE</code>"
+        "<code>/partner_toggle REF_CODE</code>\n"
+        "<code>/partner_delete REF_CODE</code> — только если приглашённых ещё нет."
     )
+
+
+def _whole_rubles(value: int | str | None) -> str:
+    return f"{int(value or 0):,} ₽".replace(",", " ")
 
 
 def _rubles(kopecks: int) -> str:
@@ -284,14 +366,31 @@ def admin_audit(items: list[dict]) -> str:
 
 def admin_grant_result(order: dict) -> str:
     status = order.get("status")
+    renewal = order.get("operation") == "renew"
     if status == "active":
-        heading = "✅ <b>Подписка выдана</b>"
-        detail = "Core подтвердил доступ. Пользователь получит подписку автоматически."
+        heading = (
+            "✅ <b>Подписка продлена</b>"
+            if renewal
+            else "✅ <b>Подписка выдана</b>"
+        )
+        detail = (
+            "Core подтвердил новый срок. Ссылка подписки осталась прежней."
+            if renewal
+            else "Core подтвердил доступ. Пользователь получит подписку автоматически."
+        )
     elif status == "retry_wait":
-        heading = "⚠️ <b>Выдача ожидает повтора</b>"
+        heading = (
+            "⚠️ <b>Продление ожидает повтора</b>"
+            if renewal
+            else "⚠️ <b>Выдача ожидает повтора</b>"
+        )
         detail = "Billing повторит запрос к Core автоматически."
     elif status in {"paid", "provisioning"}:
-        heading = "⏳ <b>Выдача выполняется</b>"
+        heading = (
+            "⏳ <b>Продление выполняется</b>"
+            if renewal
+            else "⏳ <b>Выдача выполняется</b>"
+        )
         detail = "Платёж подтверждён, Billing доводит доступ до Core."
     else:
         heading = "⚠️ <b>Неожиданный статус выдачи</b>"
@@ -365,6 +464,21 @@ def _active(customer: dict | None) -> bool:
     return expiry > now
 
 
+def _expired(customer: dict | None) -> bool:
+    if not customer or not customer.get("subscription_url"):
+        return False
+    return customer.get("entitlement_status") == "expired" or _date_expired(
+        customer.get("entitlement_expires_at")
+    )
+
+
+def _date_expired(raw: str | None) -> bool:
+    if not raw:
+        return False
+    expiry = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    return expiry <= datetime.now(expiry.tzinfo)
+
+
 def _expiry(customer: dict | None) -> str:
     return _format_date(customer.get("entitlement_expires_at") if customer else None)
 
@@ -374,9 +488,11 @@ def _subscription_plan_label(plan_code: str | None) -> str:
         "std_m1": "Обычный 1 мес",
         "std_m3": "Обычный 3 мес",
         "std_m12": "Обычный 12 мес",
+        "std_m6": "Обычный 6 мес",
         "reg_m1": "Регионы 1 мес",
         "reg_m3": "Регионы 3 мес",
         "reg_m12": "Регионы 12 мес",
+        "reg_m6": "Регионы 6 мес",
     }.get(plan_code, "—")
 
 

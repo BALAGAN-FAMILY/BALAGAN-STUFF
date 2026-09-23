@@ -62,6 +62,9 @@ class Customer(Timestamps, Base):
     )
     first_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     referred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    selected_discount_promo_id: Mapped[int | None] = mapped_column(
+        ForeignKey("discount_promos.id", ondelete="SET NULL")
+    )
 
 
 class Order(Timestamps, Base):
@@ -76,10 +79,20 @@ class Order(Timestamps, Base):
         ForeignKey("subscriptions.id", ondelete="SET NULL")
     )
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    operation: Mapped[str] = mapped_column(
+        String(16), default="issue", server_default="issue", nullable=False
+    )
     plan_code: Mapped[str] = mapped_column(String(16), nullable=False)
     access_tier: Mapped[str] = mapped_column(String(16), nullable=False)
     duration_days: Mapped[int] = mapped_column(Integer, nullable=False)
     amount_rubles: Mapped[int] = mapped_column(Integer, nullable=False)
+    base_amount_rubles: Mapped[int] = mapped_column(Integer, nullable=False)
+    discount_amount_rubles: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False
+    )
+    discount_promo_id: Mapped[int | None] = mapped_column(
+        ForeignKey("discount_promos.id", ondelete="SET NULL")
+    )
     currency: Mapped[str] = mapped_column(String(3), default="RUB", nullable=False)
     provider: Mapped[str] = mapped_column(String(32), nullable=False)
     provider_payment_id: Mapped[str | None] = mapped_column(String(128), unique=True)
@@ -167,3 +180,40 @@ class Partner(Timestamps, Base):
     ref_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     promo_code: Mapped[str | None] = mapped_column(String(64), unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class DiscountPromo(Timestamps, Base):
+    __tablename__ = "discount_promos"
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    discount_percent: Mapped[int] = mapped_column(Integer, nullable=False)
+    duration_hours: Mapped[int] = mapped_column(Integer, nullable=False)
+    valid_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    max_redemptions: Mapped[int] = mapped_column(Integer, nullable=False)
+    redemption_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_by_telegram_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class PromoRedemption(Timestamps, Base):
+    __tablename__ = "promo_redemptions"
+    __table_args__ = (
+        UniqueConstraint("order_id"),
+        Index("ix_promo_redemptions_customer", "promo_id", "customer_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    promo_id: Mapped[int] = mapped_column(
+        ForeignKey("discount_promos.id", ondelete="RESTRICT"), nullable=False
+    )
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("customers.id", ondelete="CASCADE"), nullable=False
+    )
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(16), default="reserved", nullable=False)

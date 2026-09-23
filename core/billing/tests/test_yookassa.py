@@ -253,7 +253,7 @@ def test_admin_grant_does_not_create_external_payment() -> None:
         service = BillingService(session, provider)
         customer = service.upsert_customer(123456789, None, None)
         order = service.create_admin_grant_order(
-            customer.telegram_id, "reg_m12", "admin-grant-live-1"
+            customer.telegram_id, "reg_m6", "admin-grant-live-1"
         )
         assert order.provider == "admin"
         assert order.status == "paid"

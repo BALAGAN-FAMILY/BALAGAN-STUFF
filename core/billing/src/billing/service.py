@@ -11,11 +11,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from .core_client import CoreClient
 from .models import (
     Customer,
+    DiscountPromo,
     Notification,
     Order,
     Partner,
     PaymentEvent,
     Plan,
+    PromoRedemption,
     ProvisionJob,
     Subscription,
     now_utc,
@@ -114,11 +116,59 @@ class BillingService:
         self.session.commit()
         return True
 
+    def apply_promo_code(self, telegram_id: int, promo_code: str) -> dict:
+        customer = self.session.scalar(
+            select(Customer)
+            .where(Customer.telegram_id == telegram_id)
+            .with_for_update()
+        )
+        if customer is None:
+            raise BillingError("customer not found")
+        normalized = _normalize_promo_code(promo_code)
+        partner = self.session.scalar(
+            select(Partner).where(
+                Partner.promo_code == normalized, Partner.is_active.is_(True)
+            )
+        )
+        partner_status = "not_found"
+        if partner is not None:
+            if customer.partner_id is None and partner.telegram_id != telegram_id:
+                customer.partner_id = partner.id
+                customer.referred_at = now_utc()
+                partner_status = "applied"
+            else:
+                partner_status = "already_attributed"
+
+        discount = self.session.scalar(
+            select(DiscountPromo).where(DiscountPromo.code == normalized)
+        )
+        discount_data = None
+        if discount is not None:
+            try:
+                self._validate_discount_promo(discount, customer)
+            except BillingError:
+                if partner is None:
+                    raise
+            else:
+                customer.selected_discount_promo_id = discount.id
+                discount_data = {
+                    "status": "selected",
+                    "code": discount.code,
+                    "discount_percent": discount.discount_percent,
+                    "valid_until": discount.valid_until,
+                }
+        if partner is None and discount is None:
+            raise BillingError("promo code not found")
+        self.session.commit()
+        return {"partner_status": partner_status, "discount": discount_data}
+
     def create_order(
         self, telegram_id: int, plan_code: str, idempotency_key: str
     ) -> tuple[Order, str | None]:
         customer = self.session.scalar(
-            select(Customer).where(Customer.telegram_id == telegram_id)
+            select(Customer)
+            .where(Customer.telegram_id == telegram_id)
+            .with_for_update()
         )
         if customer is None:
             raise BillingError("customer not found")
@@ -134,19 +184,97 @@ class BillingService:
         if plan is None or not plan.active:
             raise BillingError("plan not found")
         self._ensure_tier_can_be_purchased(customer, plan.access_tier)
+        base_amount = plan.price_rubles
+        amount = base_amount
+        discount_amount = 0
+        discount: DiscountPromo | None = None
+        if customer.selected_discount_promo_id is not None:
+            discount = self.session.scalar(
+                select(DiscountPromo)
+                .where(DiscountPromo.id == customer.selected_discount_promo_id)
+                .with_for_update()
+            )
+            if discount is None:
+                customer.selected_discount_promo_id = None
+            else:
+                try:
+                    self._validate_discount_promo(discount, customer)
+                except BillingError:
+                    customer.selected_discount_promo_id = None
+                    discount = None
+                else:
+                    discount_amount = _discount_amount(
+                        base_amount, discount.discount_percent
+                    )
+                    amount = base_amount - discount_amount
         order = Order(
             customer_id=customer.id,
             idempotency_key=idempotency_key,
             plan_code=plan.code,
             access_tier=plan.access_tier,
             duration_days=plan.duration_days,
-            amount_rubles=plan.price_rubles,
+            amount_rubles=amount,
+            base_amount_rubles=base_amount,
+            discount_amount_rubles=discount_amount,
+            discount_promo_id=discount.id if discount else None,
             provider=self.provider.name,
             provider_payment_id=None,
         )
         self.session.add(order)
+        self.session.flush()
+        if discount is not None:
+            self.session.add(
+                PromoRedemption(
+                    promo_id=discount.id,
+                    customer_id=customer.id,
+                    order_id=order.id,
+                    status="reserved",
+                )
+            )
+            discount.redemption_count += 1
+            customer.selected_discount_promo_id = None
         self.session.commit()
         return order, self._checkout(order)
+
+    def list_plan_prices(self, telegram_id: int | None = None) -> list[dict]:
+        plans = list(
+            self.session.scalars(
+                select(Plan).where(Plan.active.is_(True)).order_by(Plan.sort_order)
+            )
+        )
+        customer = None
+        discount = None
+        if telegram_id is not None:
+            customer = self.session.scalar(
+                select(Customer).where(Customer.telegram_id == telegram_id)
+            )
+        if customer is not None and customer.selected_discount_promo_id is not None:
+            discount = self.session.get(
+                DiscountPromo, customer.selected_discount_promo_id
+            )
+            if discount is not None:
+                try:
+                    self._validate_discount_promo(discount, customer)
+                except BillingError:
+                    discount = None
+        result = []
+        for plan in plans:
+            item = {
+                "code": plan.code,
+                "display_name": plan.display_name,
+                "access_tier": plan.access_tier,
+                "duration_days": plan.duration_days,
+                "price_rubles": plan.price_rubles,
+                "discounted_price_rubles": None,
+                "discount_percent": None,
+            }
+            if discount is not None:
+                item["discounted_price_rubles"] = plan.price_rubles - _discount_amount(
+                    plan.price_rubles, discount.discount_percent
+                )
+                item["discount_percent"] = discount.discount_percent
+            result.append(item)
+        return result
 
     def _checkout(self, order: Order) -> str | None:
         if order.status != "pending":
@@ -226,6 +354,7 @@ class BillingService:
         if payment.status == "canceled":
             if order.status == "pending":
                 order.status = "canceled"
+                self._release_discount_reservation(order)
                 self._record_event(
                     order,
                     provider_event_id=f"{payment.payment_id}:canceled",
@@ -293,6 +422,8 @@ class BillingService:
             access_tier=plan.access_tier,
             duration_days=plan.duration_days,
             amount_rubles=plan.price_rubles,
+            base_amount_rubles=plan.price_rubles,
+            discount_amount_rubles=0,
             provider="admin",
             provider_payment_id=None,
         )
@@ -302,6 +433,90 @@ class BillingService:
             order,
             provider_event_id=f"admin:{order.id}:granted",
             event_type="admin.granted",
+        )
+        return order
+
+    def create_admin_renewal_order(
+        self,
+        telegram_id: int,
+        subscription_id: int,
+        plan_code: str,
+        idempotency_key: str,
+    ) -> Order:
+        customer = self.session.scalar(
+            select(Customer).where(Customer.telegram_id == telegram_id)
+        )
+        if customer is None:
+            raise BillingError("customer not found")
+        previous = self.session.scalar(
+            select(Order).where(
+                Order.customer_id == customer.id,
+                Order.idempotency_key == idempotency_key,
+            )
+        )
+        if previous is not None:
+            return previous
+        subscription = self.session.scalar(
+            select(Subscription)
+            .where(
+                Subscription.id == subscription_id,
+                Subscription.telegram_id == telegram_id,
+            )
+            .with_for_update()
+        )
+        if subscription is None:
+            raise BillingError("subscription not found")
+        if subscription.status not in {"active", "expired"}:
+            raise BillingError("subscription cannot be renewed")
+        if (
+            subscription.core_subscription_id is None
+            or not subscription.subscription_url
+        ):
+            raise BillingError("subscription is not provisioned")
+        plan = self.session.scalar(select(Plan).where(Plan.code == plan_code))
+        if plan is None or not plan.active:
+            raise BillingError("plan not found")
+        current_plan = self.session.scalar(
+            select(Plan).where(Plan.code == subscription.plan_code)
+        )
+        if current_plan is None or current_plan.access_tier != plan.access_tier:
+            raise BillingError("renewal cannot change access tier")
+        reserved_expiries = [
+            _aware(value)
+            for value in self.session.scalars(
+                select(Order.target_expires_at).where(
+                    Order.subscription_id == subscription.id,
+                    Order.operation == "renew",
+                    Order.status.in_(["paid", "provisioning", "retry_wait", "active"]),
+                    Order.target_expires_at.is_not(None),
+                )
+            )
+        ]
+        base = max(
+            [now_utc(), _aware(subscription.expires_at) or now_utc()]
+            + [value for value in reserved_expiries if value is not None]
+        )
+        order = Order(
+            customer_id=customer.id,
+            subscription_id=subscription.id,
+            idempotency_key=idempotency_key,
+            operation="renew",
+            plan_code=plan.code,
+            access_tier=plan.access_tier,
+            duration_days=plan.duration_days,
+            amount_rubles=plan.price_rubles,
+            base_amount_rubles=plan.price_rubles,
+            discount_amount_rubles=0,
+            provider="admin",
+            provider_payment_id=None,
+            target_expires_at=base + timedelta(days=plan.duration_days),
+        )
+        self.session.add(order)
+        self.session.flush()
+        self._mark_paid(
+            order,
+            provider_event_id=f"admin:{order.id}:renewed",
+            event_type="admin.renewed",
         )
         return order
 
@@ -325,18 +540,25 @@ class BillingService:
             event_type=event_type,
         )
         moment = now_utc()
-        order.target_expires_at = moment + timedelta(days=order.duration_days)
+        if order.operation != "renew":
+            order.target_expires_at = moment + timedelta(days=order.duration_days)
         order.status = "paid"
-        subscription = Subscription(
-            telegram_id=customer.telegram_id,
-            status="pending",
-            plan_code=order.plan_code,
-            issued_by="admin" if order.provider == "admin" else order.provider,
-            expires_at=order.target_expires_at,
+        redemption = self.session.scalar(
+            select(PromoRedemption).where(PromoRedemption.order_id == order.id)
         )
-        self.session.add(subscription)
-        self.session.flush()
-        order.subscription_id = subscription.id
+        if redemption is not None:
+            redemption.status = "consumed"
+        if order.operation != "renew":
+            subscription = Subscription(
+                telegram_id=customer.telegram_id,
+                status="pending",
+                plan_code=order.plan_code,
+                issued_by="admin" if order.provider == "admin" else order.provider,
+                expires_at=order.target_expires_at,
+            )
+            self.session.add(subscription)
+            self.session.flush()
+            order.subscription_id = subscription.id
         self.session.add(ProvisionJob(order_id=order.id))
         try:
             self.session.commit()
@@ -401,11 +623,142 @@ class BillingService:
             ) from exc
         return partner
 
+    def create_discount_promo(
+        self,
+        *,
+        actor_telegram_id: int,
+        code: str,
+        discount_percent: int,
+        duration_hours: int,
+        max_redemptions: int,
+    ) -> DiscountPromo:
+        normalized = _normalize_promo_code(code)
+        promo = DiscountPromo(
+            code=normalized,
+            discount_percent=discount_percent,
+            duration_hours=duration_hours,
+            valid_until=_discount_valid_until(duration_hours),
+            max_redemptions=max_redemptions,
+            created_by_telegram_id=actor_telegram_id,
+        )
+        self.session.add(promo)
+        try:
+            self.session.commit()
+        except IntegrityError as exc:
+            self.session.rollback()
+            raise BillingError("discount promo code already exists") from exc
+        return promo
+
+    def list_discount_promos(self) -> list[DiscountPromo]:
+        return list(
+            self.session.scalars(
+                select(DiscountPromo).order_by(DiscountPromo.created_at.desc())
+            )
+        )
+
+    def discount_promo(self, promo_id: int) -> DiscountPromo:
+        promo = self.session.get(DiscountPromo, promo_id)
+        if promo is None:
+            raise BillingError("discount promo not found")
+        return promo
+
+    def update_discount_promo(
+        self,
+        promo_id: int,
+        *,
+        discount_percent: int | None = None,
+        duration_hours: int | None = None,
+        max_redemptions: int | None = None,
+        is_active: bool | None = None,
+    ) -> DiscountPromo:
+        promo = self.session.scalar(
+            select(DiscountPromo).where(DiscountPromo.id == promo_id).with_for_update()
+        )
+        if promo is None:
+            raise BillingError("discount promo not found")
+        if max_redemptions is not None and max_redemptions < promo.redemption_count:
+            raise BillingError("limit cannot be lower than current usage")
+        if discount_percent is not None:
+            promo.discount_percent = discount_percent
+        if duration_hours is not None:
+            promo.duration_hours = duration_hours
+            promo.valid_until = _discount_valid_until(duration_hours)
+        if max_redemptions is not None:
+            promo.max_redemptions = max_redemptions
+        if is_active is not None:
+            promo.is_active = is_active
+        self.session.commit()
+        return promo
+
+    def _validate_discount_promo(
+        self, promo: DiscountPromo, customer: Customer
+    ) -> None:
+        valid_until = _aware(promo.valid_until)
+        if not promo.is_active or (
+            valid_until is not None and valid_until <= now_utc()
+        ):
+            raise BillingError("discount promo is inactive or expired")
+        if promo.redemption_count >= promo.max_redemptions:
+            raise BillingError("discount promo limit reached")
+        previous = self.session.scalar(
+            select(PromoRedemption.id).where(
+                PromoRedemption.promo_id == promo.id,
+                PromoRedemption.customer_id == customer.id,
+                PromoRedemption.status.in_(["reserved", "consumed"]),
+            )
+        )
+        if previous is not None:
+            raise BillingError("discount promo was already used")
+
+    def _release_discount_reservation(self, order: Order) -> None:
+        redemption = self.session.scalar(
+            select(PromoRedemption)
+            .where(
+                PromoRedemption.order_id == order.id,
+                PromoRedemption.status == "reserved",
+            )
+            .with_for_update()
+        )
+        if redemption is None:
+            return
+        promo = self.session.scalar(
+            select(DiscountPromo)
+            .where(DiscountPromo.id == redemption.promo_id)
+            .with_for_update()
+        )
+        redemption.status = "released"
+        if promo is not None:
+            promo.redemption_count = max(0, promo.redemption_count - 1)
+
     def set_partner_active(self, ref_code: str, is_active: bool) -> Partner:
         partner = self._partner_by_ref(ref_code)
         partner.is_active = is_active
         self.session.commit()
         return partner
+
+    def delete_partner(self, ref_code: str) -> str:
+        partner = self.session.scalar(
+            select(Partner)
+            .where(Partner.ref_code == _normalize_ref_code(ref_code))
+            .with_for_update()
+        )
+        if partner is None:
+            raise BillingError("partner not found")
+        referred_customer = self.session.scalar(
+            select(Customer.id).where(Customer.partner_id == partner.id).limit(1)
+        )
+        if referred_customer is not None:
+            raise BillingError("partner has referred users; disable it instead")
+        deleted_ref_code = partner.ref_code
+        self.session.delete(partner)
+        try:
+            self.session.commit()
+        except IntegrityError as exc:
+            self.session.rollback()
+            raise BillingError(
+                "partner has referred users; disable it instead"
+            ) from exc
+        return deleted_ref_code
 
     def partner_for_telegram(self, telegram_id: int) -> Partner | None:
         return self.session.scalar(
@@ -429,6 +782,33 @@ class BillingService:
             self.session.scalar(select(func.count()).select_from(referred.subquery()))
             or 0
         )
+        first_purchase_events = (
+            select(
+                Order.customer_id.label("customer_id"),
+                func.min(PaymentEvent.id).label("event_id"),
+            )
+            .join(PaymentEvent, PaymentEvent.order_id == Order.id)
+            .join(Customer, Customer.id == Order.customer_id)
+            .where(
+                Customer.partner_id == partner.id,
+                Customer.referred_at.is_not(None),
+                PaymentEvent.event_type == "payment.succeeded",
+                PaymentEvent.created_at >= Customer.referred_at,
+            )
+            .group_by(Order.customer_id)
+            .subquery()
+        )
+        first_purchase_total_rubles = (
+            self.session.scalar(
+                select(func.sum(Order.amount_rubles))
+                .join(PaymentEvent, PaymentEvent.order_id == Order.id)
+                .join(
+                    first_purchase_events,
+                    first_purchase_events.c.event_id == PaymentEvent.id,
+                )
+            )
+            or 0
+        )
         return {
             "partner_id": partner.id,
             "telegram_id": partner.telegram_id,
@@ -437,6 +817,7 @@ class BillingService:
             "promo_code": partner.promo_code,
             "is_active": partner.is_active,
             "referred_users": referred_users,
+            "first_purchase_total_rubles": first_purchase_total_rubles,
         }
 
     def _record_event(
@@ -590,39 +971,70 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
             target = _aware(order.target_expires_at)
             if target is None:
                 raise BillingError("order expiry is unavailable")
-            core_user = core.create_user(
-                order_id=order.id,
-                telegram_id=customer.telegram_id,
-                expires_at=target,
-                access_tier=order.access_tier,
+            previous_expiry = _aware(subscription.expires_at)
+            advances_expiry = previous_expiry is None or target > previous_expiry
+            effective_target = (
+                max(target, previous_expiry) if previous_expiry is not None else target
             )
-            subscription_url = core_user.subscription_url
+            if order.operation == "renew":
+                if subscription.core_subscription_id is None:
+                    raise BillingError("Core subscription link is unavailable")
+                core_user = core.set_entitlement(
+                    subscription_id=subscription.core_subscription_id,
+                    order_id=order.id,
+                    expires_at=effective_target,
+                    access_tier=order.access_tier,
+                )
+                subscription_url = subscription.subscription_url
+            else:
+                core_user = core.create_user(
+                    order_id=order.id,
+                    telegram_id=customer.telegram_id,
+                    expires_at=effective_target,
+                    access_tier=order.access_tier,
+                )
+                subscription_url = core_user.subscription_url
             if not subscription_url or "<stable-token-redacted>" in subscription_url:
                 raise BillingError("customer subscription URL is unavailable")
             subscription.core_subscription_id = core_user.subscription_id
-            subscription.expires_at = target
+            subscription.expires_at = effective_target
             subscription.subscription_url = subscription_url
+            if advances_expiry:
+                subscription.plan_code = order.plan_code
             subscription.issued_at = subscription.issued_at or now_utc()
             subscription.status = "active"
             order.status = "active"
             order.last_error = None
             job.status = "done"
             job.last_error = None
-            session.add(
-                Notification(
-                    telegram_id=customer.telegram_id,
-                    kind="entitlement.active",
-                    payload=json.dumps(
-                        {
-                            "order_id": order.id,
-                            "plan_code": order.plan_code,
-                            "expires_at": target.isoformat(),
-                            "subscription_url": subscription.subscription_url,
-                        },
-                        separators=(",", ":"),
-                    ),
+            payload = json.dumps(
+                {
+                    "order_id": order.id,
+                    "plan_code": order.plan_code,
+                    "expires_at": effective_target.isoformat(),
+                    "subscription_url": subscription.subscription_url,
+                },
+                separators=(",", ":"),
+            )
+            notification = session.scalar(
+                select(Notification).where(
+                    Notification.subscription_id == subscription.id,
+                    Notification.kind == "entitlement.active",
                 )
             )
+            if notification is None:
+                notification = Notification(
+                    subscription_id=subscription.id,
+                    telegram_id=customer.telegram_id,
+                    kind="entitlement.active",
+                    payload=payload,
+                )
+                session.add(notification)
+            else:
+                notification.telegram_id = customer.telegram_id
+                notification.payload = payload
+                notification.status = "pending"
+                notification.available_at = now_utc()
             session.commit()
         except Exception as exc:
             session.rollback()
@@ -700,6 +1112,27 @@ def schedule_expiry_reminders(
     return created
 
 
+def expire_subscriptions(
+    session_factory: sessionmaker[Session], *, now: datetime | None = None
+) -> int:
+    moment = now or now_utc()
+    with session_factory() as session:
+        expired = (
+            session.query(Subscription)
+            .filter(
+                Subscription.status == "active",
+                Subscription.expires_at.is_not(None),
+                Subscription.expires_at <= moment,
+            )
+            .update(
+                {Subscription.status: "expired"},
+                synchronize_session=False,
+            )
+        )
+        session.commit()
+        return expired
+
+
 def process_one_pending_payment(
     session_factory: sessionmaker[Session],
     provider: PaymentProvider,
@@ -742,6 +1175,13 @@ def _aware(value: datetime | None) -> datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
+def _discount_amount(base_amount: int, discount_percent: int) -> int:
+    return min(
+        base_amount - 1,
+        (base_amount * discount_percent + 50) // 100,
+    )
+
+
 def _normalize_ref_code(value: str) -> str:
     normalized = value.strip().lower()
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{2,63}", normalized):
@@ -754,3 +1194,7 @@ def _normalize_promo_code(value: str) -> str:
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{2,63}", normalized):
         raise BillingError("invalid promo code")
     return normalized
+
+
+def _discount_valid_until(duration_hours: int) -> datetime | None:
+    return None if duration_hours == 0 else now_utc() + timedelta(hours=duration_hours)

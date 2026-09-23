@@ -5,8 +5,10 @@ PostgreSQL 16 на Core Server. Доступна только на `127.0.0.1:54
 
 > Актуальный production runtime использует также отдельную БД
 > `balagan_billing`. Её таблица `partners` и поля атрибуции `customers` описаны
-> в `docs/affiliate.md` и migrations `billing_0005`–`billing_0006`. Этот раздел ниже сохраняет
-> историческую схему старого Backend.
+> в `docs/affiliate.md`, а скидочные промокоды и снимок цены order — в
+> `core/billing/DATA_MODEL.md`. Актуальные изменения вводятся миграциями Billing,
+> включая `billing_0012`; раздел ниже сохраняет историческую схему старого
+> Backend.
 
 ### Актуальная таблица `inbound_instances` в production Core
 

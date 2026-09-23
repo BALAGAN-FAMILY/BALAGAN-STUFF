@@ -4,6 +4,13 @@ Billing также является source of truth партнёрской пр�
 `billing_0005`, неизменяемая атрибуция customers, recurring rewards, refund и
 payout journal. Полный контракт описан в `docs/affiliate.md`.
 
+Billing также управляет скидочными промокодами независимо от партнёрской
+программы. Администратор создаёт их в Telegram-панели, задаёт процент, срок в
+часах и лимит; срок `0` означает бессрочный промокод. Order хранит исходную
+цену, скидку и итоговую сумму. Применение
+резервируется при создании order, фиксируется после оплаты и освобождается при
+отмене.
+
 Независимый Billing API для Telegram UI: тарифы, durable orders, payment events,
 provisioning retry и notification outbox. Он обращается к Core только по HTTP и
 не импортирует его код.
@@ -81,6 +88,11 @@ Core audit log с actor Telegram ID. Полная subscription URL не возв
 создаёт customer, а повтор одного idempotency key не создаёт второй job или
 вторую запись аудита. Панель читает фактический order status через закрытые
 service-key endpoints.
+
+Партнёра можно удалить через admin API, пока у него нет привязанных customers.
+При наличии приглашённых удаление возвращает конфликт: для прекращения новых
+привязок используется отключение партнёра. Telegram-команда создания принимает
+как числовой Telegram ID, так и `@username` уже зарегистрированного customer.
 
 Suspend не удаляет billing subscription: запись получает статус `suspended`,
 но сохраняет оплаченный срок, тариф и стабильную subscription URL. Публичная

@@ -17,14 +17,24 @@ from sqlalchemy.orm import Session
 from .config import Settings, get_settings
 from .core_client import CoreClient
 from .database import Base, create_database_engine, create_session_factory
-from .models import Customer, Order, Partner, Plan, Subscription
+from .models import (
+    Customer,
+    DiscountPromo,
+    Order,
+    Partner,
+    Subscription,
+    now_utc,
+)
 from .plans import seed_plans
 from .provider import PaymentProvider, TestProvider, YooKassaProvider
 from .schemas import (
     AckRequest,
     AdminGrantRequest,
+    AdminRenewRequest,
     AdminSuspendRequest,
     CustomerRequest,
+    DiscountPromoCreateRequest,
+    DiscountPromoUpdateRequest,
     OrderRequest,
     PartnerRequest,
     PartnerToggleRequest,
@@ -35,6 +45,7 @@ from .service import (
     BillingError,
     BillingService,
     PaymentProviderUnavailable,
+    expire_subscriptions,
     process_one_job,
     process_one_pending_payment,
     schedule_expiry_reminders,
@@ -75,6 +86,7 @@ async def _run_worker(
         if clock >= next_reminder_scan:
             next_reminder_scan = clock + 60
             try:
+                await asyncio.to_thread(expire_subscriptions, sessions)
                 await asyncio.to_thread(schedule_expiry_reminders, sessions)
             except Exception:
                 iteration_failed = True
@@ -175,12 +187,11 @@ def create_app(
     @app.post("/api/v1/promos", dependencies=[Depends(auth)])
     def apply_promo(request: PromoRequest, db: Session = Depends(session)) -> dict:
         try:
-            attributed = BillingService(db, provider).apply_partner_promo(
+            return BillingService(db, provider).apply_promo_code(
                 request.telegram_id, request.promo_code
             )
         except BillingError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return {"status": "applied" if attributed else "already_attributed"}
 
     @app.get("/api/v1/partners/{telegram_id}", dependencies=[Depends(auth)])
     def partner_stats(telegram_id: int, db: Session = Depends(session)) -> dict:
@@ -191,19 +202,10 @@ def create_app(
         return service.partner_stats(partner)
 
     @app.get("/api/v1/plans", dependencies=[Depends(auth)])
-    def plans(db: Session = Depends(session)) -> list[dict]:
-        return [
-            {
-                "code": item.code,
-                "display_name": item.display_name,
-                "access_tier": item.access_tier,
-                "duration_days": item.duration_days,
-                "price_rubles": item.price_rubles,
-            }
-            for item in db.scalars(
-                select(Plan).where(Plan.active.is_(True)).order_by(Plan.sort_order)
-            )
-        ]
+    def plans(
+        telegram_id: int | None = None, db: Session = Depends(session)
+    ) -> list[dict]:
+        return BillingService(db, provider).list_plan_prices(telegram_id)
 
     @app.post("/api/v1/orders", dependencies=[Depends(auth)])
     def create_order(request: OrderRequest, db: Session = Depends(session)) -> dict:
@@ -219,7 +221,7 @@ def create_app(
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         except BillingError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return _order(order, checkout)
+        return _order(order, checkout, db)
 
     @app.get("/api/v1/customers/{telegram_id}", dependencies=[Depends(auth)])
     def get_customer(telegram_id: int, db: Session = Depends(session)) -> dict:
@@ -255,7 +257,7 @@ def create_app(
         except BillingError as exc:
             status = 404 if str(exc) == "order not found" else 409
             raise HTTPException(status_code=status, detail=str(exc)) from exc
-        return _order(order, checkout)
+        return _order(order, checkout, db)
 
     @app.post("/webhooks/yookassa")
     def yookassa_webhook(payload: dict, db: Session = Depends(session)) -> dict:
@@ -334,6 +336,81 @@ def create_app(
         except BillingError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    @app.delete(
+        "/internal/v1/admin/partners/{ref_code}",
+        dependencies=[Depends(auth), Depends(require_admin_actor)],
+    )
+    def admin_delete_partner(ref_code: str, db: Session = Depends(session)) -> dict:
+        try:
+            deleted_ref_code = BillingService(db, provider).delete_partner(ref_code)
+        except BillingError as exc:
+            status = 404 if str(exc) == "partner not found" else 409
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+        return {"status": "deleted", "ref_code": deleted_ref_code}
+
+    @app.post(
+        "/internal/v1/admin/discount-promos",
+        dependencies=[Depends(auth)],
+    )
+    def admin_create_discount_promo(
+        request: DiscountPromoCreateRequest,
+        actor_telegram_id: int = Depends(require_admin_actor),
+        db: Session = Depends(session),
+    ) -> dict:
+        try:
+            promo = BillingService(db, provider).create_discount_promo(
+                actor_telegram_id=actor_telegram_id,
+                **request.model_dump(),
+            )
+        except BillingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return _discount_promo(promo)
+
+    @app.get(
+        "/internal/v1/admin/discount-promos",
+        dependencies=[Depends(auth), Depends(require_admin_actor)],
+    )
+    def admin_discount_promos(db: Session = Depends(session)) -> list[dict]:
+        return [
+            _discount_promo(item)
+            for item in BillingService(db, provider).list_discount_promos()
+        ]
+
+    @app.get(
+        "/internal/v1/admin/discount-promos/{promo_id}",
+        dependencies=[Depends(auth), Depends(require_admin_actor)],
+    )
+    def admin_discount_promo(promo_id: int, db: Session = Depends(session)) -> dict:
+        try:
+            return _discount_promo(
+                BillingService(db, provider).discount_promo(promo_id)
+            )
+        except BillingError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.patch(
+        "/internal/v1/admin/discount-promos/{promo_id}",
+        dependencies=[Depends(auth), Depends(require_admin_actor)],
+    )
+    def admin_update_discount_promo(
+        promo_id: int,
+        request: DiscountPromoUpdateRequest,
+        db: Session = Depends(session),
+    ) -> dict:
+        values = request.model_dump(exclude_none=True)
+        if not values:
+            raise HTTPException(
+                status_code=422,
+                detail="at least one field is required",
+            )
+        try:
+            promo = BillingService(db, provider).update_discount_promo(
+                promo_id, **values
+            )
+        except BillingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return _discount_promo(promo)
+
     @app.get("/internal/v1/notifications", dependencies=[Depends(auth)])
     def notifications(db: Session = Depends(session)) -> list[dict]:
         return [
@@ -367,7 +444,29 @@ def create_app(
         order = service.create_admin_grant_order(
             request.telegram_id, request.plan_code, request.idempotency_key
         )
-        return _order(order)
+        return _order(order, db=db)
+
+    @app.post(
+        "/internal/v1/admin/renewals",
+        dependencies=[Depends(auth)],
+    )
+    def admin_renew(
+        request: AdminRenewRequest,
+        db: Session = Depends(session),
+        actor_telegram_id: int = Depends(require_admin_actor),
+    ) -> dict:
+        if request.actor_telegram_id != actor_telegram_id:
+            raise HTTPException(status_code=403, detail="administrator mismatch")
+        try:
+            order = BillingService(db, provider).create_admin_renewal_order(
+                request.telegram_id,
+                request.subscription_id,
+                request.plan_code,
+                request.idempotency_key,
+            )
+        except BillingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return _order(order, db=db)
 
     @app.get(
         "/internal/v1/admin/stats",
@@ -428,7 +527,7 @@ def create_app(
         confirmed = BillingService(db, provider).confirm_test_payment(
             order.id, test_provider.token(order.id)
         )
-        return _order(confirmed)
+        return _order(confirmed, db=db)
 
     @app.get("/test-pay/{order_id}", response_class=HTMLResponse)
     def test_checkout(order_id: int, token: str) -> str:
@@ -506,16 +605,43 @@ def _authorized_test_order(
     return order
 
 
-def _order(order: Order, checkout_url: str | None = None) -> dict:
+def _order(
+    order: Order, checkout_url: str | None = None, db: Session | None = None
+) -> dict:
+    promo = (
+        db.get(DiscountPromo, order.discount_promo_id)
+        if db is not None and order.discount_promo_id is not None
+        else None
+    )
     return {
         "order_id": order.id,
         "status": order.status,
+        "operation": order.operation,
         "plan_code": order.plan_code,
         "access_tier": order.access_tier,
         "amount_rubles": order.amount_rubles,
+        "base_amount_rubles": order.base_amount_rubles,
+        "discount_amount_rubles": order.discount_amount_rubles,
+        "discount_promo_code": promo.code if promo else None,
         "currency": order.currency,
         "checkout_url": checkout_url,
         "target_expires_at": order.target_expires_at,
+    }
+
+
+def _discount_promo(promo: DiscountPromo) -> dict:
+    return {
+        "promo_id": promo.id,
+        "code": promo.code,
+        "discount_percent": promo.discount_percent,
+        "duration_hours": promo.duration_hours,
+        "valid_until": promo.valid_until,
+        "max_redemptions": promo.max_redemptions,
+        "redemption_count": promo.redemption_count,
+        "is_active": promo.is_active,
+        "created_by_telegram_id": promo.created_by_telegram_id,
+        "created_at": promo.created_at,
+        "updated_at": promo.updated_at,
     }
 
 
@@ -524,23 +650,43 @@ def _partner(service: BillingService, partner: Partner) -> dict:
 
 
 def _customer(customer: Customer, *, include_private: bool = True) -> dict:
-    subscriptions = list(
-        customer.__dict__.get("_subscriptions", ())
-    )
+    subscriptions = list(customer.__dict__.get("_subscriptions", ()))
     active = [
-        item for item in subscriptions if item.status == "active" and item.expires_at
+        item
+        for item in subscriptions
+        if item.status == "active"
+        and item.expires_at
+        and not _subscription_expired(item)
     ]
     latest_active = max(active, key=lambda item: item.expires_at) if active else None
-    suspended = [item for item in subscriptions if item.status == "suspended"]
+    suspended = [
+        item
+        for item in subscriptions
+        if item.status == "suspended" and not _subscription_expired(item)
+    ]
     latest_suspended = (
         max(suspended, key=lambda item: item.expires_at or item.created_at)
         if suspended
         else None
     )
-    current = latest_active or latest_suspended
-    current_group = active if latest_active else suspended
+    expired = [item for item in subscriptions if _subscription_expired(item)]
+    latest_expired = (
+        max(expired, key=lambda item: item.expires_at or item.created_at)
+        if expired
+        else None
+    )
+    current = latest_active or latest_suspended or latest_expired
+    current_group = (
+        active if latest_active else (suspended if latest_suspended else expired)
+    )
     entitlement_status = (
-        "active" if latest_active else ("suspended" if latest_suspended else "none")
+        "active"
+        if latest_active
+        else (
+            "suspended"
+            if latest_suspended
+            else ("expired" if latest_expired else "none")
+        )
     )
     data = {
         "customer_id": customer.id,
@@ -560,15 +706,14 @@ def _customer(customer: Customer, *, include_private: bool = True) -> dict:
     }
     if include_private:
         data["subscription_url"] = current.subscription_url if current else None
+        data["subscriptions"] = [_subscription(item) for item in subscriptions]
     return data
 
 
 def _attach_subscriptions(db: Session, customer: Customer) -> None:
     customer.__dict__["_subscriptions"] = list(
         db.scalars(
-            select(Subscription).where(
-                Subscription.telegram_id == customer.telegram_id
-            )
+            select(Subscription).where(Subscription.telegram_id == customer.telegram_id)
         )
     )
 
@@ -577,7 +722,7 @@ def _subscription(item: Subscription) -> dict:
     return {
         "subscription_id": item.id,
         "telegram_id": item.telegram_id,
-        "status": item.status,
+        "status": "expired" if _subscription_expired(item) else item.status,
         "plan_code": item.plan_code,
         "subscription_url": item.subscription_url,
         "issued_at": item.issued_at,
@@ -586,3 +731,17 @@ def _subscription(item: Subscription) -> dict:
         "expires_at": item.expires_at,
         "issued_by": item.issued_by,
     }
+
+
+def _subscription_expired(item: Subscription) -> bool:
+    if item.status == "expired":
+        return True
+    if item.status not in {"active", "suspended"}:
+        return False
+    if item.expires_at is None:
+        return False
+    expiry = item.expires_at
+    moment = now_utc()
+    if expiry.tzinfo is None:
+        moment = moment.replace(tzinfo=None)
+    return expiry <= moment

@@ -215,6 +215,16 @@ class CommandJournal:
             raise JournalError(f"unknown user_id: {user_id}")
         return row["client_uuid"]
 
+    def user_ids_by_client_uuid(self) -> dict[str, str]:
+        """Return active Xray credential UUIDs mapped to Core subscription IDs."""
+
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT user_id, client_uuid FROM user_generations "
+                "WHERE deleted = 0 AND client_uuid IS NOT NULL AND client_uuid != ''"
+            ).fetchall()
+        return {str(row["client_uuid"]): str(row["user_id"]) for row in rows}
+
     def mark_running(self, command_id: str) -> None:
         self._update_status(command_id, "running")
 

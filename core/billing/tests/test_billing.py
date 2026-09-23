@@ -24,6 +24,7 @@ from billing.provider import TestProvider
 from billing.repair_redacted_subscriptions import repair_redacted_subscriptions
 from billing.service import (
     BillingService,
+    expire_subscriptions,
     process_one_job,
     schedule_expiry_reminders,
 )
@@ -109,11 +110,11 @@ def test_seeded_tariffs_have_two_access_tiers_and_exact_discounts() -> None:
         (p.code, p.access_tier, p.duration_days, p.price_rubles) for p in plans
     ] == [
         ("std_m1", "standard", 30, 200),
-        ("std_m3", "standard", 90, 510),
-        ("std_m12", "standard", 365, 1_920),
+        ("std_m3", "standard", 90, 540),
+        ("std_m6", "standard", 180, 960),
         ("reg_m1", "regions", 30, 300),
-        ("reg_m3", "regions", 90, 765),
-        ("reg_m12", "regions", 365, 2_880),
+        ("reg_m3", "regions", 90, 810),
+        ("reg_m6", "regions", 180, 1_440),
     ]
     engine.dispose()
 
@@ -171,6 +172,76 @@ def test_payment_is_idempotent_and_provisions_automatically() -> None:
         assert len(subscriptions) == 1
         assert subscriptions[0].subscription_url is not None
         assert len(notifications) == 1
+    engine.dispose()
+
+
+def test_admin_renewal_preserves_subscription_and_accumulates_time() -> None:
+    engine, sessions, provider = setup_billing()
+    core = FakeCore()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        customer = service.upsert_customer(123456789, "test", "Test User")
+        issued = service.create_admin_grant_order(
+            customer.telegram_id, "reg_m1", "admin-issue-0001"
+        )
+    assert process_one_job(sessions, core) is True
+
+    with sessions() as session:
+        subscription = session.get(Subscription, issued.subscription_id)
+        assert subscription is not None
+        original_id = subscription.id
+        original_url = subscription.subscription_url
+        original_expiry = subscription.expires_at
+        service = BillingService(session, provider)
+        first = service.create_admin_renewal_order(
+            customer.telegram_id,
+            subscription.id,
+            "reg_m3",
+            "admin-renew-0001",
+        )
+        repeated = service.create_admin_renewal_order(
+            customer.telegram_id,
+            subscription.id,
+            "reg_m3",
+            "admin-renew-0001",
+        )
+        second = service.create_admin_renewal_order(
+            customer.telegram_id,
+            subscription.id,
+            "reg_m6",
+            "admin-renew-0002",
+        )
+        assert repeated.id == first.id
+        assert first.target_expires_at.replace(tzinfo=None) == (
+            original_expiry + timedelta(days=90)
+        )
+        assert second.target_expires_at.replace(tzinfo=None) == (
+            first.target_expires_at.replace(tzinfo=None) + timedelta(days=180)
+        )
+        first_job = session.get(ProvisionJob, first.id)
+        assert first_job is not None
+        first_job.available_at = now_utc() + timedelta(hours=1)
+        session.commit()
+
+    assert process_one_job(sessions, core) is True
+    with sessions() as session:
+        first_job = session.get(ProvisionJob, first.id)
+        assert first_job is not None
+        first_job.available_at = now_utc()
+        session.commit()
+    assert process_one_job(sessions, core) is True
+    assert process_one_job(sessions, core) is False
+    assert len(core.creates) == 1
+    assert len(core.renewals) == 2
+    with sessions() as session:
+        subscriptions = list(session.scalars(select(Subscription)))
+        assert len(subscriptions) == 1
+        assert subscriptions[0].id == original_id
+        assert subscriptions[0].subscription_url == original_url
+        assert subscriptions[0].expires_at == second.target_expires_at.replace(
+            tzinfo=None
+        )
+        assert subscriptions[0].plan_code == "reg_m6"
     engine.dispose()
 
 
@@ -248,14 +319,14 @@ def test_each_paid_order_creates_independent_subscription() -> None:
         service = BillingService(session, provider)
         service.upsert_customer(123456789, "test", "Test User")
         orders = []
-        for index, plan_code in enumerate(("reg_m1", "reg_m3", "reg_m12"), start=1):
+        for index, plan_code in enumerate(("reg_m1", "reg_m3", "reg_m6"), start=1):
             order, _ = service.create_order(123456789, plan_code, f"cumulative-{index}")
             service.confirm_test_payment(order.id, provider.token(order.id))
             orders.append(order)
 
         targets = [order.target_expires_at for order in orders]
         assert all(target is not None for target in targets)
-        durations = [30, 90, 365]
+        durations = [30, 90, 180]
         for target, duration in zip(targets, durations, strict=True):
             remaining = target - now_utc()  # type: ignore[operator]
             assert timedelta(days=duration, seconds=-5) < remaining
@@ -658,6 +729,30 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
     assert found.json()["subscription_url"].startswith(
         "https://core.example/subscriptions/"
     )
+    original_url = found.json()["subscription_url"]
+    subscription_id = found.json()["subscriptions"][0]["subscription_id"]
+    renewal = client.post(
+        "/internal/v1/admin/renewals",
+        headers=headers,
+        json={
+            "actor_telegram_id": 7_500_000_001,
+            "telegram_id": 7_500_000_001,
+            "subscription_id": subscription_id,
+            "plan_code": "reg_m3",
+            "idempotency_key": "admin-panel-renew-1",
+        },
+    )
+    assert renewal.status_code == 200
+    assert renewal.json()["operation"] == "renew"
+    assert process_one_job(sessions, core) is True
+    assert len(core.creates) == 1
+    assert len(core.renewals) == 1
+    after_renewal = client.get(
+        "/internal/v1/admin/customers",
+        headers=headers,
+        params={"query": "7500000001"},
+    )
+    assert after_renewal.json()["subscription_url"] == original_url
 
     suspended = client.post(
         "/internal/v1/admin/customers/7500000001/suspend",
@@ -698,7 +793,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
     assert renewed.status_code == 200
     assert process_one_job(sessions, core) is True
     assert len(core.creates) == 2
-    assert core.renewals == []
+    assert len(core.renewals) == 1
     restored = client.get(
         "/internal/v1/admin/customers",
         headers=headers,
@@ -761,4 +856,229 @@ def test_admin_grant_creates_unknown_numeric_customer_automatically() -> None:
     assert found.json()["entitlement_status"] == "active"
     assert found.json()["has_subscription"] is True
     assert len(core.creates) == 1
+    engine.dispose()
+
+
+def test_discount_promo_admin_api_and_checkout_price() -> None:
+    engine, sessions, _ = setup_billing()
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://core.example/billing",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        test_payer_ids=[222_222_222],
+        core_admin_key="core-key",
+    )
+    client = TestClient(create_app(settings, engine=engine, core_client=FakeCore()))
+    with sessions() as session:
+        session.add_all(
+            [
+                Customer(
+                    telegram_id=111_111_111,
+                    username="admin",
+                    full_name="Admin",
+                    is_admin=True,
+                ),
+                Customer(
+                    telegram_id=222_222_222,
+                    username="buyer",
+                    full_name="Buyer",
+                ),
+            ]
+        )
+        session.commit()
+    service_headers = {"X-Service-Key": "service-key"}
+    admin_headers = {
+        **service_headers,
+        "X-Actor-Telegram-Id": "111111111",
+    }
+
+    denied = client.post(
+        "/internal/v1/admin/discount-promos",
+        headers=service_headers,
+        json={
+            "code": "API25",
+            "discount_percent": 25,
+            "duration_hours": 0,
+            "max_redemptions": 5,
+        },
+    )
+    assert denied.status_code == 403
+    created = client.post(
+        "/internal/v1/admin/discount-promos",
+        headers=admin_headers,
+        json={
+            "code": "API25",
+            "discount_percent": 25,
+            "duration_hours": 0,
+            "max_redemptions": 5,
+        },
+    )
+    assert created.status_code == 200
+    assert created.json()["duration_hours"] == 0
+    assert created.json()["valid_until"] is None
+    promo_id = created.json()["promo_id"]
+    updated = client.patch(
+        f"/internal/v1/admin/discount-promos/{promo_id}",
+        headers=admin_headers,
+        json={"duration_hours": 48, "max_redemptions": 10},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["duration_hours"] == 48
+    assert updated.json()["max_redemptions"] == 10
+
+    applied = client.post(
+        "/api/v1/promos",
+        headers=service_headers,
+        json={"telegram_id": 222_222_222, "promo_code": "api25"},
+    )
+    assert applied.status_code == 200
+    assert applied.json()["discount"]["discount_percent"] == 25
+    order = client.post(
+        "/api/v1/orders",
+        headers=service_headers,
+        json={
+            "telegram_id": 222_222_222,
+            "plan_code": "reg_m1",
+            "idempotency_key": "api-discount-order",
+        },
+    )
+    assert order.status_code == 200
+    assert order.json()["base_amount_rubles"] == 300
+    assert order.json()["discount_amount_rubles"] == 75
+    assert order.json()["amount_rubles"] == 225
+    assert order.json()["discount_promo_code"] == "API25"
+    engine.dispose()
+
+
+def test_admin_partner_delete_endpoint_preserves_referred_history() -> None:
+    engine, sessions, _ = setup_billing()
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://core.example/billing",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        test_payer_ids=[],
+        core_admin_key="core-key",
+    )
+    client = TestClient(create_app(settings, engine=engine, core_client=FakeCore()))
+    with sessions() as session:
+        session.add(
+            Customer(
+                telegram_id=111_111_111,
+                username="admin",
+                full_name="Admin",
+                is_admin=True,
+            )
+        )
+        session.commit()
+    headers = {
+        "X-Service-Key": "service-key",
+        "X-Actor-Telegram-Id": "111111111",
+    }
+    created = client.post(
+        "/internal/v1/admin/partners",
+        headers=headers,
+        json={
+            "telegram_id": 222_222_222,
+            "name": "Partner",
+            "ref_code": "partner",
+            "promo_code": "PARTNER",
+        },
+    )
+    assert created.status_code == 200
+    deleted = client.delete(
+        "/internal/v1/admin/partners/partner",
+        headers=headers,
+    )
+    assert deleted.status_code == 200
+    assert deleted.json() == {"status": "deleted", "ref_code": "partner"}
+
+    client.post(
+        "/internal/v1/admin/partners",
+        headers=headers,
+        json={
+            "telegram_id": 222_222_222,
+            "name": "Partner",
+            "ref_code": "partner",
+            "promo_code": "PARTNER",
+        },
+    )
+    client.post(
+        "/api/v1/customers",
+        headers={"X-Service-Key": "service-key"},
+        json={
+            "telegram_id": 333_333_333,
+            "username": "referred",
+            "full_name": "Referred",
+            "ref_code": "partner",
+        },
+    )
+    blocked = client.delete(
+        "/internal/v1/admin/partners/partner",
+        headers=headers,
+    )
+    assert blocked.status_code == 409
+    assert "disable it instead" in blocked.json()["detail"]
+    engine.dispose()
+
+
+def test_expired_subscription_is_derived_from_expiry_time_in_api() -> None:
+    engine, sessions, _ = setup_billing()
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://core.example/billing",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        test_payer_ids=[],
+        core_admin_key="core-key",
+    )
+    with sessions() as session:
+        customer = Customer(
+            telegram_id=444_444_444,
+            username="expired",
+            full_name="Expired User",
+        )
+        session.add(customer)
+        session.add(
+            Subscription(
+                telegram_id=customer.telegram_id,
+                status="active",
+                plan_code="reg_m1",
+                subscription_url="https://core.example/subscriptions/expired",
+                expires_at=now_utc() - timedelta(minutes=1),
+                issued_by="test",
+            )
+        )
+        session.commit()
+    client = TestClient(create_app(settings, engine=engine, core_client=FakeCore()))
+    headers = {"X-Service-Key": "service-key"}
+
+    customer_response = client.get(
+        "/api/v1/customers/444444444",
+        headers=headers,
+    )
+    subscriptions_response = client.get(
+        "/api/v1/customers/444444444/subscriptions",
+        headers=headers,
+    )
+
+    assert customer_response.status_code == 200
+    assert customer_response.json()["entitlement_status"] == "expired"
+    assert subscriptions_response.status_code == 200
+    assert subscriptions_response.json()[0]["status"] == "expired"
+
+    assert expire_subscriptions(sessions) == 1
+    assert expire_subscriptions(sessions) == 0
+    with sessions() as session:
+        stored = session.scalar(
+            select(Subscription).where(Subscription.telegram_id == 444_444_444)
+        )
+        assert stored is not None and stored.status == "expired"
     engine.dispose()

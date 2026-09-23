@@ -22,6 +22,7 @@ PUBLIC_COMMANDS = (
     BotCommand(command="menu", description="Главное меню"),
     BotCommand(command="subscriptions", description="Мои подписки"),
     BotCommand(command="plans", description="Выбрать тариф"),
+    BotCommand(command="promo", description="Применить промокод"),
     BotCommand(command="help", description="Инструкция"),
     BotCommand(command="support", description="Поддержка"),
 )

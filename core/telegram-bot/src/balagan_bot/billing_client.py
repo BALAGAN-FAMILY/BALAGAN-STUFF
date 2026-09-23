@@ -18,6 +18,9 @@ class Plan:
     duration_days: int
     price_rubles: int
     access_tier: str = "regions"
+    discounted_price_rubles: int | None = None
+    discount_percent: int | None = None
+
 
 class BillingClient:
     def __init__(self, base_url: str, service_key: str) -> None:
@@ -62,9 +65,7 @@ class BillingClient:
             actor_telegram_id, "GET", "/internal/v1/admin/partners"
         )
 
-    async def admin_partner(
-        self, actor_telegram_id: int, ref_code: str
-    ) -> dict | None:
+    async def admin_partner(self, actor_telegram_id: int, ref_code: str) -> dict | None:
         return await self._admin_request(
             actor_telegram_id,
             "GET",
@@ -102,8 +103,62 @@ class BillingClient:
             json={"is_active": is_active},
         )
 
-    async def plans(self) -> list[Plan]:
-        data = await self._request("GET", "/api/v1/plans")
+    async def admin_delete_partner(self, actor_telegram_id: int, ref_code: str) -> dict:
+        return await self._admin_request(
+            actor_telegram_id,
+            "DELETE",
+            f"/internal/v1/admin/partners/{ref_code}",
+        )
+
+    async def admin_discount_promos(self, actor_telegram_id: int) -> list[dict]:
+        return await self._admin_request(
+            actor_telegram_id, "GET", "/internal/v1/admin/discount-promos"
+        )
+
+    async def admin_discount_promo(
+        self, actor_telegram_id: int, promo_id: int
+    ) -> dict | None:
+        return await self._admin_request(
+            actor_telegram_id,
+            "GET",
+            f"/internal/v1/admin/discount-promos/{promo_id}",
+            allow_not_found=True,
+        )
+
+    async def admin_create_discount_promo(
+        self,
+        actor_telegram_id: int,
+        *,
+        code: str,
+        discount_percent: int,
+        duration_hours: int,
+        max_redemptions: int,
+    ) -> dict:
+        return await self._admin_request(
+            actor_telegram_id,
+            "POST",
+            "/internal/v1/admin/discount-promos",
+            json={
+                "code": code,
+                "discount_percent": discount_percent,
+                "duration_hours": duration_hours,
+                "max_redemptions": max_redemptions,
+            },
+        )
+
+    async def admin_update_discount_promo(
+        self, actor_telegram_id: int, promo_id: int, **values: int | bool
+    ) -> dict:
+        return await self._admin_request(
+            actor_telegram_id,
+            "PATCH",
+            f"/internal/v1/admin/discount-promos/{promo_id}",
+            json=values,
+        )
+
+    async def plans(self, telegram_id: int | None = None) -> list[Plan]:
+        params = {"telegram_id": telegram_id} if telegram_id is not None else None
+        data = await self._request("GET", "/api/v1/plans", params=params)
         return [Plan(**item) for item in data]
 
     async def create_order(
@@ -161,14 +216,33 @@ class BillingClient:
             },
         )
 
+    async def admin_renew(
+        self,
+        actor_telegram_id: int,
+        telegram_id: int,
+        subscription_id: int,
+        plan_code: str,
+        idempotency_key: str,
+    ) -> dict:
+        return await self._admin_request(
+            actor_telegram_id,
+            "POST",
+            "/internal/v1/admin/renewals",
+            json={
+                "actor_telegram_id": actor_telegram_id,
+                "telegram_id": telegram_id,
+                "subscription_id": subscription_id,
+                "plan_code": plan_code,
+                "idempotency_key": idempotency_key,
+            },
+        )
+
     async def admin_stats(self, actor_telegram_id: int) -> dict:
         return await self._admin_request(
             actor_telegram_id, "GET", "/internal/v1/admin/stats"
         )
 
-    async def admin_customer(
-        self, actor_telegram_id: int, query: str
-    ) -> dict | None:
+    async def admin_customer(self, actor_telegram_id: int, query: str) -> dict | None:
         return await self._admin_request(
             actor_telegram_id,
             "GET",

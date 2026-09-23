@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from aiogram.types import Chat, Message, User
 
-from balagan_bot.billing_client import Plan
+from balagan_bot.billing_client import BillingError, Plan
 from balagan_bot.config import Settings
 from balagan_bot.handlers import (
     admin_grant_command,
@@ -13,6 +13,8 @@ from balagan_bot.handlers import (
     admin_grant_status,
     admin_grant_target,
     admin_menu_message,
+    admin_partner_create,
+    admin_partner_delete,
     admin_search_finish,
     admin_stats,
     admin_suspend_do,
@@ -91,17 +93,19 @@ class FakeBilling:
         }
         self.plan_data = [
             Plan("std_m1", "Обычный · 1 месяц", 30, 200, "standard"),
-            Plan("std_m3", "Обычный · 3 месяца", 90, 510, "standard"),
-            Plan("std_m12", "Обычный · 12 месяцев", 365, 1_920, "standard"),
+            Plan("std_m3", "Обычный · 3 месяца", 90, 540, "standard"),
+            Plan("std_m6", "Обычный · 6 месяцев", 180, 960, "standard"),
             Plan("reg_m1", "Регионы · 1 месяц", 30, 300, "regions"),
-            Plan("reg_m3", "Регионы · 3 месяца", 90, 765, "regions"),
-            Plan("reg_m12", "Регионы · 12 месяцев", 365, 2_880, "regions"),
+            Plan("reg_m3", "Регионы · 3 месяца", 90, 810, "regions"),
+            Plan("reg_m6", "Регионы · 6 месяцев", 180, 1_440, "regions"),
         ]
         self.grants = 0
         self.suspensions = 0
         self.orders = 0
         self.registrations: list[tuple] = []
         self.promos: list[tuple[int, str]] = []
+        self.partner_creations: list[tuple] = []
+        self.partner_deletions: list[tuple[int, str]] = []
 
     async def register(self, *args) -> None:
         self.registrations.append(args)
@@ -114,7 +118,8 @@ class FakeBilling:
         _ = telegram_id
         return self.customer_data
 
-    async def plans(self) -> list[Plan]:
+    async def plans(self, telegram_id: int | None = None) -> list[Plan]:
+        _ = telegram_id
         return self.plan_data
 
     async def subscriptions(self, telegram_id: int) -> list[dict]:
@@ -148,6 +153,19 @@ class FakeBilling:
             "provisioning": 0,
             "retry_wait": 0,
         }
+
+    async def admin_create_partner(self, *args) -> dict:
+        self.partner_creations.append(args)
+        return {
+            "ref_code": args[3],
+            "name": args[2],
+            "is_active": True,
+            "referred_users": 0,
+        }
+
+    async def admin_delete_partner(self, actor_telegram_id: int, ref_code: str) -> dict:
+        self.partner_deletions.append((actor_telegram_id, ref_code))
+        return {"status": "deleted", "ref_code": ref_code}
 
     async def admin_grant(self, *args) -> dict:
         _ = args
@@ -278,8 +296,8 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
     tier_keyboard = dashboard.markups[2]
     assert [row[0].text for row in tier_keyboard.inline_keyboard[:3]] == [
         "1 месяц · 300 ₽",
-        "3 месяца · 765 ₽ · −15%",
-        "12 месяцев · 2880 ₽ · −20%",
+        "3 месяца · 810 ₽ · −10%",
+        "6 месяцев · 1440 ₽ · −20%",
     ]
 
     legacy_my = FakeCall(_callback_message(), "goto:my")
@@ -313,9 +331,7 @@ async def test_admin_scenarios_are_allowlisted_and_use_pipeline() -> None:
     state = FakeState()
     settings = _settings()
 
-    await admin_menu_message(
-        _message("🛠 Админ"), billing, settings, dashboard, state
-    )
+    await admin_menu_message(_message("🛠 Админ"), billing, settings, dashboard, state)
     await admin_search_finish(
         _message("@synthetic_user"), billing, settings, dashboard, state
     )
@@ -370,6 +386,49 @@ async def test_admin_can_grant_to_new_numeric_telegram_id() -> None:
         FakeState(),
     )
     assert "Выберите тариф" in dashboard.messages[-1][1]
+
+
+async def test_admin_can_create_partner_by_username_and_delete_it() -> None:
+    billing = FakeBilling()
+    dashboard = FakeDashboard()
+    settings = _settings()
+
+    await admin_partner_create(
+        _message("/partner_create @synthetic_user partner PARTNER Partner Name"),
+        billing,
+        settings,
+        dashboard,
+    )
+    await admin_partner_delete(
+        _message("/partner_delete partner"),
+        billing,
+        settings,
+        dashboard,
+    )
+
+    assert billing.partner_creations == [
+        (123_456_789, 123_456_789, "Partner Name", "partner", "PARTNER")
+    ]
+    assert billing.partner_deletions == [(123_456_789, "partner")]
+    assert "Партнёр удалён" in dashboard.messages[-1][1]
+
+
+async def test_admin_cannot_delete_partner_with_referred_users() -> None:
+    class UsedPartnerBilling(FakeBilling):
+        async def admin_delete_partner(
+            self, actor_telegram_id: int, ref_code: str
+        ) -> dict:
+            _ = actor_telegram_id, ref_code
+            raise BillingError("partner has referred users", status_code=409)
+
+    dashboard = FakeDashboard()
+    await admin_partner_delete(
+        _message("/partner_delete used"),
+        UsedPartnerBilling(),
+        _settings(),
+        dashboard,
+    )
+    assert "с приглашёнными удалить нельзя" in dashboard.messages[-1][1]
 
 
 async def test_admin_unknown_username_explains_numeric_id_requirement() -> None:

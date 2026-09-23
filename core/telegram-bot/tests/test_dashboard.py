@@ -147,6 +147,7 @@ async def test_profile_description_is_synchronized() -> None:
         "menu",
         "subscriptions",
         "plans",
+        "promo",
         "help",
         "support",
     ]

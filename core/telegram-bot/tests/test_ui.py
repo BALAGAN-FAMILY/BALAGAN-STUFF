@@ -7,6 +7,7 @@ from balagan_bot.keyboards import (
     admin_panel,
     apps,
     main_menu,
+    partner_details,
     payment,
     plan_buttons,
     subscription_button,
@@ -20,7 +21,11 @@ from balagan_bot.texts import (
     active_subscription_url,
     choose_duration,
     choose_plan,
+    discount_promo_create_prompt,
+    discount_promo_edit_prompt,
+    discount_promo_item,
     partner_admin_help,
+    partner_admin_list,
     partner_stats,
     public_payment_notice,
     subscriptions_list,
@@ -32,11 +37,11 @@ from balagan_bot.texts import payment as payment_text
 def test_tariff_buttons_use_billing_prices() -> None:
     plans = [
         Plan("std_m1", "Обычный · 1 месяц", 30, 200, "standard"),
-        Plan("std_m3", "Обычный · 3 месяца", 90, 510, "standard"),
-        Plan("std_m12", "Обычный · 12 месяцев", 365, 1_920, "standard"),
+        Plan("std_m3", "Обычный · 3 месяца", 90, 540, "standard"),
+        Plan("std_m6", "Обычный · 6 месяцев", 180, 960, "standard"),
         Plan("reg_m1", "Регионы · 1 месяц", 30, 300, "regions"),
-        Plan("reg_m3", "Регионы · 3 месяца", 90, 765, "regions"),
-        Plan("reg_m12", "Регионы · 12 месяцев", 365, 2_880, "regions"),
+        Plan("reg_m3", "Регионы · 3 месяца", 90, 810, "regions"),
+        Plan("reg_m6", "Регионы · 6 месяцев", 180, 1_440, "regions"),
     ]
     first_step = tier_buttons()
     assert [row[0].text for row in first_step.inline_keyboard] == [
@@ -52,16 +57,34 @@ def test_tariff_buttons_use_billing_prices() -> None:
     regions = plan_buttons(plans, access_tier="regions")
     assert [row[0].text for row in standard.inline_keyboard] == [
         "1 месяц · 200 ₽",
-        "3 месяца · 510 ₽ · −15%",
-        "12 месяцев · 1920 ₽ · −20%",
+        "3 месяца · 540 ₽ · −10%",
+        "6 месяцев · 960 ₽ · −20%",
         "« Выбор тарифа",
     ]
     assert [row[0].text for row in regions.inline_keyboard] == [
         "1 месяц · 300 ₽",
-        "3 месяца · 765 ₽ · −15%",
-        "12 месяцев · 2880 ₽ · −20%",
+        "3 месяца · 810 ₽ · −10%",
+        "6 месяцев · 1440 ₽ · −20%",
         "« Выбор тарифа",
     ]
+
+    discounted = plan_buttons(
+        [
+            Plan(
+                "reg_m1",
+                "Регионы · 1 месяц",
+                30,
+                300,
+                "regions",
+                discounted_price_rubles=240,
+                discount_percent=20,
+            )
+        ],
+        access_tier="regions",
+    )
+    assert discounted.inline_keyboard[0][0].text == (
+        "1 месяц · 300 ₽ → 240 ₽ · промо −20%"
+    )
 
 
 def test_public_tariff_ui_does_not_expose_transport_name() -> None:
@@ -114,8 +137,30 @@ def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
         "admin:grant",
         "admin:suspend",
         "admin:partners",
+        "admin:discounts",
         "goto:main",
     }
+
+
+def test_permanent_discount_promo_is_explained_and_rendered() -> None:
+    promo = {
+        "code": "FOREVER",
+        "discount_percent": 20,
+        "duration_hours": 0,
+        "valid_until": None,
+        "redemption_count": 0,
+        "max_redemptions": 100,
+        "is_active": True,
+    }
+
+    rendered = discount_promo_item(promo)
+
+    assert "Срок: <b>бессрочно</b>" in rendered
+    assert "Действует до: <b>бессрочно</b>" in rendered
+    assert "<code>0</code> часов — бессрочно" in discount_promo_create_prompt()
+    assert "0 — бессрочно" in discount_promo_edit_prompt(
+        promo, "duration_hours"
+    )
 
 
 def test_partner_ui_is_referral_counter_only() -> None:
@@ -124,6 +169,7 @@ def test_partner_ui_is_referral_counter_only() -> None:
             "ref_code": "partner",
             "promo_code": "PARTNER",
             "referred_users": 7,
+            "first_purchase_total_rubles": 12_340,
         },
         "balagan_vpn_bot",
     )
@@ -131,6 +177,35 @@ def test_partner_ui_is_referral_counter_only() -> None:
     assert "Комис" not in rendered
     assert "Баланс" not in rendered
     assert "Платеж" not in rendered
+    assert "Сумма первых покупок: <b>12 340 ₽</b>" in rendered
+    keyboard = partner_details("partner", "PARTNER", "balagan_vpn_bot")
+    copy_link = keyboard.inline_keyboard[0][0]
+    copy_promo = keyboard.inline_keyboard[1][0]
+    assert copy_link.copy_text.text == (
+        "https://t.me/balagan_vpn_bot?start=ref_partner"
+    )
+    assert copy_promo.copy_text.text == "PARTNER"
+
+    without_promo = partner_details("partner", None, "balagan_vpn_bot")
+    assert [row[0].text for row in without_promo.inline_keyboard] == [
+        "📋 Скопировать ссылку",
+        "« Главное меню",
+    ]
+
+    admin_rendered = partner_admin_list(
+        [
+            {
+                "name": "Партнёр",
+                "ref_code": "partner",
+                "promo_code": "PARTNER",
+                "is_active": True,
+                "referred_users": 7,
+                "first_purchase_total_rubles": 12_340,
+            }
+        ]
+    )
+    assert "Промокод: <code>PARTNER</code>" in admin_rendered
+    assert "Сумма первых покупок: <b>12 340 ₽</b>" in admin_rendered
     help_text = partner_admin_help()
     assert "ПРОЦЕНТ" not in help_text
     assert "partner_payout" not in help_text
@@ -195,6 +270,13 @@ def test_admin_customer_can_copy_private_subscription() -> None:
     button = keyboard.inline_keyboard[0][0]
     assert button.text == "📋 Скопировать подписку пользователя"
     assert button.copy_text is not None
+    callbacks = [
+        item.callback_data
+        for row in keyboard.inline_keyboard
+        for item in row
+        if item.callback_data
+    ]
+    assert "admin:renew_to:123456789" in callbacks
 
 
 def test_active_main_menu_contains_copy_and_renewal_buttons() -> None:
@@ -271,6 +353,21 @@ def test_suspended_or_expired_customer_has_no_copy_button() -> None:
     assert active_subscription_url(active) == active["subscription_url"]
     assert active_subscription_url(suspended) is None
     assert active_subscription_url(expired) is None
+    assert "⌛ Срок подписки истёк" in main_menu_text(expired)
+
+    expired_items = [
+        {
+            "subscription_url": "https://core.example/subscriptions/expired",
+            "status": "active",
+            "plan_code": "reg_m1",
+            "expires_at": "2020-01-01T00:00:00+00:00",
+        }
+    ]
+    assert "⌛ истекла" in subscriptions_list(expired_items)
+    expired_keyboard = subscriptions([{**expired_items[0], "status": "expired"}])
+    assert [button.text for button in expired_keyboard.inline_keyboard[0]] == [
+        "🔄 Продлить подписку 1"
+    ]
 
 
 def test_suspended_subscription_remains_visible_with_stopped_status() -> None:
