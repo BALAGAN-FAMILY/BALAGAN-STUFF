@@ -194,6 +194,10 @@ xhttp_proxy_instances:
     upstream_host: 127.0.0.1
     upstream_port: 8003
 
+# Enable only on the subscription edge node (for example msk1).
+subscription_edge_enabled: false
+subscription_edge_port: 2096
+
 # Put these values in this private file or an encrypted vars file included by it.
 vpn_agent_local_token: replace-with-at-least-32-random-characters
 node_agent_enrollment_token: replace-with-one-time-enrollment-token

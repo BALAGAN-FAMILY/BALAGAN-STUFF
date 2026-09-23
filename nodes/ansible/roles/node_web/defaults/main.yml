@@ -4,5 +4,7 @@ node_acme_webroot: /var/www/acme
 node_web_root: /var/www/balagan-placeholder
 node_web_title: BALAGAN
 node_web_install_placeholder: false
+subscription_edge_enabled: false
+subscription_edge_port: 2096
 node_xui_public_port: 2053
 node_xui_internal_port: 2054

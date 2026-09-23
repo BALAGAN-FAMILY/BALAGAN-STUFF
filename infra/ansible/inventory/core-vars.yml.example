@@ -3,6 +3,8 @@ core_repo_url: https://github.com/Tim2la/BALAGAN-STUFF.git
 core_repo_version: codex/mvp-baseline-stage-0
 core_install_dir: /opt/balagan/BALAGAN-STUFF
 core_public_url: https://core.example
+core_subscription_public_url: https://msk1.balaganet.site
+core_subscription_replica_node_name: msk1.balaganet.site
 core_acme_email: operator@example.com
 
 # Put the following values in Ansible Vault, never in this file.

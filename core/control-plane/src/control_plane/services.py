@@ -112,7 +112,9 @@ class CoreService:
         )
         raw_token = secrets.token_urlsafe(32)
         user.token = SubscriptionToken(
-            token_hash=token_hash(raw_token), status="active"
+            token_hash=token_hash(raw_token),
+            encrypted_token=self.config_cipher.encrypt(raw_token),
+            status="active",
         )
         self.session.add(user)
         self.session.flush()
@@ -145,6 +147,92 @@ class CoreService:
             )
         self.session.commit()
         return user, raw_token
+
+    def raw_token_for_user(self, user: Subscription) -> str:
+        if user.token is None or user.token.encrypted_token is None:
+            raise NotFound("subscription token is not available for replication")
+        return self.config_cipher.decrypt(user.token.encrypted_token)
+
+    def queue_subscription_replica(
+        self,
+        user: Subscription,
+        *,
+        node_name: str,
+        token: str,
+        content: str,
+        headers: dict[str, str],
+    ) -> None:
+        node = self.session.scalar(select(Node).where(Node.name == node_name))
+        if node is None:
+            return
+        issued_at = utcnow()
+        deadline = issued_at + timedelta(seconds=self.command_deadline_seconds)
+        command = Command(
+            node_id=node.id,
+            subscription_id=user.id,
+            subscription_generation=user.generation,
+            command_type="subscription.upsert",
+            desired_revision=node.desired_revision,
+            payload={},
+            deadline=deadline,
+        )
+        self.session.add(command)
+        self.session.flush()
+        payload = {
+            "command_id": command.id,
+            "command_type": "subscription.upsert",
+            "issued_at": timestamp(issued_at),
+            "deadline": timestamp(deadline),
+            "desired_revision": node.desired_revision,
+            "user_id": user.id,
+            "user_generation": user.generation,
+            "token": token,
+            "content": content,
+            "headers": headers,
+        }
+        command.payload = envelope(
+            node_id=node.id,
+            message_type="command",
+            correlation_id=str(command.id),
+            payload=payload,
+        )
+        self.session.add(CommandOutbox(command_id=command.id))
+
+    def queue_subscription_delete(
+        self, user: Subscription, *, node_name: str, token: str
+    ) -> None:
+        node = self.session.scalar(select(Node).where(Node.name == node_name))
+        if node is None:
+            return
+        issued_at = utcnow()
+        deadline = issued_at + timedelta(seconds=self.command_deadline_seconds)
+        command = Command(
+            node_id=node.id,
+            subscription_id=user.id,
+            subscription_generation=user.generation,
+            command_type="subscription.delete",
+            desired_revision=node.desired_revision,
+            payload={},
+            deadline=deadline,
+        )
+        self.session.add(command)
+        self.session.flush()
+        command.payload = envelope(
+            node_id=node.id,
+            message_type="command",
+            correlation_id=str(command.id),
+            payload={
+                "command_id": command.id,
+                "command_type": "subscription.delete",
+                "issued_at": timestamp(issued_at),
+                "deadline": timestamp(deadline),
+                "desired_revision": node.desired_revision,
+                "user_id": user.id,
+                "user_generation": user.generation,
+                "token": token,
+            },
+        )
+        self.session.add(CommandOutbox(command_id=command.id))
 
     def get_user_by_telegram_id(self, telegram_id: int) -> Subscription:
         user = self.session.scalar(

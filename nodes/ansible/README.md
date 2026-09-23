@@ -120,6 +120,10 @@ credentials, XHTTP path и локальным adapter token. Полная чис
 а Docker собирает образы непосредственно на ноде. Последовательность `01`–`07`
 сначала выполняет enrollment Node Agent, затем запускает общий Compose-проект:
 
+Если `subscription_edge_enabled: true`, тот же Compose-проект запускает
+локальный read-only subscription-edge на `127.0.0.1:2096`; роль `node_web`
+проксирует его путь `/subscription/` через HTTPS Nginx.
+
 ```bash
 export BALAGAN_INVENTORY=/private/balagan/hosts.ini
 export BALAGAN_VARS_FILE=/private/balagan/node.yml

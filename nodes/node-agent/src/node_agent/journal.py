@@ -75,6 +75,14 @@ class CommandJournal:
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS subscription_cache (
+                token TEXT PRIMARY KEY,
+                content TEXT NOT NULL,
+                headers_json TEXT NOT NULL,
+                generation INTEGER NOT NULL,
+                updated_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS outbound_messages (
                 message_id TEXT PRIMARY KEY,
                 body_json TEXT NOT NULL,
@@ -257,6 +265,55 @@ class CommandJournal:
 
     def set_applied_revision(self, revision: int) -> None:
         self.set_metadata("applied_revision", str(revision))
+
+    def upsert_subscription(
+        self,
+        token: str,
+        content: str,
+        headers: Mapping[str, str],
+        generation: int,
+    ) -> None:
+        with self._transaction():
+            self._connection.execute(
+                """
+                INSERT INTO subscription_cache(token, content, headers_json, generation, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(token) DO UPDATE SET
+                    content = excluded.content,
+                    headers_json = excluded.headers_json,
+                    generation = excluded.generation,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    token,
+                    content,
+                    json.dumps(dict(headers), ensure_ascii=False, sort_keys=True),
+                    generation,
+                    _utc_now(),
+                ),
+            )
+
+    def delete_subscription(self, token: str) -> None:
+        with self._transaction():
+            self._connection.execute(
+                "DELETE FROM subscription_cache WHERE token = ?", (token,)
+            )
+
+    def subscription(self, token: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT content, headers_json, generation, updated_at "
+                "FROM subscription_cache WHERE token = ?",
+                (token,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "content": row["content"],
+            "headers": json.loads(row["headers_json"]),
+            "generation": row["generation"],
+            "updated_at": row["updated_at"],
+        }
 
     def applied_revision(self) -> int:
         return int(self.get_metadata("applied_revision", "0"))

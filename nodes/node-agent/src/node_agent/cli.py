@@ -14,6 +14,7 @@ from .enrollment import CertificateRotationClient, EnrollmentClient, EnrollmentE
 from .identity import IdentityStore
 from .journal import CommandJournal
 from .service import NodeAgentService
+from .subscription_edge import main as subscription_edge_main
 from .watcher import DescriptorWatcher
 
 
@@ -26,6 +27,7 @@ def parser() -> argparse.ArgumentParser:
     subcommands.add_parser("enroll")
     subcommands.add_parser("renew-certificate")
     subcommands.add_parser("run")
+    subcommands.add_parser("subscription-edge")
     return result
 
 
@@ -36,6 +38,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_enroll(config))
     if args.command == "renew-certificate":
         return asyncio.run(_renew_certificate(config))
+    if args.command == "subscription-edge":
+        return subscription_edge_main(["--database", str(config.database_path)])
     return asyncio.run(_run(config))
 
 

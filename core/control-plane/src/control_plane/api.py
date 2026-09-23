@@ -18,6 +18,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import select
 
 from .config import Settings
 from .crypto import ConfigCipher
@@ -149,13 +150,16 @@ def build_router(
         session: Session = Depends(get_session),
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     ) -> UserResponse:
-        user, raw_token = service(session).create_user(
+        core_service = service(session)
+        user, raw_token = core_service.create_user(
             telegram_id=request.telegram_id,
             expires_at=request.expires_at,
             access_tier=request.access_tier,
             labels=request.labels,
             idempotency_key=idempotency_key,
         )
+        _replicate_subscription(settings, core_service, user, raw_token)
+        session.commit()
         return _user_response(settings, user, raw_token)
 
     @admin.get("/users/by-telegram-id/{telegram_id}", response_model=UserResponse)
@@ -183,7 +187,11 @@ def build_router(
         user_id: int, session: Session = Depends(get_session)
     ) -> UserResponse:
         try:
-            return _user_response(settings, service(session).suspend_user(user_id))
+            core_service = service(session)
+            user = core_service.suspend_user(user_id)
+            _replicate_subscription(settings, core_service, user)
+            session.commit()
+            return _user_response(settings, user)
         except Exception as exc:
             _raise_domain(exc)
 
@@ -193,7 +201,11 @@ def build_router(
         user_id: int, session: Session = Depends(get_session)
     ) -> UserResponse:
         try:
-            return _user_response(settings, service(session).enable_user(user_id))
+            core_service = service(session)
+            user = core_service.enable_user(user_id)
+            _replicate_subscription(settings, core_service, user)
+            session.commit()
+            return _user_response(settings, user)
         except Exception as exc:
             _raise_domain(exc)
 
@@ -203,9 +215,11 @@ def build_router(
         user_id: int, session: Session = Depends(get_session)
     ) -> UserResponse:
         try:
-            return _user_response(
-                settings, service(session).refresh_user_configs(user_id)
-            )
+            core_service = service(session)
+            user = core_service.refresh_user_configs(user_id)
+            _replicate_subscription(settings, core_service, user)
+            session.commit()
+            return _user_response(settings, user)
         except Exception as exc:
             _raise_domain(exc)
 
@@ -227,16 +241,20 @@ def build_router(
         session: Session = Depends(get_session),
     ) -> UserResponse:
         try:
-            user = service(session).set_entitlement(
+            core_service = service(session)
+            user = core_service.set_entitlement(
                 user_id,
                 expires_at=request.expires_at,
                 access_tier=request.access_tier,
                 labels=request.labels,
             )
+            _replicate_subscription(settings, core_service, user)
+            session.commit()
             return _user_response(settings, user)
         except Exception as exc:
             _raise_domain(exc)
 
+    @router.get("/subscription/{raw_token}")
     @router.get("/subscriptions/{raw_token}")
     def subscription(
         raw_token: str, session: Session = Depends(get_session)
@@ -388,6 +406,14 @@ def build_router(
                         core = service(session)
                         if message_type == "capability_report":
                             core.update_capabilities(node_id, payload)
+                            if settings.subscription_replica_node_name:
+                                replica_node = session.get(Node, int(node_id))
+                                if (
+                                    replica_node is not None
+                                    and replica_node.name
+                                    == settings.subscription_replica_node_name
+                                ):
+                                    _replicate_all_subscriptions(settings, core)
                         elif message_type in {"heartbeat", "version_report"}:
                             core.update_node_report(node_id, str(message_type), payload)
                         elif message_type == "traffic_report":
@@ -395,7 +421,31 @@ def build_router(
                         elif message_type == "command_ack":
                             core.accept_command_ack(node_id, payload)
                         elif message_type == "command_result":
-                            core.apply_command_result(node_id, payload)
+                            command = core.apply_command_result(node_id, payload)
+                            if (
+                                command.command_type in {
+                                    "user.upsert",
+                                    "user.enable",
+                                    "user.disable",
+                                    "user.delete",
+                                }
+                                and command.subscription_id is not None
+                            ):
+                                user = session.get(Subscription, command.subscription_id)
+                                if (
+                                    user is not None
+                                    and user.status == "deleted"
+                                    and settings.subscription_replica_node_name
+                                ):
+                                    core.queue_subscription_delete(
+                                        user,
+                                        node_name=settings.subscription_replica_node_name or "",
+                                        token=core.raw_token_for_user(user),
+                                    )
+                                    session.commit()
+                                elif user is not None:
+                                    _replicate_subscription(settings, core, user)
+                                    session.commit()
                         elif message_type == "resync_request":
                             snapshot = core.desired_state(node_id)
                             canonical = json.dumps(
@@ -463,9 +513,75 @@ def _user_response(
         generation=user.generation,
         access_tier=user.access_tier,
         expires_at=user.expires_at,
-        subscription_url=f"{settings.public_url}/subscriptions/{token_fragment}",
+        subscription_url=(settings.subscription_public_url or settings.public_url).rstrip(
+            "/"
+        ) + f"/subscription/{token_fragment}",
         subscription_token=raw_token,
     )
+
+
+def _replicate_subscription(
+    settings: Settings,
+    core_service: CoreService,
+    user: Subscription,
+    raw_token: str | None = None,
+) -> None:
+    node_name = settings.subscription_replica_node_name
+    if not node_name:
+        return
+    try:
+        token = raw_token or core_service.raw_token_for_user(user)
+    except NotFound:
+        return
+    entries = core_service.subscription_entries(token)[1]
+    whitelist_profiles = frozenset(
+        value.strip()
+        for value in settings.subscription_whitelist_profiles.split(",")
+        if value.strip()
+    )
+    contents = render_happ_contents(
+        entries,
+        country_flag=settings.subscription_country_flag,
+        country_name=settings.subscription_country_name,
+        whitelist_profiles=whitelist_profiles,
+        node_countries=settings.subscription_node_countries,
+    )
+    routing_link = None
+    if settings.subscription_routing_enabled:
+        routing_link = build_happ_routing_link(
+            profile_name=settings.subscription_routing_profile_name,
+            geoip_url=settings.subscription_geoip_url,
+            geosite_url=settings.subscription_geosite_url,
+        )
+    upload_bytes, download_bytes = core_service.user_traffic(user.id)
+    headers = happ_headers(
+        status=user.status,
+        expires_at=user.expires_at,
+        profile_title=settings.subscription_profile_title,
+        update_interval_hours=settings.subscription_update_interval_hours,
+        support_url=settings.subscription_support_url,
+        web_page_url=settings.subscription_web_page_url,
+        announcement=settings.subscription_announcement,
+        routing_link=routing_link,
+        upload_bytes=upload_bytes,
+        download_bytes=download_bytes,
+    )
+    core_service.queue_subscription_replica(
+        user,
+        node_name=node_name,
+        token=token,
+        content="\n".join(contents) + ("\n" if contents else ""),
+        headers=headers,
+    )
+
+
+def _replicate_all_subscriptions(settings: Settings, core_service: CoreService) -> None:
+    users = core_service.session.scalars(
+        select(Subscription).where(Subscription.status != "deleted")
+    ).all()
+    for user in users:
+        _replicate_subscription(settings, core_service, user)
+    core_service.session.commit()
 
 
 def _raise_domain(exc: Exception) -> None:

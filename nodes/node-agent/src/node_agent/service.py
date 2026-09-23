@@ -26,6 +26,8 @@ SUPPORTED_COMMANDS = frozenset(
         "user.enable",
         "user.delete",
         "client_configs.get",
+        "subscription.upsert",
+        "subscription.delete",
     }
 )
 
@@ -165,6 +167,8 @@ class NodeAgentService:
         payload = message["payload"]
         command_id = str(payload["command_id"])
         command_type = payload["command_type"]
+        if command_type in {"subscription.upsert", "subscription.delete"}:
+            return await self._execute_subscription_command(message, acceptance)
         user = payload.get("user") if command_type == "user.upsert" else payload
         user_id = user["user_id"]
         client_uuid = self.journal.client_uuid(str(user_id))
@@ -263,6 +267,60 @@ class NodeAgentService:
         self.journal.mark_result(command_id, result)
         if applied_revision is not None:
             self.journal.set_applied_revision(applied_revision)
+        return result
+
+    async def _execute_subscription_command(
+        self, message: Mapping[str, Any], acceptance: CommandAcceptance
+    ) -> dict[str, Any]:
+        payload = message["payload"]
+        command_id = str(payload["command_id"])
+        command_type = str(payload["command_type"])
+        self.journal.mark_running(command_id)
+        error = None
+        effect = "applied"
+        try:
+            token = payload.get("token")
+            if not isinstance(token, str) or not token:
+                raise ValueError("subscription command token is required")
+            if command_type == "subscription.upsert":
+                content = payload.get("content")
+                headers = payload.get("headers", {})
+                generation = payload.get("user_generation")
+                if not isinstance(content, str) or not isinstance(headers, dict):
+                    raise ValueError("subscription content and headers are required")
+                if not isinstance(generation, int) or isinstance(generation, bool):
+                    raise ValueError("subscription generation must be an integer")
+                self.journal.upsert_subscription(token, content, headers, generation)
+            else:
+                self.journal.delete_subscription(token)
+                effect = "deleted"
+        except (OSError, ValueError) as exc:
+            effect = "failed"
+            error = {
+                "code": "SUBSCRIPTION_CACHE_ERROR",
+                "message": str(exc),
+                "retryable": True,
+                "details": {},
+                "causes": [],
+            }
+        status = "succeeded" if error is None else "retrying"
+        result = envelope(
+            node_id=self.node_id,
+            message_type="command_result",
+            correlation_id=str(message.get("correlation_id") or message.get("message_id")),
+            payload={
+                "command_id": _wire_command_id(command_id),
+                "status": status,
+                "desired_revision": payload["desired_revision"],
+                "applied_revision": None,
+                "started_at": timestamp(),
+                "finished_at": timestamp(),
+                "effects": [{"inbound_instance_id": "subscription-edge", "status": effect, "error": error}],
+                "client_configs": [],
+                "error": error,
+            },
+        )
+        self.journal.mark_result(command_id, result)
         return result
 
     async def refresh_descriptors(self, descriptors: list[InboundDescriptor]) -> bool:
