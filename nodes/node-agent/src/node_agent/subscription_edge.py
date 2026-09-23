@@ -65,12 +65,12 @@ class SubscriptionEdgeServer(ThreadingHTTPServer):
         return {"content": row["content"], "headers": json.loads(row["headers_json"])}
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--database", type=Path, required=True)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=2096)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     server = SubscriptionEdgeServer((args.host, args.port), args.database)
     try:
         server.serve_forever()
