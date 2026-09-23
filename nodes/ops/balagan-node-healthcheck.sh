@@ -82,9 +82,14 @@ if [[ -n "$node_domain" && -n "$panel_path" ]]; then
     "https://${node_domain}:2053/${panel_path#/}" >/dev/null
 fi
 
-if ss -lntH | awk '{print $4}' | grep -Eq '(^|:)2096$'; then
-  echo "Unexpected public 3x-ui subscription listener on port 2096" >&2
+if ss -lntH | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]|::):2096$'; then
+  echo "Subscription edge listener must remain loopback-only on port 2096" >&2
   exit 1
+fi
+
+if [[ "${BALAGAN_SUBSCRIPTION_EDGE_ENABLED:-false}" == "true" ]]; then
+  retry curl --fail --silent --show-error --max-time 5 \
+    http://127.0.0.1:2096/healthz >/dev/null
 fi
 
 printf 'BALAGAN node health check passed\n'
