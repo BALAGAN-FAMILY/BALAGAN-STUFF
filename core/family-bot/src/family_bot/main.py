@@ -8,15 +8,65 @@ from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.filters import Command, CommandObject
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    KeyboardButton,
     Message,
+    ReplyKeyboardMarkup,
 )
 
 from .config import Settings, get_settings
 from .core_client import FamilyApiError, FamilyCoreClient
+
+CREATE_BUTTON = "➕ Создать подписку"
+LIST_BUTTON = "📋 Мои подписки"
+CANCEL_BUTTON = "Отмена"
+
+
+class CreateFlow(StatesGroup):
+    label = State()
+
+
+def menu() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text=CREATE_BUTTON)],
+            [KeyboardButton(text=LIST_BUTTON)],
+        ],
+        resize_keyboard=True,
+    )
+
+
+def revoke_button(subscription_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Отозвать", callback_data=f"family:revoke:{subscription_id}"
+                )
+            ]
+        ]
+    )
+
+
+def confirm_buttons(subscription_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Да, отозвать",
+                    callback_data=f"family:confirm:{subscription_id}",
+                ),
+                InlineKeyboardButton(
+                    text="Отмена", callback_data=f"family:cancel:{subscription_id}"
+                ),
+            ]
+        ]
+    )
 
 
 def build_router(settings: Settings, core: FamilyCoreClient) -> Router:
@@ -30,47 +80,74 @@ def build_router(settings: Settings, core: FamilyCoreClient) -> Router:
             and message.from_user.id in allowed
         )
 
-    @router.message(Command("start"))
-    async def start(message: Message) -> None:
-        if authorized(message):
-            await message.answer(
-                "Family VPN: /new &lt;метка&gt;, /list, /revoke &lt;id&gt;"
-            )
+    def authorized_callback(call: CallbackQuery) -> bool:
+        return bool(
+            call.from_user.id in allowed
+            and isinstance(call.message, Message)
+            and call.message.chat.type == "private"
+        )
 
-    @router.message(Command("new"))
-    async def create(message: Message, command: CommandObject) -> None:
-        if not authorized(message):
-            return
-        label = (command.args or "").strip()
-        if not label:
-            await message.answer("Укажи метку: /new mama")
-            return
+    async def create_item(message: Message, label: str) -> bool:
         try:
             item = await core.create(label)
         except FamilyApiError as exc:
             await message.answer(
-                "Метка уже занята."
+                "Метка уже занята. Введи другую."
                 if exc.status_code == 409
                 else "Core недоступен. Попробуй позже."
             )
-            return
+            return False
         await message.answer(
             f"Создана подписка #{item['subscription_id']} · {escape(item['label'])}\n"
             f"<code>{escape(item['subscription_url'])}</code>\n"
-            "Доступ на нодах и msk1 появится после синхронизации."
+            "Доступ на нодах и msk1 появится после синхронизации.",
+            reply_markup=menu(),
+        )
+        return True
+
+    @router.message(Command("start"))
+    async def start(message: Message, state: FSMContext) -> None:
+        if authorized(message):
+            await state.clear()
+            await message.answer("Family VPN: выбери действие.", reply_markup=menu())
+
+    @router.message(Command("cancel"))
+    @router.message(F.text == CANCEL_BUTTON)
+    async def cancel(message: Message, state: FSMContext) -> None:
+        if authorized(message):
+            await state.clear()
+            await message.answer("Отменено.", reply_markup=menu())
+
+    @router.message(Command("new"))
+    @router.message(F.text == CREATE_BUTTON)
+    async def create(
+        message: Message, state: FSMContext, command: CommandObject | None = None
+    ) -> None:
+        if not authorized(message):
+            return
+        label = (command.args or "").strip() if command else ""
+        if label:
+            await state.clear()
+            await create_item(message, label)
+            return
+        await state.set_state(CreateFlow.label)
+        await message.answer(
+            "Напиши имя или метку родственника, например mama. Для отмены: /cancel."
         )
 
     @router.message(Command("list"))
-    async def list_items(message: Message) -> None:
+    @router.message(F.text == LIST_BUTTON)
+    async def list_items(message: Message, state: FSMContext) -> None:
         if not authorized(message):
             return
+        await state.clear()
         try:
             items = await core.list()
         except FamilyApiError:
             await message.answer("Core недоступен. Попробуй позже.")
             return
         if not items:
-            await message.answer("Семейных подписок пока нет.")
+            await message.answer("Семейных подписок пока нет.", reply_markup=menu())
             return
         for item in items:
             line = (
@@ -79,10 +156,15 @@ def build_router(settings: Settings, core: FamilyCoreClient) -> Router:
             )
             if item.get("subscription_url"):
                 line += f"\n<code>{escape(item['subscription_url'])}</code>"
-            await message.answer(line)
+            markup = (
+                revoke_button(item["subscription_id"])
+                if item["status"] == "active"
+                else None
+            )
+            await message.answer(line, reply_markup=markup)
 
     @router.message(Command("revoke"))
-    async def revoke_prompt(message: Message, command: CommandObject) -> None:
+    async def revoke_command(message: Message, command: CommandObject) -> None:
         if not authorized(message):
             return
         try:
@@ -94,28 +176,59 @@ def build_router(settings: Settings, core: FamilyCoreClient) -> Router:
             return
         await message.answer(
             f"Отозвать подписку #{subscription_id}? Это отключит VPN-доступ.",
-            reply_markup=InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text="Подтвердить отзыв",
-                            callback_data=f"family:revoke:{subscription_id}",
-                        )
-                    ]
-                ]
-            ),
+            reply_markup=confirm_buttons(subscription_id),
         )
 
-    @router.callback_query(F.data.startswith("family:revoke:"))
-    async def revoke_confirm(call: CallbackQuery) -> None:
-        if call.from_user.id not in allowed or not isinstance(call.message, Message):
-            await call.answer("Нет доступа", show_alert=True)
+    @router.message(CreateFlow.label)
+    async def create_from_label(message: Message, state: FSMContext) -> None:
+        if not authorized(message):
             return
-        if call.message.chat.type != "private":
-            await call.answer("Только в личном чате", show_alert=True)
+        label = (message.text or "").strip()
+        if not label or label.startswith("/"):
+            await message.answer("Введи текстовую метку или нажми «Отмена».")
+            return
+        if len(label) > 80:
+            await message.answer("Метка слишком длинная: максимум 80 символов.")
+            return
+        if await create_item(message, label):
+            await state.clear()
+
+    @router.callback_query(F.data.startswith("family:revoke:"))
+    async def revoke_prompt(call: CallbackQuery) -> None:
+        if not authorized_callback(call):
+            await call.answer("Нет доступа", show_alert=True)
             return
         try:
             subscription_id = int((call.data or "").rsplit(":", 1)[1])
+            if subscription_id <= 0:
+                raise ValueError
+        except ValueError:
+            await call.answer("Некорректный ID", show_alert=True)
+            return
+        await call.message.edit_reply_markup(reply_markup=None)
+        await call.message.answer(
+            f"Отозвать подписку #{subscription_id}? Это отключит VPN-доступ.",
+            reply_markup=confirm_buttons(subscription_id),
+        )
+        await call.answer()
+
+    @router.callback_query(F.data.startswith("family:cancel:"))
+    async def revoke_cancel(call: CallbackQuery) -> None:
+        if not authorized_callback(call):
+            await call.answer("Нет доступа", show_alert=True)
+            return
+        await call.message.edit_text("Отзыв отменён.")
+        await call.answer()
+
+    @router.callback_query(F.data.startswith("family:confirm:"))
+    async def revoke_confirm(call: CallbackQuery) -> None:
+        if not authorized_callback(call):
+            await call.answer("Нет доступа", show_alert=True)
+            return
+        try:
+            subscription_id = int((call.data or "").rsplit(":", 1)[1])
+            if subscription_id <= 0:
+                raise ValueError
             item = await core.revoke(subscription_id)
         except (ValueError, FamilyApiError):
             await call.answer("Не удалось отозвать подписку", show_alert=True)
