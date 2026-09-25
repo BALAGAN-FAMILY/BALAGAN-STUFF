@@ -7,6 +7,14 @@
 > `token_hash`, без plaintext токена и без новой таблицы в Core PostgreSQL.
 > Миграция 0013 индексирует поиск последней команды репликации.
 
+Миграция Core 0014 добавляет к актуальной таблице `subscriptions` поля
+`kind VARCHAR(16) NOT NULL DEFAULT 'regular'` и nullable
+`family_label VARCHAR(80)`. Только `kind='family'` может иметь непустую
+семейную метку. Для family `expires_at IS NULL`, `access_tier='regions'`;
+все существующие строки остаются `regular`. Исходный token новой семейной
+подписки хранится в существующем `subscription_tokens.encrypted_token`.
+Обычная Billing-БД семейных строк не создаёт.
+
 PostgreSQL 16 на Core Server. Доступна только на `127.0.0.1:5432`.  
 База: `balagan`, пользователь: `balagan`.
 

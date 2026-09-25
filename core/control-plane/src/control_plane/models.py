@@ -7,6 +7,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -14,6 +15,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship, synonym
 
@@ -49,7 +51,23 @@ class User(TimestampMixin, Base):
 
 class Subscription(TimestampMixin, Base):
     __tablename__ = "subscriptions"
-    __table_args__ = (Index("ix_subscriptions_active_expiry", "status", "expires_at"),)
+    __table_args__ = (
+        Index("ix_subscriptions_active_expiry", "status", "expires_at"),
+        Index("ix_subscriptions_family_kind", "kind", "id"),
+        Index(
+            "uq_subscriptions_active_family_label",
+            "family_label",
+            unique=True,
+            postgresql_where=text("kind = 'family' AND status = 'active'"),
+            sqlite_where=text("kind = 'family' AND status = 'active'"),
+        ),
+        CheckConstraint(
+            "(kind = 'regular' AND family_label IS NULL) OR "
+            "(kind = 'family' AND family_label IS NOT NULL "
+            "AND expires_at IS NULL AND access_tier = 'regions')",
+            name="ck_subscriptions_family_policy",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
@@ -60,6 +78,8 @@ class Subscription(TimestampMixin, Base):
     access_tier: Mapped[str] = mapped_column(
         String(16), default="regions", nullable=False
     )
+    kind: Mapped[str] = mapped_column(String(16), default="regular", nullable=False)
+    family_label: Mapped[str | None] = mapped_column(String(80))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deletion_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

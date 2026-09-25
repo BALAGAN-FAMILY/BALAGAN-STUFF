@@ -43,6 +43,19 @@ class UserResponse(BaseModel):
     subscription_token: str | None = None
 
 
+class CreateFamilySubscriptionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=80)
+
+
+class FamilySubscriptionResponse(BaseModel):
+    subscription_id: int
+    label: str
+    status: str
+    subscription_url: str | None
+
+
 class BulkRefreshResponse(BaseModel):
     queued_users: int
 

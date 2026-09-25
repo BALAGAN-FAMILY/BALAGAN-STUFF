@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import random
+import re
 import secrets
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .crypto import ConfigCipher
@@ -35,6 +37,8 @@ SUCCESS_EFFECTS = frozenset(
     {"applied", "disabled", "enabled", "deleted", "already_absent"}
 )
 VALID_ACCESS_TIERS = frozenset({"standard", "regions"})
+
+
 class DomainError(RuntimeError):
     pass
 
@@ -81,7 +85,23 @@ class CoreService:
         access_tier: str = "regions",
         labels: dict[str, str] | None = None,
         idempotency_key: str | None = None,
+        kind: str = "regular",
+        family_label: str | None = None,
     ) -> tuple[Subscription, str]:
+        invalid_family = kind == "family" and any(
+            (
+                family_label is None,
+                expires_at is not None,
+                access_tier != "regions",
+                telegram_id is not None,
+            )
+        )
+        if (
+            kind not in {"regular", "family"}
+            or (kind == "regular" and family_label is not None)
+            or invalid_family
+        ):
+            raise InvalidTransition("invalid subscription kind or family policy")
         if idempotency_key is not None:
             if not 8 <= len(idempotency_key) <= 128:
                 raise InvalidTransition("idempotency key length must be 8..128")
@@ -109,6 +129,8 @@ class CoreService:
             generation=1,
             expires_at=normalized_expiry,
             access_tier=normalized_tier,
+            kind=kind,
+            family_label=family_label,
         )
         raw_token = secrets.token_urlsafe(32)
         user.token = SubscriptionToken(
@@ -148,6 +170,72 @@ class CoreService:
         self.session.commit()
         return user, raw_token
 
+    def create_family_subscription(self, label: str) -> tuple[Subscription, str]:
+        normalized = label.strip().casefold()
+        if not re.fullmatch(r"[\w-]{1,80}", normalized):
+            raise InvalidTransition("family label must be 1..80 letters, digits or _-")
+        existing = self.session.scalar(
+            select(Subscription).where(
+                Subscription.kind == "family",
+                Subscription.family_label == normalized,
+                Subscription.status == "active",
+            )
+        )
+        if existing is not None:
+            raise InvalidTransition("active family label already exists")
+        try:
+            return self.create_user(kind="family", family_label=normalized)
+        except IntegrityError:
+            self.session.rollback()
+            duplicate = self.session.scalar(
+                select(Subscription.id).where(
+                    Subscription.kind == "family",
+                    Subscription.family_label == normalized,
+                    Subscription.status == "active",
+                )
+            )
+            if duplicate is not None:
+                raise InvalidTransition("active family label already exists") from None
+            raise
+
+    def family_subscriptions(self) -> list[Subscription]:
+        return list(
+            self.session.scalars(
+                select(Subscription)
+                .where(Subscription.kind == "family")
+                .order_by(Subscription.id)
+            )
+        )
+
+    def revoke_family_subscription(self, subscription_id: int) -> Subscription:
+        user = self._user(subscription_id)
+        if user.kind != "family":
+            raise NotFound("family subscription not found")
+        if user.status in {"deleting", "deleted"}:
+            return user
+        before = {"status": user.status}
+        user.status = "deleting"
+        user.token.status = "revoked"
+        user.token.revoked_at = utcnow()
+        self._fanout(
+            user,
+            command_type="user.delete",
+            desired_status="deleted",
+            existing_only=True,
+            tombstone_generation=True,
+        )
+        self._finalize_deleted_if_complete(user)
+        self._audit(
+            "family-api",
+            "family.revoke",
+            "subscription",
+            user.id,
+            before,
+            {"status": user.status},
+        )
+        self.session.commit()
+        return user
+
     def get_user_by_telegram_id(self, telegram_id: int) -> Subscription:
         user = self.session.scalar(
             select(Subscription)
@@ -169,6 +257,8 @@ class CoreService:
         labels: dict[str, str] | None = None,
     ) -> Subscription:
         user = self._user(user_id)
+        if user.kind == "family":
+            raise InvalidTransition("family subscriptions have no paid entitlement")
         if user.status in {"deleting", "deleted"}:
             raise InvalidTransition(f"cannot renew user in {user.status}")
         normalized_expiry = self._future_expiry(expires_at)
@@ -439,7 +529,9 @@ class CoreService:
         }
         newly_ready: list[InboundInstance] = []
         seen: set[str] = set()
-        next_order_id = self.session.scalar(select(func.max(InboundInstance.order_id))) or 0
+        next_order_id = (
+            self.session.scalar(select(func.max(InboundInstance.order_id))) or 0
+        )
         for raw in payload.get("inbound_instances", []):
             instance_id = str(raw["instance_id"])
             seen.add(instance_id)

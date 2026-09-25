@@ -1,5 +1,23 @@
 # Развёртывание BALAGAN
 
+## Family Bot (после отдельного разрешения на production)
+
+В `docker-compose.yml` сервис `family_bot` вынесен в профиль `family` и
+работает отдельным контейнером без опубликованных портов и доступа к БД.
+Для запуска нужны непустые `BALAGAN_FAMILY_BOT_TOKEN`,
+`BALAGAN_FAMILY_BOT_ADMIN_IDS` (список Telegram ID через запятую) и
+`BALAGAN_FAMILY_API_KEY`. Последний передаётся Core как
+`BALAGAN_CORE_FAMILY_API_KEY`, боту — как `BALAGAN_FAMILY_BOT_CORE_API_KEY`.
+Ключ должен отличаться от общего Core admin key. Выполнить миграцию Core
+0014 до запуска бота. Перед включением в production проверить создание
+одного canary-родственника, отсутствие запрещённых заголовков на Core и
+msk1, доступность CDN URI, а затем отзыв ссылки и VPN credentials.
+
+Токен бота и семейный ключ хранятся только в секретах окружения, не в Git.
+Включение: `docker compose --profile family up -d --build family_bot` после
+обновления Core. Фактическое развёртывание в рамках этого изменения не
+выполняется.
+
 ## Непрерывная реплика подписок
 
 Решение описано в [ADR 0020](adr/0020-subscription-edge-reconciliation.md).

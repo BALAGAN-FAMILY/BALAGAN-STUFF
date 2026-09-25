@@ -61,16 +61,19 @@ def render_subscription(
             geosite_url=settings.subscription_geosite_url,
         )
     upload_bytes, download_bytes = service.user_traffic(user.id)
+    family = user.kind == "family"
     headers = {
         key.lower(): value
         for key, value in happ_headers(
             status=user.status,
             expires_at=user.expires_at,
-            profile_title=settings.subscription_profile_title,
-            update_interval_hours=settings.subscription_update_interval_hours,
-            support_url=settings.subscription_support_url,
-            web_page_url=settings.subscription_web_page_url,
-            announcement=settings.subscription_announcement,
+            profile_title="VPN" if family else settings.subscription_profile_title,
+            update_interval_hours=(
+                1 if family else settings.subscription_update_interval_hours
+            ),
+            support_url=None if family else settings.subscription_support_url,
+            web_page_url=None if family else settings.subscription_web_page_url,
+            announcement=None if family else settings.subscription_announcement,
             routing_link=routing_link,
             upload_bytes=upload_bytes,
             download_bytes=download_bytes,

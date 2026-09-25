@@ -1,5 +1,20 @@
 # Backend BALAGAN
 
+## Family API в актуальном Core control-plane
+
+Отдельный контейнер `family_bot` вызывает scoped API Core с заголовком
+`X-Family-Key` (не `X-Admin-Key`):
+
+- `POST /api/v1/family/subscriptions` с `label` создаёт бессрочную подписку
+  класса `regions` и возвращает индивидуальную ссылку;
+- `GET /api/v1/family/subscriptions` возвращает семейные метки, статусы и
+  ссылки, если токены сохранились в зашифрованном виде;
+- `POST /api/v1/family/subscriptions/{id}/revoke` отзывает токен и ставит
+  durable-команды удаления клиентов и edge-реплики.
+
+API не принимает произвольный HTTP-заголовок или access tier от бота.
+Стандартные платные API и Billing не могут создать `kind=family`.
+
 FastAPI-приложение. Единственный Source of Truth.  
 Порт: `8000` (localhost, доступ через Nginx).
 
