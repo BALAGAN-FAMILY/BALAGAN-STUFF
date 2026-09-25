@@ -154,6 +154,7 @@ vpn_agent_instances:
         xPaddingHeader: X-Cache
         xPaddingPlacement: queryInHeader
         xPaddingMethod: tokenish
+        uplinkHTTPMethod: OPTIONS
       sockopt:
         trustedXForwardedFor:
           - X-Forwarded-For

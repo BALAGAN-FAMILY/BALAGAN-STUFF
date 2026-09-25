@@ -252,7 +252,9 @@ def test_cdn_xhttp_settings_keep_supported_padding_and_omit_empty_values() -> No
                 "xPaddingHeader": "X-Cache",
                 "xPaddingPlacement": "queryInHeader",
                 "xPaddingMethod": "tokenish",
+                "uplinkHTTPMethod": "OPTIONS",
             },
+            "client": {"alpn": "h2", "fingerprint": "firefox"},
         },
     }
 
@@ -276,6 +278,7 @@ def test_cdn_xhttp_settings_keep_supported_padding_and_omit_empty_values() -> No
         "xPaddingHeader": "X-Cache",
         "xPaddingPlacement": "queryInHeader",
         "xPaddingMethod": "tokenish",
+        "uplinkHTTPMethod": "OPTIONS",
     }
     assert stream["externalProxy"] == [
         {
@@ -284,9 +287,28 @@ def test_cdn_xhttp_settings_keep_supported_padding_and_omit_empty_values() -> No
             "port": 443,
             "remark": "",
             "sni": "cdn.example",
-            "fingerprint": "chrome",
+            "fingerprint": "firefox",
+            "alpn": ["h2"],
         }
     ]
+
+
+def test_cdn_defaults_to_options_with_older_private_inventory() -> None:
+    instance = {
+        "profile": "xhttp-cdn",
+        "inbound": {
+            "network": "xhttp",
+            "security": "none",
+            "public": {"host": "cdn.example", "port": 443},
+            "xhttp": {"path": "/api-test", "mode": "packet-up"},
+        },
+    }
+
+    stream, _ = MODULE._build_stream(
+        instance, {}, {}, "/unused/xray", "/cert.pem", "/key.pem"
+    )
+
+    assert stream["xhttpSettings"]["uplinkHTTPMethod"] == "OPTIONS"
 
 
 def test_cdn_xhttp_trusts_forwarded_for_from_loopback_proxy_idempotently() -> None:
