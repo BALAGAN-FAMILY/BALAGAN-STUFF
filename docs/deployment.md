@@ -38,6 +38,13 @@ Compose и прежние образы не перезаписывались. Ca
 уже до deployment был неисправен из-за попытки подключиться к host Unix socket
 вместо контейнерного PostgreSQL; это отдельная операционная проблема.
 
+Кнопочное меню family-бота развёрнуто отдельным образом
+`balagan-family-bot:58e29a6`: Core и остальные контейнеры не пересоздавались.
+При переключении использован дополнительный Compose overlay
+`core/family-bot/ops/compose.bot-rollout.yml`, меняющий только image
+`family_bot`. Предыдущий образ `balagan-family-bot:e740123` сохранён для
+отката. После переключения polling запустился, Core `/health` вернул `200`.
+
 ## Непрерывная реплика подписок
 
 Решение описано в [ADR 0020](adr/0020-subscription-edge-reconciliation.md).
