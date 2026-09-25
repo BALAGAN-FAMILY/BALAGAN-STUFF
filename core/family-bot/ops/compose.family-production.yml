@@ -1,0 +1,22 @@
+services:
+  core:
+    image: balagan-family-core:${BALAGAN_FAMILY_RELEASE_TAG:-local}
+    build:
+      context: ${BALAGAN_FAMILY_RELEASE_DIR:?required}/core/control-plane
+    environment:
+      BALAGAN_CORE_FAMILY_API_KEY: ${BALAGAN_FAMILY_API_KEY:?required}
+
+  family_bot:
+    image: balagan-family-bot:${BALAGAN_FAMILY_RELEASE_TAG:-local}
+    build:
+      context: ${BALAGAN_FAMILY_RELEASE_DIR:?required}/core/family-bot
+    profiles: [family]
+    restart: unless-stopped
+    depends_on:
+      core: {condition: service_started}
+    environment:
+      BALAGAN_FAMILY_BOT_TOKEN: ${BALAGAN_FAMILY_BOT_TOKEN:?required}
+      BALAGAN_FAMILY_BOT_ADMIN_IDS: ${BALAGAN_FAMILY_BOT_ADMIN_IDS:?required}
+      BALAGAN_FAMILY_BOT_CORE_API_KEY: ${BALAGAN_FAMILY_API_KEY:?required}
+      BALAGAN_FAMILY_BOT_CORE_URL: http://core:8080
+    networks: [balagan_net]
