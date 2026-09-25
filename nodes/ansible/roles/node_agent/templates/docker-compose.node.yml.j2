@@ -11,3 +11,14 @@ services:
       - {{ (node_agent_config_dir ~ ':/etc/balagan/node-agent:ro') | to_json }}
       - {{ (node_agent_descriptor_dir ~ ':/etc/balagan/node-agent/inbounds.d:ro') | to_json }}
       - {{ (node_agent_state_dir ~ ':/var/lib/balagan/node-agent') | to_json }}
+{% if node_agent_subscription_edge_enabled | default(false) %}
+  subscription_edge:
+    image: {{ node_agent_image }}
+    user: "10001:10001"
+    restart: unless-stopped
+    network_mode: host
+    command: ["balagan-node-agent", "--config", "/etc/balagan/node-agent/config.yml", "subscription-edge"]
+    volumes:
+      - {{ (node_agent_config_dir ~ ':/etc/balagan/node-agent:ro') | to_json }}
+      - {{ (node_agent_state_dir ~ ':/var/lib/balagan/node-agent') | to_json }}
+{% endif %}

@@ -26,6 +26,8 @@ SUPPORTED_COMMANDS = frozenset(
         "user.enable",
         "user.delete",
         "client_configs.get",
+        "subscription.upsert",
+        "subscription.delete",
     }
 )
 
@@ -165,6 +167,8 @@ class NodeAgentService:
         payload = message["payload"]
         command_id = str(payload["command_id"])
         command_type = payload["command_type"]
+        if command_type in {"subscription.upsert", "subscription.delete"}:
+            return self._execute_subscription(message, command_id)
         user = payload.get("user") if command_type == "user.upsert" else payload
         user_id = user["user_id"]
         client_uuid = self.journal.client_uuid(str(user_id))
@@ -265,6 +269,49 @@ class NodeAgentService:
             self.journal.set_applied_revision(applied_revision)
         return result
 
+    def _execute_subscription(
+        self, message: Mapping[str, Any], command_id: str
+    ) -> dict[str, Any]:
+        payload = message["payload"]
+        self.journal.mark_running(command_id)
+        started_at = timestamp()
+        try:
+            self.journal.apply_subscription(payload)
+            status = "succeeded"
+            error = None
+        except JournalError as exc:
+            status = "failed"
+            error = {
+                "code": "VALIDATION_FAILED",
+                "message": str(exc),
+                "retryable": False,
+                "details": {},
+                "causes": [],
+            }
+        revision = payload["desired_revision"]
+        result = envelope(
+            node_id=self.node_id,
+            message_type="command_result",
+            correlation_id=str(
+                message.get("correlation_id") or message.get("message_id")
+            ),
+            payload={
+                "command_id": _wire_command_id(command_id),
+                "status": status,
+                "desired_revision": revision,
+                "applied_revision": revision if status == "succeeded" else None,
+                "started_at": started_at,
+                "finished_at": timestamp(),
+                "effects": [],
+                "client_configs": [],
+                "error": error,
+            },
+        )
+        self.journal.mark_result(command_id, result)
+        if status == "succeeded":
+            self.journal.set_applied_revision(revision)
+        return result
+
     async def refresh_descriptors(self, descriptors: list[InboundDescriptor]) -> bool:
         incoming = {descriptor.instance_id: descriptor for descriptor in descriptors}
         if incoming == self.descriptors:
@@ -341,6 +388,7 @@ class NodeAgentService:
                     "degraded": degraded,
                     "incompatible": incompatible,
                 },
+                "subscription_replica_manifest": self.journal.subscription_manifest(),
             },
         )
 
@@ -388,6 +436,7 @@ class NodeAgentService:
                     "incompatible": incompatible,
                 },
                 "command_queue_depth": 0,
+                "subscription_replica_manifest": self.journal.subscription_manifest(),
             },
         )
 

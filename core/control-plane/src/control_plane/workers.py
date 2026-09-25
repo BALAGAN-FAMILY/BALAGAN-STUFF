@@ -6,10 +6,12 @@ from datetime import timedelta
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from .config import Settings
 from .crypto import ConfigCipher
 from .dispatcher import CommandDispatcher
 from .models import utcnow
 from .services import CoreService
+from .subscription_replica import reconcile_subscriptions
 
 logger = logging.getLogger("control_plane.worker")
 
@@ -25,11 +27,13 @@ async def worker_loop(
     entitlement_scan_interval_seconds: int,
     config_cipher: ConfigCipher,
     offline_after_seconds: int,
+    replica_settings: Settings | None = None,
     poll_interval_seconds: float = 1.0,
 ) -> None:
     next_reconcile = utcnow()
     next_presence_scan = utcnow()
     next_entitlement_scan = utcnow()
+    next_replica_scan = utcnow()
     consecutive_failures = 0
     while not stop_event.is_set():
         try:
@@ -68,6 +72,18 @@ async def worker_loop(
                     service.mark_due_users_deleting(now)
                     service.reconcile(now)
                 next_reconcile = now + timedelta(seconds=reconcile_interval_seconds)
+            if replica_settings is not None and now >= next_replica_scan:
+                with session_factory() as session:
+                    replica_service = CoreService(
+                        session,
+                        public_url=public_url,
+                        config_cipher=config_cipher,
+                        command_deadline_seconds=command_deadline_seconds,
+                    )
+                    reconcile_subscriptions(session, replica_service, replica_settings)
+                next_replica_scan = now + timedelta(
+                    seconds=replica_settings.subscription_replica_interval_seconds
+                )
         except Exception:
             consecutive_failures += 1
             logger.exception("Core background worker iteration failed")

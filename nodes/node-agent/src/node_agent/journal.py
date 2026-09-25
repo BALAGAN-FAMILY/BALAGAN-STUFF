@@ -38,7 +38,7 @@ class CommandJournal:
         self.path = path
         self._lock = threading.RLock()
         self._connection = sqlite3.connect(
-            path, isolation_level=None, check_same_thread=False
+            path, isolation_level=None, check_same_thread=False, timeout=30.0
         )
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA journal_mode=WAL")
@@ -81,8 +81,34 @@ class CommandJournal:
                 created_at TEXT NOT NULL,
                 sent_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS subscription_replicas (
+                token_hash TEXT PRIMARY KEY,
+                content TEXT NOT NULL,
+                headers_json TEXT NOT NULL,
+                digest TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                deleted INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            );
             """
         )
+        legacy = self._connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='subscription_cache'"
+        ).fetchone()
+        if legacy is not None:
+            for row in self._connection.execute(
+                "SELECT token, content, headers_json FROM subscription_cache"
+            ).fetchall():
+                token_digest = hashlib.sha256(str(row["token"]).encode()).hexdigest()
+                headers = json.loads(row["headers_json"])
+                content = str(row["content"])
+                digest = _subscription_digest(content, headers)
+                self._connection.execute(
+                    "INSERT OR IGNORE INTO subscription_replicas "
+                    "(token_hash, content, headers_json, digest, version, deleted, updated_at) "
+                    "VALUES (?, ?, ?, ?, 0, 0, ?)",
+                    (token_digest, content, json.dumps(headers), digest, _utc_now()),
+                )
         columns = {
             row["name"]
             for row in self._connection.execute(
@@ -135,6 +161,26 @@ class CommandJournal:
                     else None
                 )
                 return CommandAcceptance(command_id, True, existing["status"], result)
+
+            if command_type.startswith("subscription."):
+                self._connection.execute(
+                    """INSERT INTO commands(
+                        command_id, payload_hash, payload_json, command_type, user_id,
+                        user_generation, desired_revision, status, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'accepted', ?, ?)""",
+                    (
+                        command_id,
+                        payload_hash,
+                        payload_json,
+                        command_type,
+                        user_id,
+                        user_generation,
+                        desired_revision,
+                        now,
+                        now,
+                    ),
+                )
+                return CommandAcceptance(command_id, False, "accepted", None)
 
             generation = self._connection.execute(
                 "SELECT highest_generation, deleted, client_uuid "
@@ -217,6 +263,94 @@ class CommandJournal:
             ).fetchall()
         return {str(row["client_uuid"]): str(row["user_id"]) for row in rows}
 
+    def subscription_manifest(self) -> dict[str, str]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT token_hash, digest FROM subscription_replicas"
+            ).fetchall()
+        return {row["token_hash"]: row["digest"] for row in rows}
+
+    def subscription_get(self, token: str) -> tuple[str, dict[str, str]] | None:
+        token_digest = hashlib.sha256(token.encode()).hexdigest()
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT content, headers_json, deleted FROM subscription_replicas "
+                "WHERE token_hash = ?",
+                (token_digest,),
+            ).fetchone()
+        if row is None or row["deleted"]:
+            return None
+        return str(row["content"]), json.loads(row["headers_json"])
+
+    def subscription_gone(self, token: str) -> bool:
+        token_digest = hashlib.sha256(token.encode()).hexdigest()
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT deleted FROM subscription_replicas WHERE token_hash = ?",
+                (token_digest,),
+            ).fetchone()
+        return row is not None and bool(row["deleted"])
+
+    def apply_subscription(self, payload: Mapping[str, Any]) -> None:
+        token_digest = payload.get("token_hash")
+        if not isinstance(token_digest, str) or len(token_digest) != 64:
+            raise JournalError("token_hash must be a SHA-256 hex digest")
+        try:
+            int(token_digest, 16)
+        except ValueError as exc:
+            raise JournalError("token_hash must be a SHA-256 hex digest") from exc
+        version = payload.get("command_id")
+        if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+            raise JournalError("invalid subscription version")
+        deleted = payload.get("command_type") == "subscription.delete"
+        content = "" if deleted else payload.get("content")
+        headers = {} if deleted else payload.get("headers")
+        if not isinstance(content, str) or not isinstance(headers, dict):
+            raise JournalError("subscription body and headers must be valid")
+        if any(
+            not isinstance(key, str)
+            or not isinstance(value, str)
+            or "\r" in key + value
+            or "\n" in key + value
+            or key.lower()
+            in {
+                "date",
+                "server",
+                "x-request-id",
+                "content-length",
+                "connection",
+                "transfer-encoding",
+            }
+            for key, value in headers.items()
+        ):
+            raise JournalError("subscription contains a forbidden HTTP header")
+        digest = "deleted" if deleted else _subscription_digest(content, headers)
+        if digest != payload.get("digest"):
+            raise JournalError("subscription digest mismatch")
+        with self._transaction():
+            self._connection.execute(
+                """INSERT INTO subscription_replicas
+                (token_hash, content, headers_json, digest, version, deleted, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(token_hash) DO UPDATE SET
+                    content = excluded.content,
+                    headers_json = excluded.headers_json,
+                    digest = excluded.digest,
+                    version = excluded.version,
+                    deleted = excluded.deleted,
+                    updated_at = excluded.updated_at
+                WHERE excluded.version > subscription_replicas.version""",
+                (
+                    token_digest,
+                    content,
+                    json.dumps(headers, ensure_ascii=False),
+                    digest,
+                    version,
+                    int(deleted),
+                    _utc_now(),
+                ),
+            )
+
     def mark_running(self, command_id: str) -> None:
         self._update_status(command_id, "running")
 
@@ -266,7 +400,16 @@ class CommandJournal:
         return CommandAcceptance(command_id, True, row["status"], result)
 
     def set_applied_revision(self, revision: int) -> None:
-        self.set_metadata("applied_revision", str(revision))
+        with self._transaction():
+            current = self._connection.execute(
+                "SELECT value FROM metadata WHERE key = 'applied_revision'"
+            ).fetchone()
+            highest = max(int(current["value"]) if current else 0, revision)
+            self._connection.execute(
+                """INSERT INTO metadata(key, value) VALUES ('applied_revision', ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value""",
+                (str(highest),),
+            )
 
     def applied_revision(self) -> int:
         return int(self.get_metadata("applied_revision", "0"))
@@ -385,3 +528,16 @@ def _user_identity(payload: Mapping[str, Any]) -> tuple[str, int]:
 
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _subscription_digest(content: str, headers: Mapping[str, str]) -> str:
+    canonical = json.dumps(
+        {
+            "content": content,
+            "headers": {key.lower(): value for key, value in headers.items()},
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()

@@ -89,6 +89,24 @@ def test_node_nginx_optionally_adds_the_cdn_virtual_host() -> None:
     assert "xhttp_proxy_enabled" in roles[1]["when"]
 
 
+def test_subscription_edge_is_optional_and_proxied_only_from_loopback() -> None:
+    nginx = (ANSIBLE / "roles/node_web/templates/balagan-node.conf.j2").read_text(
+        encoding="utf-8"
+    )
+    assert "location ^~ /subscription/" in nginx
+    assert "proxy_pass http://127.0.0.1:2096;" in nginx
+    for role, template in (
+        ("node_agent", "docker-compose.node.yml.j2"),
+        ("vpn_agent", "docker-compose.yml.j2"),
+    ):
+        source = (ANSIBLE / "roles" / role / "templates" / template).read_text(
+            encoding="utf-8"
+        )
+        assert "node_agent_subscription_edge_enabled | default(false)" in source
+        assert "subscription-edge" in source
+        assert "node_agent_state_dir" in source
+
+
 def test_node_website_can_route_cdn_origin_when_provider_rewrites_host() -> None:
     source = (ANSIBLE / "roles/node_web/templates/balagan-node.conf.j2").read_text(
         encoding="utf-8"

@@ -313,7 +313,8 @@
       "oneOf": [
         {"$ref": "#/$defs/upsertCommand"},
         {"$ref": "#/$defs/lifecycleCommand"},
-        {"$ref": "#/$defs/getConfigsCommand"}
+        {"$ref": "#/$defs/getConfigsCommand"},
+        {"$ref": "#/$defs/subscriptionReplicaCommand"}
       ]
     },
     "commandBase": {
@@ -411,6 +412,29 @@
             "user_id": {"type": "integer", "minimum": 1},
             "user_generation": {"type": "integer", "minimum": 1}
           }
+        }
+      ]
+    },
+    "subscriptionReplicaCommand": {
+      "allOf": [
+        {"$ref": "#/$defs/commandBase"},
+        {"$ref": "#/$defs/userIdentity"},
+        {
+          "type": "object",
+          "required": ["token_hash", "digest"],
+          "properties": {
+            "command_type": {"enum": ["subscription.upsert", "subscription.delete"]},
+            "token_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "digest": {"type": "string"},
+            "content": {"type": "string"},
+            "headers": {"type": "object", "additionalProperties": {"type": "string"}}
+          },
+          "allOf": [
+            {
+              "if": {"properties": {"command_type": {"const": "subscription.upsert"}}},
+              "then": {"required": ["content", "headers"]}
+            }
+          ]
         }
       ]
     },

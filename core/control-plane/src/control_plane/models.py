@@ -79,6 +79,7 @@ class SubscriptionToken(TimestampMixin, Base):
         ForeignKey("subscriptions.id", ondelete="CASCADE"), unique=True, nullable=False
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    encrypted_token: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -212,7 +213,16 @@ class ClientConfig(TimestampMixin, Base):
 
 class Command(TimestampMixin, Base):
     __tablename__ = "commands"
-    __table_args__ = (Index("ix_commands_retry", "status", "available_at"),)
+    __table_args__ = (
+        Index("ix_commands_retry", "status", "available_at"),
+        Index(
+            "ix_commands_subscription_replica",
+            "node_id",
+            "subscription_id",
+            "command_type",
+            "id",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
     node_id: Mapped[int] = mapped_column(

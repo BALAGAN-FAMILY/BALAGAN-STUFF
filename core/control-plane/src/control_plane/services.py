@@ -112,7 +112,9 @@ class CoreService:
         )
         raw_token = secrets.token_urlsafe(32)
         user.token = SubscriptionToken(
-            token_hash=token_hash(raw_token), status="active"
+            token_hash=token_hash(raw_token),
+            encrypted_token=self.config_cipher.encrypt(raw_token),
+            status="active",
         )
         self.session.add(user)
         self.session.flush()
@@ -772,6 +774,10 @@ class CoreService:
     def subscription_entries(
         self, raw_token: str
     ) -> tuple[Subscription, list[SubscriptionEntry]]:
+        user = self.subscription_user(raw_token)
+        return user, self.subscription_entries_for_user(user)
+
+    def subscription_user(self, raw_token: str) -> Subscription:
         token = self.session.scalar(
             select(SubscriptionToken).where(
                 SubscriptionToken.token_hash == token_hash(raw_token)
@@ -782,6 +788,11 @@ class CoreService:
         user = self._user(token.subscription_id)
         if token.revoked_at is not None or user.status == "deleted":
             raise InvalidTransition("subscription gone")
+        return user
+
+    def subscription_entries_for_user(
+        self, user: Subscription
+    ) -> list[SubscriptionEntry]:
         rows = self.session.execute(
             select(
                 ClientConfig.content,
@@ -810,7 +821,7 @@ class CoreService:
                 InboundInstance.instance_id,
             )
         ).all()
-        return user, [
+        return [
             SubscriptionEntry(
                 content=self.config_cipher.decrypt(content),
                 node_name=node_name,

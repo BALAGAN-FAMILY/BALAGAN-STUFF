@@ -1,5 +1,12 @@
 # База данных BALAGAN
 
+> Актуальная схема Core control-plane находится в
+> `core/control-plane/migrations/versions/` и SQLAlchemy-моделях. Миграция
+> 0012 добавляет nullable `subscription_tokens.encrypted_token`, которое
+> остаётся NULL для старых токенов. Репликация использует имеющийся
+> `token_hash`, без plaintext токена и без новой таблицы в Core PostgreSQL.
+> Миграция 0013 индексирует поиск последней команды репликации.
+
 PostgreSQL 16 на Core Server. Доступна только на `127.0.0.1:5432`.  
 База: `balagan`, пользователь: `balagan`.
 

@@ -8,6 +8,7 @@ node_agent_descriptor_dir: /etc/balagan/node-agent/inbounds.d
 node_agent_compose_dir: /opt/balagan/node
 node_agent_context_archive: /path/to/node-agent.tar.gz
 node_agent_image: balagan-node-agent:local
+node_agent_subscription_edge_enabled: false
 node_agent_core_url: https://core.example
 node_agent_core_route_mtu: 0
 node_agent_name: replace-with-node-name

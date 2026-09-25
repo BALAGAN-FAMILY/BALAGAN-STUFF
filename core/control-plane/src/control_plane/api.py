@@ -39,11 +39,7 @@ from .schemas import (
     UserResponse,
 )
 from .services import CoreService, InvalidTransition, NotFound
-from .subscription_presentation import (
-    build_happ_routing_link,
-    happ_headers,
-    render_happ_contents,
-)
+from .subscription_replica import render_subscription
 
 
 def build_router(
@@ -238,50 +234,21 @@ def build_router(
             _raise_domain(exc)
 
     @router.get("/subscriptions/{raw_token}")
+    @router.get("/subscription/{raw_token}")
     def subscription(
         raw_token: str, session: Session = Depends(get_session)
     ) -> Response:
         try:
-            user, entries = service(session).subscription_entries(raw_token)
+            core_service = service(session)
+            user = core_service.subscription_user(raw_token)
         except InvalidTransition as exc:
             raise HTTPException(status_code=410, detail=str(exc)) from exc
         except NotFound as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-        whitelist_profiles = frozenset(
-            value.strip()
-            for value in settings.subscription_whitelist_profiles.split(",")
-            if value.strip()
-        )
-        contents = render_happ_contents(
-            entries,
-            country_flag=settings.subscription_country_flag,
-            country_name=settings.subscription_country_name,
-            whitelist_profiles=whitelist_profiles,
-            node_countries=settings.subscription_node_countries,
-        )
-        routing_link = None
-        if settings.subscription_routing_enabled:
-            routing_link = build_happ_routing_link(
-                profile_name=settings.subscription_routing_profile_name,
-                geoip_url=settings.subscription_geoip_url,
-                geosite_url=settings.subscription_geosite_url,
-            )
-        upload_bytes, download_bytes = service(session).user_traffic(user.id)
+        snapshot = render_subscription(core_service, settings, user)
         return Response(
-            content="\n".join(contents) + ("\n" if contents else ""),
-            media_type="text/plain; charset=utf-8",
-            headers=happ_headers(
-                status=user.status,
-                expires_at=user.expires_at,
-                profile_title=settings.subscription_profile_title,
-                update_interval_hours=settings.subscription_update_interval_hours,
-                support_url=settings.subscription_support_url,
-                web_page_url=settings.subscription_web_page_url,
-                announcement=settings.subscription_announcement,
-                routing_link=routing_link,
-                upload_bytes=upload_bytes,
-                download_bytes=download_bytes,
-            ),
+            content=snapshot.content,
+            headers=snapshot.headers,
         )
 
     @router.get("/control/v1/nodes/{node_id}/desired-state")
@@ -463,7 +430,11 @@ def _user_response(
         generation=user.generation,
         access_tier=user.access_tier,
         expires_at=user.expires_at,
-        subscription_url=f"{settings.public_url}/subscriptions/{token_fragment}",
+        subscription_url=(
+            f"{settings.subscription_public_url.rstrip('/')}/subscription/{token_fragment}"
+            if settings.subscription_public_url
+            else f"{settings.public_url}/subscriptions/{token_fragment}"
+        ),
         subscription_token=raw_token,
     )
 

@@ -6,6 +6,8 @@ node_tls_additional_domains:
 node_acme_email: operator@example.com
 node_agent_core_url: https://core.example
 node_agent_name: vpn-node-example
+# Enable only on the subscription edge node after staged rollout.
+node_agent_subscription_edge_enabled: false
 
 vpn_agent_instances:
   - instance_id: xhttp-direct
