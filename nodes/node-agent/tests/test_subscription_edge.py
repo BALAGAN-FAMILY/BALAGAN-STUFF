@@ -69,6 +69,21 @@ def test_legacy_cache_migrates_to_hash_and_edge_serves_exact_snapshot(tmp_path) 
         journal.close()
 
 
+def test_read_only_edge_journal_does_not_attempt_migration(tmp_path) -> None:
+    path = tmp_path / "journal.sqlite3"
+    writer = CommandJournal(path)
+    try:
+        reader = CommandJournal(path, read_only=True)
+        try:
+            assert reader.subscription_manifest() == {}
+            with pytest.raises(sqlite3.OperationalError):
+                reader._connection.execute("CREATE TABLE should_not_exist (id INTEGER)")
+        finally:
+            reader.close()
+    finally:
+        writer.close()
+
+
 @pytest.mark.asyncio
 async def test_old_core_payload_is_accepted_during_staged_rollout(
     tmp_path, command_factory

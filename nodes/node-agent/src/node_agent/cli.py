@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "renew-certificate":
         return asyncio.run(_renew_certificate(config))
     if args.command == "subscription-edge":
-        journal = CommandJournal(config.database_path)
+        journal = CommandJournal(config.database_path, read_only=True)
         try:
             serve(journal)
         finally:
@@ -65,9 +65,9 @@ async def _enroll(config: NodeAgentConfig) -> int:
 
 
 async def _renew_certificate(config: NodeAgentConfig) -> int:
-    node_id = (config.state_dir / "identity/node-id").read_text(
-        encoding="utf-8"
-    ).strip()
+    node_id = (
+        (config.state_dir / "identity/node-id").read_text(encoding="utf-8").strip()
+    )
     store = IdentityStore(config.private_key_path, config.certificate_path)
     client = CertificateRotationClient(
         config.core_url,

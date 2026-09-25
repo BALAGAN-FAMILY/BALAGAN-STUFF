@@ -12,7 +12,7 @@ def make_handler(journal: CommandJournal) -> type[BaseHTTPRequestHandler]:
     class SubscriptionHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             path = urlsplit(self.path).path
-            if path == "/health":
+            if path in {"/health", "/healthz"}:
                 self._respond(
                     200, b"ok\n", {"content-type": "text/plain; charset=utf-8"}
                 )

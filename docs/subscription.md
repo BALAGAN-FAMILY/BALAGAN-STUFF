@@ -8,8 +8,8 @@ GET /subscriptions/{stable_token}
 
 `GET /subscription/{stable_token}` — совместимый алиас на Core. При включённой
 реплике клиентский URL может указывать на отдельную ноду, например
-`https://msk1.balaganet.site/subscription/{stable_token}`. Пока это реализовано
-только в коде; развёртывание требует отдельного решения оператора.
+`https://msk1.balaganet.site/subscription/{stable_token}`. Эта схема
+развёрнута на действующих Core и msk1.
 
 ## Непрерывная реплика на subscription edge
 

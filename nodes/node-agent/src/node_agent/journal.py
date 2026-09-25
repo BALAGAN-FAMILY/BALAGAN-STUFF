@@ -33,17 +33,25 @@ class CommandAcceptance:
 
 
 class CommandJournal:
-    def __init__(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
+    def __init__(self, path: Path, *, read_only: bool = False) -> None:
+        if not read_only:
+            path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
         self._lock = threading.RLock()
         self._connection = sqlite3.connect(
-            path, isolation_level=None, check_same_thread=False, timeout=30.0
+            f"file:{path.as_posix()}?mode=ro" if read_only else path,
+            isolation_level=None,
+            check_same_thread=False,
+            timeout=30.0,
+            uri=read_only,
         )
         self._connection.row_factory = sqlite3.Row
-        self._connection.execute("PRAGMA journal_mode=WAL")
-        self._connection.execute("PRAGMA synchronous=FULL")
-        self._migrate()
+        if read_only:
+            self._connection.execute("PRAGMA query_only=ON")
+        else:
+            self._connection.execute("PRAGMA journal_mode=WAL")
+            self._connection.execute("PRAGMA synchronous=FULL")
+            self._migrate()
 
     def close(self) -> None:
         with self._lock:
