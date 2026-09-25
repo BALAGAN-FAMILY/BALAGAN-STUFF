@@ -12,6 +12,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
     CallbackQuery,
+    CopyTextButton,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
@@ -41,16 +42,26 @@ def menu() -> ReplyKeyboardMarkup:
     )
 
 
-def revoke_button(subscription_id: int) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
+def subscription_buttons(
+    subscription_id: int, subscription_url: str, *, allow_revoke: bool = True
+) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(
+                text="📋 Скопировать ссылку",
+                copy_text=CopyTextButton(text=subscription_url),
+            )
+        ]
+    ]
+    if allow_revoke:
+        rows.append(
             [
                 InlineKeyboardButton(
                     text="Отозвать", callback_data=f"family:revoke:{subscription_id}"
                 )
             ]
-        ]
-    )
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def confirm_buttons(subscription_id: int) -> InlineKeyboardMarkup:
@@ -101,7 +112,9 @@ def build_router(settings: Settings, core: FamilyCoreClient) -> Router:
             f"Создана подписка #{item['subscription_id']} · {escape(item['label'])}\n"
             f"<code>{escape(item['subscription_url'])}</code>\n"
             "Доступ на нодах и msk1 появится после синхронизации.",
-            reply_markup=menu(),
+            reply_markup=subscription_buttons(
+                item["subscription_id"], item["subscription_url"], allow_revoke=False
+            ),
         )
         return True
 
@@ -156,11 +169,11 @@ def build_router(settings: Settings, core: FamilyCoreClient) -> Router:
             )
             if item.get("subscription_url"):
                 line += f"\n<code>{escape(item['subscription_url'])}</code>"
-            markup = (
-                revoke_button(item["subscription_id"])
-                if item["status"] == "active"
-                else None
-            )
+            markup = None
+            if item["status"] == "active" and item.get("subscription_url"):
+                markup = subscription_buttons(
+                    item["subscription_id"], item["subscription_url"]
+                )
             await message.answer(line, reply_markup=markup)
 
     @router.message(Command("revoke"))

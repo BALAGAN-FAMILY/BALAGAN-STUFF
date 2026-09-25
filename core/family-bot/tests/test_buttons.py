@@ -80,10 +80,47 @@ async def test_create_and_list_through_buttons() -> None:
     await handler(router, "create_from_label")(message, state)
     core.create.assert_awaited_once_with("mama")
     assert "https://edge.example" in message.answer.await_args.args[0]
+    created_markup = message.answer.await_args.kwargs["reply_markup"]
+    assert (
+        created_markup.inline_keyboard[0][0].copy_text.text
+        == "https://edge.example/subscription/secret"
+    )
+    assert len(created_markup.inline_keyboard) == 1
 
     await handler(router, "list_items")(message, state)
     markup = message.answer.await_args.kwargs["reply_markup"]
-    assert markup.inline_keyboard[0][0].callback_data == "family:revoke:42"
+    assert (
+        markup.inline_keyboard[0][0].copy_text.text
+        == "https://edge.example/subscription/secret"
+    )
+    assert markup.inline_keyboard[1][0].callback_data == "family:revoke:42"
+
+
+@pytest.mark.asyncio
+async def test_revoked_subscription_has_no_copy_button() -> None:
+    core = SimpleNamespace(
+        list=AsyncMock(
+            return_value=[
+                {
+                    "subscription_id": 42,
+                    "label": "mama",
+                    "status": "deleted",
+                    "subscription_url": None,
+                }
+            ]
+        )
+    )
+    router = build_router(
+        Settings(token="token", core_api_key="key", admin_ids="123"), core  # noqa: S106
+    )
+    message = MagicMock()
+    message.chat.type = "private"
+    message.from_user.id = 123
+    message.answer = AsyncMock()
+    state = SimpleNamespace(clear=AsyncMock())
+
+    await handler(router, "list_items")(message, state)
+    assert message.answer.await_args.kwargs["reply_markup"] is None
 
 
 @pytest.mark.asyncio
