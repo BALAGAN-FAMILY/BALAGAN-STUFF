@@ -293,6 +293,14 @@ class CommandJournal:
 
     def apply_subscription(self, payload: Mapping[str, Any]) -> None:
         token_digest = payload.get("token_hash")
+        legacy_token = payload.get("token")
+        legacy_format = (
+            token_digest is None
+            and isinstance(legacy_token, str)
+            and bool(legacy_token)
+        )
+        if legacy_format:
+            token_digest = hashlib.sha256(legacy_token.encode()).hexdigest()
         if not isinstance(token_digest, str) or len(token_digest) != 64:
             raise JournalError("token_hash must be a SHA-256 hex digest")
         try:
@@ -325,7 +333,9 @@ class CommandJournal:
         ):
             raise JournalError("subscription contains a forbidden HTTP header")
         digest = "deleted" if deleted else _subscription_digest(content, headers)
-        if digest != payload.get("digest"):
+        if (
+            not legacy_format or payload.get("digest") is not None
+        ) and digest != payload.get("digest"):
             raise JournalError("subscription digest mismatch")
         with self._transaction():
             self._connection.execute(

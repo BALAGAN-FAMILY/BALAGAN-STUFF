@@ -70,6 +70,38 @@ def test_legacy_cache_migrates_to_hash_and_edge_serves_exact_snapshot(tmp_path) 
 
 
 @pytest.mark.asyncio
+async def test_old_core_payload_is_accepted_during_staged_rollout(
+    tmp_path, command_factory
+) -> None:
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    service = NodeAgentService("10", journal, [])
+    command = command_factory("subscription.upsert", command_id=20)
+    command["payload"].pop("base_revision")
+    command["payload"].update(
+        {
+            "token": "old-core-token",
+            "content": "vless://old\n",
+            "headers": {"profile-title": "Old"},
+        }
+    )
+    accepted = service.accept_command(command)
+    result = await service.execute_command(command, accepted.acceptance)
+    assert result["payload"]["status"] == "succeeded"
+    assert journal.subscription_get("old-core-token") == (
+        "vless://old\n",
+        {"profile-title": "Old"},
+    )
+    delete = command_factory("subscription.delete", command_id=21, desired_revision=2)
+    delete["payload"].pop("base_revision")
+    delete["payload"]["token"] = "old-core-token"
+    accepted = service.accept_command(delete)
+    result = await service.execute_command(delete, accepted.acceptance)
+    assert result["payload"]["status"] == "succeeded"
+    assert journal.subscription_gone("old-core-token")
+    journal.close()
+
+
+@pytest.mark.asyncio
 async def test_versioned_replica_updates_headers_and_rejects_stale_commands(
     tmp_path, command_factory
 ) -> None:
