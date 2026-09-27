@@ -87,7 +87,10 @@ class CoreService:
         idempotency_key: str | None = None,
         kind: str = "regular",
         family_label: str | None = None,
+        family_owner_telegram_id: int | None = None,
     ) -> tuple[Subscription, str]:
+        if kind == "family":
+            self._family_actor(family_owner_telegram_id)
         invalid_family = kind == "family" and any(
             (
                 family_label is None,
@@ -98,7 +101,10 @@ class CoreService:
         )
         if (
             kind not in {"regular", "family"}
-            or (kind == "regular" and family_label is not None)
+            or (
+                kind == "regular"
+                and (family_label is not None or family_owner_telegram_id is not None)
+            )
             or invalid_family
         ):
             raise InvalidTransition("invalid subscription kind or family policy")
@@ -131,6 +137,7 @@ class CoreService:
             access_tier=normalized_tier,
             kind=kind,
             family_label=family_label,
+            family_owner_telegram_id=family_owner_telegram_id,
         )
         raw_token = secrets.token_urlsafe(32)
         user.token = SubscriptionToken(
@@ -156,7 +163,12 @@ class CoreService:
             eligibility=True,
         )
         self._audit(
-            "api", "user.create", "user", user.id, None, {"status": user.status}
+            f"family-admin:{family_owner_telegram_id}" if kind == "family" else "api",
+            "user.create",
+            "user",
+            user.id,
+            None,
+            {"status": user.status},
         )
         if idempotency_key is not None:
             self.session.add(
@@ -170,7 +182,16 @@ class CoreService:
         self.session.commit()
         return user, raw_token
 
-    def create_family_subscription(self, label: str) -> tuple[Subscription, str]:
+    @staticmethod
+    def _family_actor(actor_telegram_id: int | None) -> int:
+        if type(actor_telegram_id) is not int or not 0 < actor_telegram_id <= 2**63 - 1:
+            raise InvalidTransition("family actor must be a positive Telegram ID")
+        return actor_telegram_id
+
+    def create_family_subscription(
+        self, label: str, *, actor_telegram_id: int
+    ) -> tuple[Subscription, str]:
+        actor_telegram_id = self._family_actor(actor_telegram_id)
         normalized = label.strip().casefold()
         if not re.fullmatch(r"[\w-]{1,80}", normalized):
             raise InvalidTransition("family label must be 1..80 letters, digits or _-")
@@ -178,19 +199,25 @@ class CoreService:
             select(Subscription).where(
                 Subscription.kind == "family",
                 Subscription.family_label == normalized,
+                Subscription.family_owner_telegram_id == actor_telegram_id,
                 Subscription.status == "active",
             )
         )
         if existing is not None:
             raise InvalidTransition("active family label already exists")
         try:
-            return self.create_user(kind="family", family_label=normalized)
+            return self.create_user(
+                kind="family",
+                family_label=normalized,
+                family_owner_telegram_id=actor_telegram_id,
+            )
         except IntegrityError:
             self.session.rollback()
             duplicate = self.session.scalar(
                 select(Subscription.id).where(
                     Subscription.kind == "family",
                     Subscription.family_label == normalized,
+                    Subscription.family_owner_telegram_id == actor_telegram_id,
                     Subscription.status == "active",
                 )
             )
@@ -198,18 +225,31 @@ class CoreService:
                 raise InvalidTransition("active family label already exists") from None
             raise
 
-    def family_subscriptions(self) -> list[Subscription]:
+    def family_subscriptions(self, *, actor_telegram_id: int) -> list[Subscription]:
+        actor_telegram_id = self._family_actor(actor_telegram_id)
         return list(
             self.session.scalars(
                 select(Subscription)
-                .where(Subscription.kind == "family")
+                .where(
+                    Subscription.kind == "family",
+                    Subscription.family_owner_telegram_id == actor_telegram_id,
+                )
                 .order_by(Subscription.id)
             )
         )
 
-    def revoke_family_subscription(self, subscription_id: int) -> Subscription:
-        user = self._user(subscription_id)
-        if user.kind != "family":
+    def revoke_family_subscription(
+        self, subscription_id: int, *, actor_telegram_id: int
+    ) -> Subscription:
+        actor_telegram_id = self._family_actor(actor_telegram_id)
+        user = self.session.scalar(
+            select(Subscription).where(
+                Subscription.id == subscription_id,
+                Subscription.kind == "family",
+                Subscription.family_owner_telegram_id == actor_telegram_id,
+            )
+        )
+        if user is None:
             raise NotFound("family subscription not found")
         if user.status in {"deleting", "deleted"}:
             return user
@@ -226,7 +266,7 @@ class CoreService:
         )
         self._finalize_deleted_if_complete(user)
         self._audit(
-            "family-api",
+            f"family-admin:{actor_telegram_id}",
             "family.revoke",
             "subscription",
             user.id,

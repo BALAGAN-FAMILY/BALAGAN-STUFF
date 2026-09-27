@@ -55,11 +55,24 @@ class Subscription(TimestampMixin, Base):
         Index("ix_subscriptions_active_expiry", "status", "expires_at"),
         Index("ix_subscriptions_family_kind", "kind", "id"),
         Index(
-            "uq_subscriptions_active_family_label",
+            "uq_subscriptions_active_family_owner_label",
+            "family_owner_telegram_id",
             "family_label",
             unique=True,
             postgresql_where=text("kind = 'family' AND status = 'active'"),
             sqlite_where=text("kind = 'family' AND status = 'active'"),
+        ),
+        Index(
+            "ix_subscriptions_family_owner",
+            "family_owner_telegram_id",
+            "id",
+            postgresql_where=text("kind = 'family'"),
+            sqlite_where=text("kind = 'family'"),
+        ),
+        CheckConstraint(
+            "family_owner_telegram_id IS NULL OR "
+            "(kind = 'family' AND family_owner_telegram_id > 0)",
+            name="ck_subscriptions_family_owner",
         ),
         CheckConstraint(
             "(kind = 'regular' AND family_label IS NULL) OR "
@@ -80,6 +93,7 @@ class Subscription(TimestampMixin, Base):
     )
     kind: Mapped[str] = mapped_column(String(16), default="regular", nullable=False)
     family_label: Mapped[str | None] = mapped_column(String(80))
+    family_owner_telegram_id: Mapped[int | None] = mapped_column(BigInteger)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deletion_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -100,7 +100,7 @@ def build_router(settings: Settings, core: FamilyCoreClient) -> Router:
 
     async def create_item(message: Message, label: str) -> bool:
         try:
-            item = await core.create(label)
+            item = await core.create(label, actor_telegram_id=message.from_user.id)
         except FamilyApiError as exc:
             await message.answer(
                 "Метка уже занята. Введи другую."
@@ -155,12 +155,14 @@ def build_router(settings: Settings, core: FamilyCoreClient) -> Router:
             return
         await state.clear()
         try:
-            items = await core.list()
+            items = await core.list(actor_telegram_id=message.from_user.id)
         except FamilyApiError:
             await message.answer("Core недоступен. Попробуй позже.")
             return
         if not items:
-            await message.answer("Семейных подписок пока нет.", reply_markup=menu())
+            await message.answer(
+                "У тебя пока нет семейных подписок.", reply_markup=menu()
+            )
             return
         for item in items:
             line = (
@@ -242,7 +244,9 @@ def build_router(settings: Settings, core: FamilyCoreClient) -> Router:
             subscription_id = int((call.data or "").rsplit(":", 1)[1])
             if subscription_id <= 0:
                 raise ValueError
-            item = await core.revoke(subscription_id)
+            item = await core.revoke(
+                subscription_id, actor_telegram_id=call.from_user.id
+            )
         except (ValueError, FamilyApiError):
             await call.answer("Не удалось отозвать подписку", show_alert=True)
             return

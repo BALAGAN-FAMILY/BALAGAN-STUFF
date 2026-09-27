@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import select
@@ -33,14 +34,18 @@ def test_family_creation_headers_replication_and_revocation(
         core.register_node("msk1")
 
     with TestClient(create_app(settings, engine=engine)) as client:
-        no_key = client.post("/api/v1/family/subscriptions", json={"label": "mama"})
+        no_key = client.post(
+            "/api/v1/family/subscriptions",
+            headers={"X-Family-Admin-Id": "123"},
+            json={"label": "mama"},
+        )
         admin_only = client.post(
             "/api/v1/family/subscriptions",
             headers={"X-Admin-Key": "synthetic-admin-key"},
             json={"label": "mama"},
         )
         assert no_key.status_code == admin_only.status_code == 403
-        headers = {"X-Family-Key": "synthetic-family-key"}
+        headers = {"X-Family-Key": "synthetic-family-key", "X-Family-Admin-Id": "123"}
         created = client.post(
             "/api/v1/family/subscriptions", headers=headers, json={"label": "Mama"}
         )
@@ -73,6 +78,7 @@ def test_family_creation_headers_replication_and_revocation(
             stored = session.get(Subscription, item["subscription_id"])
             assert stored is not None
             assert stored.kind == "family"
+            assert stored.family_owner_telegram_id == 123
             assert stored.expires_at is None
             assert stored.access_tier == "regions"
             core = CoreService(
@@ -133,7 +139,10 @@ def test_family_scope_cannot_modify_regular_subscription(settings, engine) -> No
         assert regular.status_code == 201
         response = client.post(
             f"/api/v1/family/subscriptions/{regular.json()['subscription_id']}/revoke",
-            headers={"X-Family-Key": "synthetic-family-key"},
+            headers={
+                "X-Family-Key": "synthetic-family-key",
+                "X-Family-Admin-Id": "123",
+            },
         )
         assert response.status_code == 404
 
@@ -145,7 +154,10 @@ def test_family_create_requires_edge_url(settings, engine) -> None:
     with TestClient(create_app(settings, engine=engine)) as client:
         response = client.post(
             "/api/v1/family/subscriptions",
-            headers={"X-Family-Key": "synthetic-family-key"},
+            headers={
+                "X-Family-Key": "synthetic-family-key",
+                "X-Family-Admin-Id": "123",
+            },
             json={"label": "papa"},
         )
     assert response.status_code == 503
@@ -158,7 +170,7 @@ def test_each_relative_has_independent_link(settings, engine) -> None:
             "subscription_public_url": "https://msk1.example",
         }
     )
-    headers = {"X-Family-Key": "synthetic-family-key"}
+    headers = {"X-Family-Key": "synthetic-family-key", "X-Family-Admin-Id": "123"}
     with TestClient(create_app(settings, engine=engine)) as client:
         mama = client.post(
             "/api/v1/family/subscriptions", headers=headers, json={"label": "mama"}
@@ -191,3 +203,118 @@ def test_family_key_must_differ_from_admin_key(settings, engine) -> None:
             headers={"X-Family-Key": "synthetic-admin-key"},
         )
     assert response.status_code == 503
+
+
+def test_family_owners_are_isolated(settings, engine, session_factory) -> None:
+    settings = settings.model_copy(
+        update={
+            "family_api_key": SecretStr("synthetic-family-key"),
+            "subscription_public_url": "https://edge.example",
+        }
+    )
+    first = {"X-Family-Key": "synthetic-family-key", "X-Family-Admin-Id": "5000000001"}
+    second = {**first, "X-Family-Admin-Id": "456"}
+    path = "/api/v1/family/subscriptions"
+    with TestClient(create_app(settings, engine=engine)) as client:
+        a_response = client.post(path, headers=first, json={"label": "mama"})
+        b_response = client.post(path, headers=second, json={"label": "mama"})
+        assert a_response.status_code == b_response.status_code == 201
+        a, b = a_response.json(), b_response.json()
+        assert a["subscription_url"] != b["subscription_url"]
+        assert client.get(path, headers=first).json() == [a]
+        assert client.get(path, headers=second).json() == [b]
+        assert (
+            client.post(path, headers=first, json={"label": "MAMA"}).status_code == 409
+        )
+        with session_factory() as session:
+            assert (
+                session.get(Subscription, a["subscription_id"]).family_owner_telegram_id
+                == 5000000001
+            )
+
+        revoke_a = f"{path}/{a['subscription_id']}/revoke"
+        assert client.post(revoke_a, headers=second).status_code == 404
+        assert client.get(path, headers=first).json() == [a]
+        a_token = a["subscription_url"].rsplit("/", 1)[1]
+        b_token = b["subscription_url"].rsplit("/", 1)[1]
+        assert client.get(f"/subscription/{a_token}").status_code == 200
+        assert client.post(revoke_a, headers=first).status_code == 200
+        assert client.post(revoke_a, headers=first).status_code == 200
+        # Even a revoked subscription must not be disclosed through another owner.
+        assert client.post(revoke_a, headers=second).status_code == 404
+        assert client.get(f"/subscription/{a_token}").status_code == 410
+        assert client.get(f"/subscription/{b_token}").status_code == 200
+        assert client.get(path, headers=second).json() == [b]
+
+
+@pytest.mark.parametrize("actor", [None, "", "0", "-1", "abc", "1.5", str(2**63)])
+def test_family_requires_valid_actor_on_every_operation(
+    settings, engine, actor
+) -> None:
+    settings = settings.model_copy(
+        update={
+            "family_api_key": SecretStr("synthetic-family-key"),
+            "subscription_public_url": "https://edge.example",
+        }
+    )
+    headers = {"X-Family-Key": "synthetic-family-key"}
+    if actor is not None:
+        headers["X-Family-Admin-Id"] = actor
+    path = "/api/v1/family/subscriptions"
+    with TestClient(create_app(settings, engine=engine)) as client:
+        assert client.get(path, headers=headers).status_code == 422
+        assert (
+            client.post(path, headers=headers, json={"label": "mama"}).status_code
+            == 422
+        )
+        assert client.post(f"{path}/1/revoke", headers=headers).status_code == 422
+
+
+def test_owner_cannot_be_supplied_in_request_body(settings, engine) -> None:
+    settings = settings.model_copy(
+        update={
+            "family_api_key": SecretStr("synthetic-family-key"),
+            "subscription_public_url": "https://edge.example",
+        }
+    )
+    with TestClient(create_app(settings, engine=engine)) as client:
+        response = client.post(
+            "/api/v1/family/subscriptions",
+            headers={
+                "X-Family-Key": "synthetic-family-key",
+                "X-Family-Admin-Id": "123",
+            },
+            json={"label": "mama", "family_owner_telegram_id": 456},
+        )
+        assert response.status_code == 422
+
+
+def test_unowned_family_is_hidden_and_cannot_be_revoked(
+    settings, engine, session_factory
+) -> None:
+    settings = settings.model_copy(
+        update={
+            "family_api_key": SecretStr("synthetic-family-key"),
+            "subscription_public_url": "https://edge.example",
+        }
+    )
+    with session_factory() as session:
+        core = CoreService(
+            session,
+            public_url=settings.public_url,
+            config_cipher=ConfigCipher(TEST_FERNET_KEY),
+        )
+        family, token = core.create_family_subscription("legacy", actor_telegram_id=123)
+        family_id = family.id
+        family.family_owner_telegram_id = None
+        session.commit()
+    headers = {"X-Family-Key": "synthetic-family-key", "X-Family-Admin-Id": "123"}
+    with TestClient(create_app(settings, engine=engine)) as client:
+        assert client.get("/api/v1/family/subscriptions", headers=headers).json() == []
+        assert (
+            client.post(
+                f"/api/v1/family/subscriptions/{family_id}/revoke", headers=headers
+            ).status_code
+            == 404
+        )
+        assert client.get(f"/subscription/{token}").status_code == 200

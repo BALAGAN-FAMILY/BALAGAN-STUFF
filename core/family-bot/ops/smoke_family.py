@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import time
 import urllib.error
@@ -16,9 +17,16 @@ ABSENT = ("subscription-userinfo", "support-url", "profile-web-page-url")
 
 
 def request(
-    url: str, *, method: str = "GET", key: str | None = None, data: bytes | None = None
+    url: str,
+    *,
+    method: str = "GET",
+    key: str | None = None,
+    actor_id: int | None = None,
+    data: bytes | None = None,
 ) -> tuple[int, bytes, dict[str, str]]:
     headers = {"X-Family-Key": key} if key else {}
+    if actor_id is not None:
+        headers["X-Family-Admin-Id"] = str(actor_id)
     if data is not None:
         headers["Content-Type"] = "application/json"
     item = urllib.request.Request(  # noqa: S310
@@ -51,11 +59,15 @@ def main() -> None:
     if settings.family_api_key is None or not settings.subscription_public_url:
         raise RuntimeError("family API or edge URL is not configured")
     key = settings.family_api_key.get_secret_value()
+    actor_id = int(os.environ["BALAGAN_FAMILY_SMOKE_ADMIN_ID"])
+    if not 0 < actor_id <= 2**63 - 1:
+        raise RuntimeError("smoke administrator ID must be a positive BIGINT")
     label = "deploy-check-" + secrets.token_hex(4)
     status, payload, _ = request(
         f"{BASE}/api/v1/family/subscriptions",
         method="POST",
         key=key,
+        actor_id=actor_id,
         data=json.dumps({"label": label}).encode(),
     )
     if status != 201:
@@ -86,6 +98,7 @@ def main() -> None:
             f"{BASE}/api/v1/family/subscriptions/{subscription_id}/revoke",
             method="POST",
             key=key,
+            actor_id=actor_id,
         )
         if revoke_status == 200:
             deadline = time.monotonic() + 180

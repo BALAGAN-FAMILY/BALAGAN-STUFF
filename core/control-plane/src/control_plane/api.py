@@ -87,6 +87,11 @@ def build_router(
 
     family = APIRouter(prefix="/api/v1/family", dependencies=[Depends(require_family)])
 
+    def family_actor(
+        actor_id: int = Header(alias="X-Family-Admin-Id", gt=0, le=2**63 - 1),
+    ) -> int:
+        return actor_id
+
     def get_session() -> Iterator[Session]:
         with session_factory() as session:
             yield session
@@ -146,6 +151,7 @@ def build_router(
     )
     def create_family_subscription(
         request: CreateFamilySubscriptionRequest,
+        actor_id: int = Depends(family_actor),
         session: Session = Depends(get_session),
     ) -> FamilySubscriptionResponse:
         if not settings.subscription_public_url:
@@ -153,16 +159,19 @@ def build_router(
                 status_code=503, detail="subscription edge URL is not configured"
             )
         try:
-            user, _ = service(session).create_family_subscription(request.label)
+            user, _ = service(session).create_family_subscription(
+                request.label, actor_telegram_id=actor_id
+            )
             return family_response(user)
         except Exception as exc:
             _raise_domain(exc)
 
     @family.get("/subscriptions", response_model=list[FamilySubscriptionResponse])
     def list_family_subscriptions(
+        actor_id: int = Depends(family_actor),
         session: Session = Depends(get_session),
     ) -> list[FamilySubscriptionResponse]:
-        users = service(session).family_subscriptions()
+        users = service(session).family_subscriptions(actor_telegram_id=actor_id)
         return [family_response(user) for user in users]
 
     @family.post(
@@ -171,10 +180,13 @@ def build_router(
     )
     def revoke_family_subscription(
         subscription_id: int,
+        actor_id: int = Depends(family_actor),
         session: Session = Depends(get_session),
     ) -> FamilySubscriptionResponse:
         try:
-            user = service(session).revoke_family_subscription(subscription_id)
+            user = service(session).revoke_family_subscription(
+                subscription_id, actor_telegram_id=actor_id
+            )
             return family_response(user)
         except Exception as exc:
             _raise_domain(exc)
