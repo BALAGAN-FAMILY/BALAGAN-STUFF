@@ -45,6 +45,7 @@ def main() -> None:
             select(SubscriptionToken)
             .join(Subscription)
             .where(
+                Subscription.kind == "regular",
                 Subscription.status == "active",
                 SubscriptionToken.encrypted_token.is_not(None),
             )
