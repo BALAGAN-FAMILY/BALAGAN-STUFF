@@ -11,6 +11,12 @@ BALAGAN — VPN-сервис на базе VLESS + Reality. Telegram-бот, а�
 > [приоритетный план](docs/mvp-baseline-and-codex-plan.md) и
 > [ADR 0006](docs/adr/0006-mvp-control-plane.md).
 
+Family-бот работает отдельным контейнером. В текущем коде администратор видит
+и отзывает только свои семейные подписки; для обновления существующего
+развёртывания нужны миграция Core 0015 и назначение владельца старым записям.
+См. [Family Bot](core/family-bot/README.md) и
+[ADR 0022](docs/adr/0022-family-owner-isolation.md).
+
 ---
 
 ## Архитектура

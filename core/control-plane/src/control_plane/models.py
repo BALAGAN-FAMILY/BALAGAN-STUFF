@@ -7,6 +7,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -14,6 +15,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship, synonym
 
@@ -49,7 +51,36 @@ class User(TimestampMixin, Base):
 
 class Subscription(TimestampMixin, Base):
     __tablename__ = "subscriptions"
-    __table_args__ = (Index("ix_subscriptions_active_expiry", "status", "expires_at"),)
+    __table_args__ = (
+        Index("ix_subscriptions_active_expiry", "status", "expires_at"),
+        Index("ix_subscriptions_family_kind", "kind", "id"),
+        Index(
+            "uq_subscriptions_active_family_owner_label",
+            "family_owner_telegram_id",
+            "family_label",
+            unique=True,
+            postgresql_where=text("kind = 'family' AND status = 'active'"),
+            sqlite_where=text("kind = 'family' AND status = 'active'"),
+        ),
+        Index(
+            "ix_subscriptions_family_owner",
+            "family_owner_telegram_id",
+            "id",
+            postgresql_where=text("kind = 'family'"),
+            sqlite_where=text("kind = 'family'"),
+        ),
+        CheckConstraint(
+            "family_owner_telegram_id IS NULL OR "
+            "(kind = 'family' AND family_owner_telegram_id > 0)",
+            name="ck_subscriptions_family_owner",
+        ),
+        CheckConstraint(
+            "(kind = 'regular' AND family_label IS NULL) OR "
+            "(kind = 'family' AND family_label IS NOT NULL "
+            "AND expires_at IS NULL AND access_tier = 'regions')",
+            name="ck_subscriptions_family_policy",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
@@ -60,6 +91,9 @@ class Subscription(TimestampMixin, Base):
     access_tier: Mapped[str] = mapped_column(
         String(16), default="regions", nullable=False
     )
+    kind: Mapped[str] = mapped_column(String(16), default="regular", nullable=False)
+    family_label: Mapped[str | None] = mapped_column(String(80))
+    family_owner_telegram_id: Mapped[int | None] = mapped_column(BigInteger)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deletion_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -79,6 +113,7 @@ class SubscriptionToken(TimestampMixin, Base):
         ForeignKey("subscriptions.id", ondelete="CASCADE"), unique=True, nullable=False
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    encrypted_token: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -212,7 +247,16 @@ class ClientConfig(TimestampMixin, Base):
 
 class Command(TimestampMixin, Base):
     __tablename__ = "commands"
-    __table_args__ = (Index("ix_commands_retry", "status", "available_at"),)
+    __table_args__ = (
+        Index("ix_commands_retry", "status", "available_at"),
+        Index(
+            "ix_commands_subscription_replica",
+            "node_id",
+            "subscription_id",
+            "command_type",
+            "id",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
     node_id: Mapped[int] = mapped_column(

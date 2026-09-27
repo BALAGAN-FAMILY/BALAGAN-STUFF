@@ -1,0 +1,3 @@
+services:
+  family_bot:
+    image: ${BALAGAN_FAMILY_BOT_IMAGE:?required}

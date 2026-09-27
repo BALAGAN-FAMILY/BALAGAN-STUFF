@@ -68,3 +68,40 @@ def test_worker_recovers_after_temporary_database_error(monkeypatch, caplog) -> 
 
     assert dispatcher.calls == 2
     assert "Core background worker iteration failed" in caplog.text
+
+
+def test_worker_runs_subscription_reconciliation_on_startup(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    class NoopDispatcher:
+        async def dispatch_connected(self) -> None:
+            pass
+
+    stop_event = asyncio.Event()
+    calls: list[object] = []
+    monkeypatch.setattr(workers, "CoreService", FakeCoreService)
+
+    def record_reconciliation(session, service, settings) -> None:
+        calls.append(settings)
+        stop_event.set()
+
+    monkeypatch.setattr(workers, "reconcile_subscriptions", record_reconciliation)
+    replica_settings = SimpleNamespace(subscription_replica_interval_seconds=60)
+    asyncio.run(
+        asyncio.wait_for(
+            workers.worker_loop(
+                stop_event=stop_event,
+                dispatcher=NoopDispatcher(),
+                session_factory=lambda: FakeSessionContext(),
+                public_url="https://core.example",
+                command_deadline_seconds=3600,
+                reconcile_interval_seconds=3600,
+                entitlement_scan_interval_seconds=30,
+                config_cipher=object(),
+                offline_after_seconds=60,
+                replica_settings=replica_settings,
+            ),
+            timeout=1,
+        )
+    )
+    assert calls == [replica_settings]
