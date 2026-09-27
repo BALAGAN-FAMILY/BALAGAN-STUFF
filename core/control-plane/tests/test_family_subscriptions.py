@@ -220,6 +220,11 @@ def test_family_owners_are_isolated(settings, engine, session_factory) -> None:
         b_response = client.post(path, headers=second, json={"label": "mama"})
         assert a_response.status_code == b_response.status_code == 201
         a, b = a_response.json(), b_response.json()
+        assert client.get(f"{path}/{a['subscription_id']}", headers=first).json() == a
+        assert (
+            client.get(f"{path}/{a['subscription_id']}", headers=second).status_code
+            == 404
+        )
         assert a["subscription_url"] != b["subscription_url"]
         assert client.get(path, headers=first).json() == [a]
         assert client.get(path, headers=second).json() == [b]
@@ -263,6 +268,7 @@ def test_family_requires_valid_actor_on_every_operation(
     path = "/api/v1/family/subscriptions"
     with TestClient(create_app(settings, engine=engine)) as client:
         assert client.get(path, headers=headers).status_code == 422
+        assert client.get(f"{path}/1", headers=headers).status_code == 422
         assert (
             client.post(path, headers=headers, json={"label": "mama"}).status_code
             == 422

@@ -81,6 +81,7 @@ services:
       BALAGAN_FAMILY_BOT_ADMIN_IDS: ${BALAGAN_FAMILY_BOT_ADMIN_IDS:-}
       BALAGAN_FAMILY_BOT_CORE_API_KEY: ${BALAGAN_FAMILY_API_KEY:-}
       BALAGAN_FAMILY_BOT_CORE_URL: http://core:8080
+    volumes: [family_bot_state:/var/lib/family-bot]
     networks: [balagan_net]
 
   node_agent:
@@ -102,6 +103,7 @@ services:
 volumes:
   postgres_data:
   bot_state:
+  family_bot_state:
 
 networks:
   balagan_net:

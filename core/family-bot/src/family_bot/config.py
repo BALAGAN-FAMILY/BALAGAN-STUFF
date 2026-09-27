@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,6 +14,7 @@ class Settings(BaseSettings):
     core_api_key: SecretStr
     core_url: str = "http://core:8080"
     admin_ids: str
+    state_path: Path = Path("/var/lib/family-bot/ui.sqlite3")
 
     @field_validator("token", "core_api_key")
     @classmethod

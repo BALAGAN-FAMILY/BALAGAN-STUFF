@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import urllib.error
 import urllib.request
 
@@ -87,7 +88,10 @@ def main() -> None:
         raise RuntimeError("family API key is not configured")
     request = urllib.request.Request(
         "http://127.0.0.1:8080/api/v1/family/subscriptions",
-        headers={"X-Family-Key": settings.family_api_key.get_secret_value()},
+        headers={
+            "X-Family-Key": settings.family_api_key.get_secret_value(),
+            "X-Family-Admin-Id": os.environ["BALAGAN_FAMILY_SMOKE_ADMIN_ID"],
+        },
     )
     with urllib.request.urlopen(request, timeout=12) as response:  # noqa: S310
         family_items = json.loads(response.read())

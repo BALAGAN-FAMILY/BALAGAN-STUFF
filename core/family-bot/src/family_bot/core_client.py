@@ -33,6 +33,13 @@ class FamilyCoreClient:
             "GET", "/api/v1/family/subscriptions", actor_telegram_id=actor_telegram_id
         )
 
+    async def get(self, subscription_id: int, *, actor_telegram_id: int) -> dict:
+        return await self._request(
+            "GET",
+            f"/api/v1/family/subscriptions/{subscription_id}",
+            actor_telegram_id=actor_telegram_id,
+        )
+
     async def revoke(self, subscription_id: int, *, actor_telegram_id: int) -> dict:
         return await self._request(
             "POST",

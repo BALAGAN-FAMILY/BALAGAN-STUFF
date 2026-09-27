@@ -174,6 +174,23 @@ def build_router(
         users = service(session).family_subscriptions(actor_telegram_id=actor_id)
         return [family_response(user) for user in users]
 
+    @family.get(
+        "/subscriptions/{subscription_id}", response_model=FamilySubscriptionResponse
+    )
+    def get_family_subscription(
+        subscription_id: int,
+        actor_id: int = Depends(family_actor),
+        session: Session = Depends(get_session),
+    ) -> FamilySubscriptionResponse:
+        try:
+            return family_response(
+                service(session).get_family_subscription(
+                    subscription_id, actor_telegram_id=actor_id
+                )
+            )
+        except Exception as exc:
+            _raise_domain(exc)
+
     @family.post(
         "/subscriptions/{subscription_id}/revoke",
         response_model=FamilySubscriptionResponse,

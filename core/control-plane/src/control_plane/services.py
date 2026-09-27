@@ -238,7 +238,7 @@ class CoreService:
             )
         )
 
-    def revoke_family_subscription(
+    def get_family_subscription(
         self, subscription_id: int, *, actor_telegram_id: int
     ) -> Subscription:
         actor_telegram_id = self._family_actor(actor_telegram_id)
@@ -251,6 +251,14 @@ class CoreService:
         )
         if user is None:
             raise NotFound("family subscription not found")
+        return user
+
+    def revoke_family_subscription(
+        self, subscription_id: int, *, actor_telegram_id: int
+    ) -> Subscription:
+        user = self.get_family_subscription(
+            subscription_id, actor_telegram_id=actor_telegram_id
+        )
         if user.status in {"deleting", "deleted"}:
             return user
         before = {"status": user.status}
