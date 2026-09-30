@@ -1,5 +1,27 @@
 # Развёртывание BALAGAN
 
+## Refresh-задания администраторов, 30 сентября 2026
+
+Core `balagan-refresh-core:ae8caef`, Billing
+`balagan-refresh-billing:421572f` и обычный Telegram Bot
+`balagan-refresh-telegram-bot:ae8caef` развёрнуты на Core VPS через
+`release/compose.admin-refresh.yml` поверх прежних Compose-файлов.
+Family Bot и PostgreSQL не пересоздавались. Перед миграцией Core `0016`
+созданы и проверены дампы обеих БД в
+`/opt/balagan/backups/admin-refresh-ae8caef-S2UAzH`.
+
+В production Billing ранее уже была применена миграция `billing_0015`,
+отсутствовавшая в исходной ветке. Первое переключение Billing поэтому не
+стартовало; прежний образ был немедленно восстановлен. Ревизия добавлена в
+репозиторий, новый образ `421572f` проверен на совпадение Alembic head с БД
+и успешно запущен. Старые образы сохранены для отката. Core и Billing
+отвечают `200`, три ноды подключены, число подписок до и после совпадает.
+Массовый refresh при deployment не запускался: его запускает администратор
+через кнопку бота. Статус `complete` появляется только после результатов нод
+и подтверждения реплики msk1. Существовавшая до rollout ошибка повторной
+доставки уведомления в недоступный Telegram-чат (`chat not found`) не связана
+с этим изменением.
+
 ## Family Bot (после отдельного разрешения на production)
 
 В `docker-compose.yml` сервис `family_bot` вынесен в профиль `family` и
