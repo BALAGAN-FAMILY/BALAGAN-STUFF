@@ -419,7 +419,9 @@ class CoreService:
         self.session.commit()
         return user
 
-    def queue_refresh_user_configs(self, user_id: int) -> Subscription:
+    def queue_refresh_user_configs(
+        self, user_id: int, *, command_ids: list[int] | None = None
+    ) -> Subscription:
         user = self._user(user_id)
         if user.status != "active":
             raise InvalidTransition("only active users can refresh client configs")
@@ -435,6 +437,7 @@ class CoreService:
                 "labels": {},
             },
             eligibility=True,
+            command_ids=command_ids,
         )
         self._audit(
             "api",
@@ -1085,6 +1088,7 @@ class CoreService:
         eligibility: bool | None = None,
         existing_only: bool = False,
         tombstone_generation: bool = False,
+        command_ids: list[int] | None = None,
     ) -> None:
         nodes = self.session.scalars(select(Node).where(Node.status == "active")).all()
         for node in nodes:
@@ -1148,7 +1152,7 @@ class CoreService:
                 else:
                     assignment.desired_status = desired_status
                     assignment.desired_revision = node.desired_revision
-            self._queue_command(
+            command = self._queue_command(
                 node,
                 user,
                 command_type,
@@ -1156,6 +1160,8 @@ class CoreService:
                 user_payload,
                 tombstone_generation=tombstone_generation,
             )
+            if command_ids is not None:
+                command_ids.append(command.id)
 
     def _fanout_new_inbound(self, node: Node, inbound: InboundInstance) -> None:
         users = self.session.scalars(

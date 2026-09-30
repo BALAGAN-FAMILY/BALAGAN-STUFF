@@ -44,6 +44,7 @@ async def worker_loop(
                 public_url,
                 config_cipher,
                 command_deadline_seconds,
+                replica_settings,
             )
             await dispatcher.dispatch_connected()
             now = utcnow()
@@ -112,6 +113,7 @@ def _process_refresh_job(
     public_url: str,
     config_cipher: ConfigCipher,
     command_deadline_seconds: int,
+    replica_settings: Settings | None,
 ) -> None:
     with session_factory() as session:
         process_one_refresh_job(
@@ -119,4 +121,5 @@ def _process_refresh_job(
             public_url=public_url,
             config_cipher=config_cipher,
             command_deadline_seconds=command_deadline_seconds,
+            replica_settings=replica_settings,
         )

@@ -304,8 +304,14 @@ class RefreshJob(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(16), default="queued", nullable=False)
     active_slot: Mapped[bool | None] = mapped_column(Boolean, unique=True)
     target_subscription_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False)
+    command_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False)
+    replica_confirmed_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False)
+    skipped_subscription_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False)
+    replica_cursor: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     next_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     skipped: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    node_succeeded: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    failure_reason: Mapped[str | None] = mapped_column(String(128))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

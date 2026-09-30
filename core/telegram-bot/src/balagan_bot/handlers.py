@@ -789,7 +789,7 @@ async def admin_refresh_status(
         return
     markup = (
         keyboards.admin_panel()
-        if job["status"] == "completed"
+        if job["status"] in {"complete", "failed"}
         else keyboards.admin_refresh_status(job_id)
     )
     await dashboard.show_from_callback(

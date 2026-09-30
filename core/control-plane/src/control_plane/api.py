@@ -591,6 +591,10 @@ def _refresh_job_response(job) -> RefreshJobResponse:
         total=len(job.target_subscription_ids),
         processed=job.next_index,
         skipped=job.skipped,
+        node_commands_total=len(job.command_ids),
+        node_commands_succeeded=job.node_succeeded,
+        replica_confirmed=len(job.replica_confirmed_ids),
+        failure_reason=job.failure_reason,
     )
 
 

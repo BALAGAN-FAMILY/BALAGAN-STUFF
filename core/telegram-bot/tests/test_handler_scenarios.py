@@ -176,7 +176,7 @@ class FakeBilling:
         assert actor_telegram_id == 123_456_789 and job_id == 7
         return {
             "job_id": 7,
-            "status": "completed",
+            "status": "complete",
             "total": 2,
             "processed": 2,
             "skipped": 0,
@@ -279,7 +279,7 @@ async def test_admin_refresh_requires_confirmation_and_rechecks_access() -> None
     status_call = FakeCall(message, "admin:refresh_status:7")
     await admin_refresh_status(status_call, billing, dashboard)
     assert "2/2" in dashboard.messages[-1][1]
-    assert "поставлены в очередь" in dashboard.messages[-1][1]
+    assert "Refresh complete" in dashboard.messages[-1][1]
 
     billing.customer_data["is_admin"] = False
     denied_call = FakeCall(message, "admin:refresh_confirm:all")

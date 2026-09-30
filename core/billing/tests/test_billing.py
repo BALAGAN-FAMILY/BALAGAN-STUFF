@@ -100,7 +100,7 @@ class FakeCore:
         return {
             "job_id": job_id,
             "scope": "admins",
-            "status": "completed",
+            "status": "complete",
             "total": 2,
             "processed": 2,
             "skipped": 0,

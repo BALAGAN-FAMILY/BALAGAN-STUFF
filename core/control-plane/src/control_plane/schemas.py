@@ -71,10 +71,16 @@ class CreateRefreshJobRequest(BaseModel):
 class RefreshJobResponse(BaseModel):
     job_id: int
     scope: Literal["admins", "all"]
-    status: Literal["queued", "running", "completed"]
+    status: Literal[
+        "queued", "running", "waiting_nodes", "waiting_replica", "complete", "failed"
+    ]
     total: int
     processed: int
     skipped: int
+    node_commands_total: int
+    node_commands_succeeded: int
+    replica_confirmed: int
+    failure_reason: str | None = None
 
 
 class SetEntitlementRequest(BaseModel):

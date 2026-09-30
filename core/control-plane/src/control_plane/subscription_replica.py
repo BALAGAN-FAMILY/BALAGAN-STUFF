@@ -111,16 +111,16 @@ def reconcile_subscriptions(
     if node is None:
         return 0
     reports = session.scalars(
-        select(NodeReport).where(
+        select(NodeReport)
+        .where(
             NodeReport.node_id == node.id,
             NodeReport.report_type.in_(["heartbeat", "capability_report"]),
         )
-    ).all()
+        .order_by(NodeReport.observed_at.desc())
+    )
     manifest: dict[str, str] | None = None
     report = None
-    for candidate_report in sorted(
-        reports, key=lambda row: row.observed_at, reverse=True
-    ):
+    for candidate_report in reports:
         report = candidate_report
         candidate = report.payload.get("subscription_replica_manifest")
         if isinstance(candidate, dict):
