@@ -1,0 +1,15 @@
+services:
+  core:
+    image: balagan-refresh-core:${BALAGAN_REFRESH_CORE_TAG:-ae8caef}
+    build:
+      context: ${BALAGAN_REFRESH_DIR:?required}/core/control-plane
+
+  billing:
+    image: balagan-refresh-billing:${BALAGAN_REFRESH_BILLING_TAG:-ae8caef}
+    build:
+      context: ${BALAGAN_REFRESH_DIR:?required}/core/billing
+
+  telegram_bot:
+    image: balagan-refresh-telegram-bot:${BALAGAN_REFRESH_BOT_TAG:-ae8caef}
+    build:
+      context: ${BALAGAN_REFRESH_DIR:?required}/core/telegram-bot
