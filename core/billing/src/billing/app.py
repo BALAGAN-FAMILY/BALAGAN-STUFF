@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from html import escape
 
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
@@ -30,6 +31,7 @@ from .provider import PaymentProvider, TestProvider, YooKassaProvider
 from .schemas import (
     AckRequest,
     AdminGrantRequest,
+    AdminRefreshRequest,
     AdminRenewRequest,
     AdminSuspendRequest,
     CustomerRequest,
@@ -474,6 +476,48 @@ def create_app(
     )
     def admin_stats(db: Session = Depends(session)) -> dict:
         return BillingService(db, provider).admin_stats()
+
+    @app.post(
+        "/internal/v1/admin/refresh-jobs",
+        dependencies=[Depends(auth)],
+        status_code=202,
+    )
+    def admin_refresh_job(
+        request: AdminRefreshRequest,
+        db: Session = Depends(session),
+        actor_telegram_id: int = Depends(require_admin_actor),
+    ) -> dict:
+        admin_ids = list(
+            db.scalars(select(Customer.telegram_id).where(Customer.is_admin.is_(True)))
+        )
+        try:
+            return core.create_refresh_job(
+                scope=request.scope,
+                actor_telegram_id=actor_telegram_id,
+                admin_telegram_ids=admin_ids if request.scope == "admins" else [],
+            )
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 409:
+                raise HTTPException(
+                    status_code=409, detail="refresh job already running"
+                ) from exc
+            raise HTTPException(status_code=502, detail="Core unavailable") from exc
+        except httpx.RequestError as exc:
+            raise HTTPException(status_code=502, detail="Core unavailable") from exc
+
+    @app.get(
+        "/internal/v1/admin/refresh-jobs/{job_id}",
+        dependencies=[Depends(auth)],
+    )
+    def admin_refresh_job_status(
+        job_id: int,
+        actor_telegram_id: int = Depends(require_admin_actor),
+    ) -> dict:
+        _ = actor_telegram_id
+        try:
+            return core.refresh_job_status(job_id)
+        except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+            raise HTTPException(status_code=502, detail="Core unavailable") from exc
 
     @app.get(
         "/internal/v1/admin/customers",

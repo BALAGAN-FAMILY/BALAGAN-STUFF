@@ -708,6 +708,96 @@ async def admin_stats(
     await call.answer()
 
 
+@router.callback_query(F.data.in_({"admin:refresh:admins", "admin:refresh:all"}))
+async def admin_refresh_start(
+    call: CallbackQuery,
+    billing: BillingClient,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message) or call.message.chat.type != "private":
+        return
+    if not await _is_admin(billing, call.from_user.id):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    scope = (call.data or "").rsplit(":", 1)[1]
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.admin_refresh_confirmation(scope),
+        keyboards.admin_refresh_confirmation(scope),
+    )
+    await call.answer()
+
+
+@router.callback_query(
+    F.data.in_({"admin:refresh_confirm:admins", "admin:refresh_confirm:all"})
+)
+async def admin_refresh_confirm(
+    call: CallbackQuery,
+    billing: BillingClient,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message) or call.message.chat.type != "private":
+        return
+    if not await _is_admin(billing, call.from_user.id):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    scope = (call.data or "").rsplit(":", 1)[1]
+    await call.answer("Запускаю обновление")
+    try:
+        job = await billing.admin_create_refresh_job(call.from_user.id, scope)
+    except BillingError as exc:
+        message = (
+            "⚠️ Другое обновление уже выполняется. Дождитесь его окончания."
+            if exc.status_code == 409
+            else texts.error_unavailable()
+        )
+        await dashboard.show_from_callback(
+            call.message, call.from_user.id, message, keyboards.admin_panel()
+        )
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.admin_refresh_progress(job),
+        keyboards.admin_refresh_status(int(job["job_id"])),
+    )
+
+
+@router.callback_query(F.data.startswith("admin:refresh_status:"))
+async def admin_refresh_status(
+    call: CallbackQuery,
+    billing: BillingClient,
+    dashboard: Dashboard,
+) -> None:
+    if not isinstance(call.message, Message) or call.message.chat.type != "private":
+        return
+    if not await _is_admin(billing, call.from_user.id):
+        await call.answer("Недостаточно прав", show_alert=True)
+        return
+    try:
+        job_id = int((call.data or "").rsplit(":", 1)[1])
+        if job_id <= 0:
+            raise ValueError("invalid job id")
+    except ValueError:
+        await call.answer("Некорректное задание", show_alert=True)
+        return
+    try:
+        job = await billing.admin_refresh_job_status(call.from_user.id, job_id)
+    except BillingError:
+        await call.answer(texts.error_unavailable(), show_alert=True)
+        return
+    markup = (
+        keyboards.admin_panel()
+        if job["status"] == "completed"
+        else keyboards.admin_refresh_status(job_id)
+    )
+    await dashboard.show_from_callback(
+        call.message, call.from_user.id, texts.admin_refresh_progress(job), markup
+    )
+    await call.answer()
+
+
 async def _start_admin_input(
     call: CallbackQuery,
     billing: BillingClient,

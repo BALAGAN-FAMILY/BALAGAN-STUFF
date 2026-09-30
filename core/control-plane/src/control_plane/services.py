@@ -415,6 +415,11 @@ class CoreService:
         return user
 
     def refresh_user_configs(self, user_id: int) -> Subscription:
+        user = self.queue_refresh_user_configs(user_id)
+        self.session.commit()
+        return user
+
+    def queue_refresh_user_configs(self, user_id: int) -> Subscription:
         user = self._user(user_id)
         if user.status != "active":
             raise InvalidTransition("only active users can refresh client configs")
@@ -439,7 +444,6 @@ class CoreService:
             None,
             {"status": user.status},
         )
-        self.session.commit()
         return user
 
     def refresh_active_user_configs(self) -> int:

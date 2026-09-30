@@ -222,6 +222,37 @@ def admin_menu() -> str:
     return "🛠 <b>Админ-панель</b>\n\nВыберите действие."
 
 
+def admin_refresh_confirmation(scope: str) -> str:
+    audience = (
+        "активные личные подписки всех администраторов"
+        if scope == "admins"
+        else "все активные подписки, включая family"
+    )
+    return (
+        "⚠️ <b>Подтвердите обновление</b>\n\n"
+        f"Будут переизданы конфигурации: {audience}. "
+        "Приостановленные подписки не затрагиваются. "
+        "Обновление выполняется в фоне и может занять несколько минут."
+    )
+
+
+def admin_refresh_progress(data: dict) -> str:
+    total = int(data["total"])
+    processed = int(data["processed"])
+    skipped = int(data["skipped"])
+    if data["status"] == "completed":
+        return (
+            "✅ <b>Команды refresh поставлены в очередь</b>\n\n"
+            f"Обработано: {processed}/{total}. Пропущено: {skipped}.\n"
+            "Применение на нодах и обновление копии msk1 продолжаются отдельно."
+        )
+    return (
+        "🔄 <b>Refresh выполняется</b>\n\n"
+        f"Обработано: {processed}/{total}. Пропущено: {skipped}.\n"
+        "Нажмите кнопку ниже, чтобы проверить ход обновления."
+    )
+
+
 def discount_promo_list(items: list[dict]) -> str:
     if not items:
         return "🏷 <b>Скидочные промокоды</b>\n\nПромокодов пока нет. Нажмите «Создать»."

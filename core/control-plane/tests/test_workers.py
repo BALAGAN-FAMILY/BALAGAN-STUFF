@@ -46,6 +46,7 @@ def test_worker_recovers_after_temporary_database_error(monkeypatch, caplog) -> 
     stop_event = asyncio.Event()
     dispatcher = FakeDispatcher(stop_event)
     monkeypatch.setattr(workers, "CoreService", FakeCoreService)
+    monkeypatch.setattr(workers, "_process_refresh_job", lambda *args: None)
 
     with caplog.at_level(logging.ERROR, logger="control_plane.worker"):
         asyncio.run(
@@ -80,6 +81,7 @@ def test_worker_runs_subscription_reconciliation_on_startup(monkeypatch) -> None
     stop_event = asyncio.Event()
     calls: list[object] = []
     monkeypatch.setattr(workers, "CoreService", FakeCoreService)
+    monkeypatch.setattr(workers, "_process_refresh_job", lambda *args: None)
 
     def record_reconciliation(session, service, settings) -> None:
         calls.append(settings)

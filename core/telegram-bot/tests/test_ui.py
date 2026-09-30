@@ -138,6 +138,8 @@ def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
         "admin:suspend",
         "admin:partners",
         "admin:discounts",
+        "admin:refresh:admins",
+        "admin:refresh:all",
         "goto:main",
     }
 

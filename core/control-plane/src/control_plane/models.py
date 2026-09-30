@@ -295,6 +295,20 @@ class CommandOutbox(TimestampMixin, Base):
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class RefreshJob(TimestampMixin, Base):
+    __tablename__ = "refresh_jobs"
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    scope: Mapped[str] = mapped_column(String(16), nullable=False)
+    actor_telegram_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="queued", nullable=False)
+    active_slot: Mapped[bool | None] = mapped_column(Boolean, unique=True)
+    target_subscription_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False)
+    next_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    skipped: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class NodeReport(TimestampMixin, Base):
     __tablename__ = "node_reports"
     __table_args__ = (UniqueConstraint("node_id", "report_type"),)

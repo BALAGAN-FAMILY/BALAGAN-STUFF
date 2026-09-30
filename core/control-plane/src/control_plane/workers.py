@@ -10,6 +10,7 @@ from .config import Settings
 from .crypto import ConfigCipher
 from .dispatcher import CommandDispatcher
 from .models import utcnow
+from .refresh_jobs import process_one_refresh_job
 from .services import CoreService
 from .subscription_replica import reconcile_subscriptions
 
@@ -37,6 +38,13 @@ async def worker_loop(
     consecutive_failures = 0
     while not stop_event.is_set():
         try:
+            await asyncio.to_thread(
+                _process_refresh_job,
+                session_factory,
+                public_url,
+                config_cipher,
+                command_deadline_seconds,
+            )
             await dispatcher.dispatch_connected()
             now = utcnow()
             if now >= next_presence_scan:
@@ -97,3 +105,18 @@ async def worker_loop(
             await asyncio.wait_for(stop_event.wait(), timeout=delay)
         except TimeoutError:
             pass
+
+
+def _process_refresh_job(
+    session_factory: sessionmaker[Session],
+    public_url: str,
+    config_cipher: ConfigCipher,
+    command_deadline_seconds: int,
+) -> None:
+    with session_factory() as session:
+        process_one_refresh_job(
+            session,
+            public_url=public_url,
+            config_cipher=config_cipher,
+            command_deadline_seconds=command_deadline_seconds,
+        )

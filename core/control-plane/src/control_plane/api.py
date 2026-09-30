@@ -26,17 +26,20 @@ from .enrollment import EnrollmentAuthority
 from .gateway import NodeGateway
 from .messages import envelope, timestamp
 from .models import Node, Subscription
+from .refresh_jobs import create_refresh_job, get_refresh_job
 from .schemas import (
     BulkRefreshResponse,
     CertificateRotationRequest,
     CreateFamilySubscriptionRequest,
     CreateNodeRequest,
+    CreateRefreshJobRequest,
     CreateUserRequest,
     EnrollmentRequest,
     EnrollmentTokenRequest,
     EnrollmentTokenResponse,
     FamilySubscriptionResponse,
     NodeResponse,
+    RefreshJobResponse,
     SetEntitlementRequest,
     UserResponse,
 )
@@ -324,6 +327,37 @@ def build_router(
         queued_users = service(session).refresh_active_user_configs()
         return BulkRefreshResponse(queued_users=queued_users)
 
+    @admin.post(
+        "/maintenance/refresh-jobs",
+        response_model=RefreshJobResponse,
+        status_code=202,
+    )
+    def start_refresh_job(
+        request: CreateRefreshJobRequest,
+        session: Session = Depends(get_session),
+    ) -> RefreshJobResponse:
+        try:
+            job = create_refresh_job(
+                session,
+                scope=request.scope,
+                actor_telegram_id=request.actor_telegram_id,
+                admin_telegram_ids=request.admin_telegram_ids,
+            )
+        except Exception as exc:
+            _raise_domain(exc)
+        return _refresh_job_response(job)
+
+    @admin.get(
+        "/maintenance/refresh-jobs/{job_id}", response_model=RefreshJobResponse
+    )
+    def refresh_job_status(
+        job_id: int, session: Session = Depends(get_session)
+    ) -> RefreshJobResponse:
+        try:
+            return _refresh_job_response(get_refresh_job(session, job_id))
+        except Exception as exc:
+            _raise_domain(exc)
+
     @admin.put("/users/{user_id}/entitlement", response_model=UserResponse)
     @admin.put("/subscriptions/{user_id}/entitlement", response_model=UserResponse)
     def set_entitlement(
@@ -546,6 +580,17 @@ def _user_response(
             else f"{settings.public_url}/subscriptions/{token_fragment}"
         ),
         subscription_token=raw_token,
+    )
+
+
+def _refresh_job_response(job) -> RefreshJobResponse:
+    return RefreshJobResponse(
+        job_id=job.id,
+        scope=job.scope,
+        status=job.status,
+        total=len(job.target_subscription_ids),
+        processed=job.next_index,
+        skipped=job.skipped,
     )
 
 

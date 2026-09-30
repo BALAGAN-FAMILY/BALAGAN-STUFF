@@ -60,6 +60,23 @@ class BulkRefreshResponse(BaseModel):
     queued_users: int
 
 
+class CreateRefreshJobRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scope: Literal["admins", "all"]
+    actor_telegram_id: int = Field(gt=0)
+    admin_telegram_ids: list[int] = Field(default_factory=list, max_length=100)
+
+
+class RefreshJobResponse(BaseModel):
+    job_id: int
+    scope: Literal["admins", "all"]
+    status: Literal["queued", "running", "completed"]
+    total: int
+    processed: int
+    skipped: int
+
+
 class SetEntitlementRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

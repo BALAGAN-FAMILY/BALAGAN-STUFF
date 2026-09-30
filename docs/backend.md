@@ -1,5 +1,17 @@
 # Backend BALAGAN
 
+## Административный refresh актуального Core
+
+Billing проверяет `customers.is_admin` и вызывает защищённые ключом Core API
+`POST /api/v1/maintenance/refresh-jobs` и
+`GET /api/v1/maintenance/refresh-jobs/{job_id}`. Первый принимает
+`scope=admins|all`, Telegram ID оператора и список текущих администраторов
+Billing. `admins` включает только активные личные подписки этих аккаунтов;
+`all` — все активные, включая family. Ответ `202` содержит `job_id`, `total`,
+`processed`, `skipped`, `status`; второй одновременный запуск даёт `409`.
+Состояние `completed` подтверждает лишь постановку `user.upsert` в outbox,
+не полное применение нодами. Приостановленные подписки не затрагиваются.
+
 ## Family API в актуальном Core control-plane
 
 Отдельный контейнер `family_bot` вызывает scoped API Core с заголовком
