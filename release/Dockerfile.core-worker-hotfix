@@ -1,0 +1,6 @@
+FROM balagan-refresh-core:ae8caef
+
+COPY core/control-plane/src/control_plane/workers.py /app/src/control_plane/workers.py
+COPY core/control-plane/src/control_plane/workers.py /usr/local/lib/python3.12/site-packages/control_plane/workers.py
+COPY core/control-plane/src/control_plane/api.py /app/src/control_plane/api.py
+COPY core/control-plane/src/control_plane/api.py /usr/local/lib/python3.12/site-packages/control_plane/api.py

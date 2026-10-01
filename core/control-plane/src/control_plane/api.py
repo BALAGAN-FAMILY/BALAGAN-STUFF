@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import secrets
@@ -98,6 +99,23 @@ def build_router(
     def get_session() -> Iterator[Session]:
         with session_factory() as session:
             yield session
+
+    def node_is_active(node_id: str) -> bool:
+        with session_factory() as session:
+            node = session.get(Node, int(node_id))
+            return node is not None and node.status == "active"
+
+    def set_node_connection(node_id: str, connected: bool) -> int | None:
+        with session_factory() as session:
+            node = session.get(Node, int(node_id))
+            if node is None:
+                return None
+            node.connected = connected
+            if connected:
+                node.last_seen = _now()
+            desired_revision = node.desired_revision
+            session.commit()
+            return desired_revision
 
     def service(session: Session) -> CoreService:
         return CoreService(
@@ -347,9 +365,7 @@ def build_router(
             _raise_domain(exc)
         return _refresh_job_response(job)
 
-    @admin.get(
-        "/maintenance/refresh-jobs/{job_id}", response_model=RefreshJobResponse
-    )
+    @admin.get("/maintenance/refresh-jobs/{job_id}", response_model=RefreshJobResponse)
     def refresh_job_status(
         job_id: int, session: Session = Depends(get_session)
     ) -> RefreshJobResponse:
@@ -419,17 +435,55 @@ def build_router(
             },
         )
 
+    def process_node_message(
+        node_id: str, message: dict[str, Any], payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        message_type = message.get("type")
+        with session_factory() as session:
+            core = service(session)
+            if message_type == "capability_report":
+                core.update_capabilities(node_id, payload)
+            elif message_type in {"heartbeat", "version_report"}:
+                core.update_node_report(node_id, str(message_type), payload)
+            elif message_type == "traffic_report":
+                core.update_traffic_report(node_id, payload)
+            elif message_type == "command_ack":
+                core.accept_command_ack(node_id, payload)
+            elif message_type == "command_result":
+                core.apply_command_result(node_id, payload)
+            elif message_type == "resync_request":
+                snapshot = core.desired_state(node_id)
+                canonical = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
+                return envelope(
+                    node_id=int(node_id),
+                    message_type="resync_required",
+                    correlation_id=str(message.get("message_id")),
+                    payload={
+                        "mode": "full",
+                        "desired_revision": snapshot["desired_revision"],
+                        "snapshot_url": (
+                            f"{settings.public_url}/control/v1/nodes/"
+                            f"{node_id}/desired-state"
+                        ),
+                        "snapshot_hash": (
+                            "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()
+                        ),
+                        "expires_at": timestamp(_now() + timedelta(minutes=5)),
+                    },
+                )
+            else:
+                return _error(node_id, message, "UNSUPPORTED_MESSAGE_TYPE")
+        return None
+
     @router.websocket("/control/v1/stream")
     async def control_stream(websocket: WebSocket) -> None:
         node_id = websocket.headers.get(settings.trusted_node_header)
         if node_id is None:
             await websocket.close(code=1008, reason="verified node identity required")
             return
-        with session_factory() as session:
-            node = session.get(Node, int(node_id))
-            if node is None or node.status != "active":
-                await websocket.close(code=1008, reason="node is not active")
-                return
+        if not await asyncio.to_thread(node_is_active, node_id):
+            await websocket.close(code=1008, reason="node is not active")
+            return
         await websocket.accept()
         try:
             hello = await websocket.receive_json()
@@ -442,14 +496,11 @@ def build_router(
             if "1.0" not in supported:
                 await websocket.close(code=1002, reason="incompatible control API")
                 return
-            with session_factory() as session:
-                node = session.get(Node, int(node_id))
-                if node is None:
-                    return
-                node.connected = True
-                node.last_seen = _now()
-                desired_revision = node.desired_revision
-                session.commit()
+            desired_revision = await asyncio.to_thread(
+                set_node_connection, node_id, True
+            )
+            if desired_revision is None:
+                return
             await gateway.connect(node_id, websocket)
             node_revision = int(
                 hello.get("payload", {}).get("last_applied_revision", 0)
@@ -494,53 +545,11 @@ def build_router(
                     )
                     continue
                 try:
-                    with session_factory() as session:
-                        core = service(session)
-                        if message_type == "capability_report":
-                            core.update_capabilities(node_id, payload)
-                        elif message_type in {"heartbeat", "version_report"}:
-                            core.update_node_report(node_id, str(message_type), payload)
-                        elif message_type == "traffic_report":
-                            core.update_traffic_report(node_id, payload)
-                        elif message_type == "command_ack":
-                            core.accept_command_ack(node_id, payload)
-                        elif message_type == "command_result":
-                            core.apply_command_result(node_id, payload)
-                        elif message_type == "resync_request":
-                            snapshot = core.desired_state(node_id)
-                            canonical = json.dumps(
-                                snapshot, sort_keys=True, separators=(",", ":")
-                            )
-                            await websocket.send_json(
-                                envelope(
-                                    node_id=int(node_id),
-                                    message_type="resync_required",
-                                    correlation_id=str(message.get("message_id")),
-                                    payload={
-                                        "mode": "full",
-                                        "desired_revision": snapshot[
-                                            "desired_revision"
-                                        ],
-                                        "snapshot_url": (
-                                            f"{settings.public_url}/control/v1/nodes/"
-                                            f"{node_id}/desired-state"
-                                        ),
-                                        "snapshot_hash": (
-                                            "sha256:"
-                                            + hashlib.sha256(
-                                                canonical.encode()
-                                            ).hexdigest()
-                                        ),
-                                        "expires_at": timestamp(
-                                            _now() + timedelta(minutes=5)
-                                        ),
-                                    },
-                                )
-                            )
-                        else:
-                            await websocket.send_json(
-                                _error(node_id, message, "UNSUPPORTED_MESSAGE_TYPE")
-                            )
+                    response = await asyncio.to_thread(
+                        process_node_message, node_id, message, payload
+                    )
+                    if response is not None:
+                        await websocket.send_json(response)
                     if message_type == "capability_report":
                         await dispatcher.dispatch_node(node_id)
                 except (NotFound, InvalidTransition):
@@ -551,11 +560,7 @@ def build_router(
             pass
         finally:
             await gateway.disconnect(node_id, websocket)
-            with session_factory() as session:
-                node = session.get(Node, int(node_id))
-                if node is not None:
-                    node.connected = False
-                    session.commit()
+            await asyncio.to_thread(set_node_connection, node_id, False)
 
     router.include_router(admin)
     router.include_router(family)
