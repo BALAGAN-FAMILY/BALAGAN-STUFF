@@ -1,5 +1,19 @@
 # Backend BALAGAN
 
+## Допуск устройств в актуальном Core control-plane
+
+Публичные `GET /subscription/{token}` и `/subscriptions/{token}` требуют
+`X-HWID`. Core атомарно допускает первые три различных HWID одной подписки;
+четвёртый ставит постоянный `device_blocked_at` и команды `user.disable`.
+На msk1 тот же допуск запрашивается Node Agent по mTLS WSS перед выдачей
+локальной реплики. Без Core/WSS ответ `503`, без HWID — `428`.
+`POST /api/v1/subscriptions/{id}/unblock-devices` с `X-Admin-Key` и
+`{"reset_devices": true|false}` снимает блокировку; по умолчанию список
+HWID очищается. `GET /api/v1/subscriptions/{id}` показывает
+`device_blocked_at` и `device_count` без самих идентификаторов. Обычное
+включение, продление и refresh блок не снимают.
+
+
 ## Административный refresh актуального Core
 
 Billing проверяет `customers.is_admin` и вызывает защищённые ключом Core API

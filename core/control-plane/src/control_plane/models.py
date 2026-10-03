@@ -98,11 +98,29 @@ class Subscription(TimestampMixin, Base):
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deletion_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    device_blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship(back_populates="subscriptions")
     token: Mapped[SubscriptionToken] = relationship(
         back_populates="subscription", uselist=False, cascade="all, delete-orphan"
     )
+    devices: Mapped[list[SubscriptionDevice]] = relationship(
+        back_populates="subscription", cascade="all, delete-orphan"
+    )
+
+
+class SubscriptionDevice(TimestampMixin, Base):
+    __tablename__ = "subscription_devices"
+    __table_args__ = (
+        UniqueConstraint("subscription_id", "hwid_digest", name="uq_subscription_hwid"),
+    )
+
+    id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
+    subscription_id: Mapped[int] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    hwid_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    subscription: Mapped[Subscription] = relationship(back_populates="devices")
 
 
 class SubscriptionToken(TimestampMixin, Base):

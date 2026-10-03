@@ -14,4 +14,4 @@ RUN python -m pip install --no-cache-dir .
 
 USER balaganshik
 EXPOSE 8080
-CMD ["uvicorn", "control_plane.main:app", "--host", "127.0.0.1", "--port", "8080", "--proxy-headers"]
+CMD ["uvicorn", "control_plane.main:app", "--host", "127.0.0.1", "--port", "8080", "--proxy-headers", "--no-access-log"]

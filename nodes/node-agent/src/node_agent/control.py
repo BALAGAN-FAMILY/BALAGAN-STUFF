@@ -49,6 +49,55 @@ class ControlClient:
         self.ssl_context = ssl_context
         self.heartbeat_interval_seconds = heartbeat_interval_seconds
         self.connection_factory = connection_factory or connect
+        self._websocket: WebSocket | None = None
+        self._pending_access: dict[str, asyncio.Future[str]] = {}
+
+    async def authorize_subscription(self, token_digest: str, hwid: str) -> str:
+        websocket = self._websocket
+        if websocket is None:
+            return "unavailable"
+        request = envelope(
+            node_id=self.service.node_id,
+            message_type="subscription.access_request",
+            payload={"token_hash": token_digest, "hwid": hwid},
+        )
+        future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        self._pending_access[request["message_id"]] = future
+        try:
+            await _send(websocket, request)
+            return await asyncio.wait_for(future, timeout=4)
+        except (OSError, TimeoutError, WebSocketException):
+            return "unavailable"
+        finally:
+            self._pending_access.pop(request["message_id"], None)
+
+    async def local_auth_handler(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        decision = "unavailable"
+        try:
+            raw = await asyncio.wait_for(reader.readline(), timeout=2)
+            if len(raw) <= 1024:
+                request = json.loads(raw)
+                if isinstance(request, dict):
+                    digest = request.get("token_hash")
+                    hwid = request.get("hwid")
+                    if (
+                        isinstance(digest, str)
+                        and len(digest) == 64
+                        and isinstance(hwid, str)
+                        and 0 < len(hwid) <= 256
+                    ):
+                        decision = await self.authorize_subscription(digest, hwid)
+        except (ValueError, TimeoutError):
+            pass
+        finally:
+            writer.write(json.dumps({"decision": decision}).encode() + b"\n")
+            try:
+                await writer.drain()
+            finally:
+                writer.close()
+                await writer.wait_closed()
 
     async def run_once(self, stop_event: asyncio.Event) -> None:
         async with self.connection_factory(
@@ -70,6 +119,12 @@ class ControlClient:
                 await _send(websocket, pending)
                 self.journal.mark_outbound_sent(pending["message_id"])
 
+            self._websocket = websocket
+
+            command_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+            command_task = asyncio.create_task(
+                self._command_loop(websocket, command_queue)
+            )
             heartbeat_task = asyncio.create_task(
                 self._heartbeat_loop(websocket, stop_event, summary)
             )
@@ -79,9 +134,17 @@ class ControlClient:
                     receive_task = asyncio.create_task(anext(iterator))
                     stop_task = asyncio.create_task(stop_event.wait())
                     done, _ = await asyncio.wait(
-                        {receive_task, stop_task},
+                        {receive_task, stop_task, command_task},
                         return_when=asyncio.FIRST_COMPLETED,
                     )
+                    if command_task in done:
+                        receive_task.cancel()
+                        stop_task.cancel()
+                        await asyncio.gather(
+                            receive_task, stop_task, return_exceptions=True
+                        )
+                        command_task.result()
+                        raise ControlProtocolError("command worker stopped")
                     if stop_task in done:
                         receive_task.cancel()
                         await asyncio.gather(receive_task, return_exceptions=True)
@@ -91,19 +154,24 @@ class ControlClient:
                     try:
                         raw_message = receive_task.result()
                     except StopAsyncIteration:
+                        await asyncio.wait_for(command_queue.join(), timeout=5)
                         break
                     message = _decode(raw_message)
                     self._remember_core_message(message)
-                    if message.get("type") == "command":
-                        accepted = self.service.accept_command(message)
-                        await _send(websocket, accepted.ack)
-                        if not accepted.rejected and accepted.acceptance is not None:
-                            result = await self.service.execute_command(
-                                message, accepted.acceptance
+                    if message.get("type") in {"subscription.access_result", "error"}:
+                        correlation = message.get("correlation_id")
+                        future = self._pending_access.get(str(correlation))
+                        if future is not None and not future.done():
+                            decision = (
+                                message.get("payload", {}).get("decision")
+                                if message.get("type") == "subscription.access_result"
+                                else "unavailable"
                             )
-                            self.journal.enqueue_outbound(result["message_id"], result)
-                            await _send(websocket, result)
-                            self.journal.mark_outbound_sent(result["message_id"])
+                            future.set_result(
+                                decision if isinstance(decision, str) else "unavailable"
+                            )
+                    elif message.get("type") == "command":
+                        command_queue.put_nowait(message)
                     elif message.get("type") == "resync_required":
                         revision = message.get("payload", {}).get("desired_revision")
                         if isinstance(revision, int):
@@ -131,8 +199,33 @@ class ControlClient:
                         )
                         await _send(websocket, error)
             finally:
+                self._websocket = None
+                for future in self._pending_access.values():
+                    if not future.done():
+                        future.set_result("unavailable")
+                command_task.cancel()
                 heartbeat_task.cancel()
-                await asyncio.gather(heartbeat_task, return_exceptions=True)
+                await asyncio.gather(
+                    command_task, heartbeat_task, return_exceptions=True
+                )
+
+    async def _command_loop(
+        self, websocket: WebSocket, queue: asyncio.Queue[dict[str, Any]]
+    ) -> None:
+        while True:
+            message = await queue.get()
+            try:
+                accepted = self.service.accept_command(message)
+                await _send(websocket, accepted.ack)
+                if not accepted.rejected and accepted.acceptance is not None:
+                    result = await self.service.execute_command(
+                        message, accepted.acceptance
+                    )
+                    self.journal.enqueue_outbound(result["message_id"], result)
+                    await _send(websocket, result)
+                    self.journal.mark_outbound_sent(result["message_id"])
+            finally:
+                queue.task_done()
 
     async def run_forever(
         self, stop_event: asyncio.Event, reconnect_max_seconds: int = 60

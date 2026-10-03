@@ -149,6 +149,7 @@ def test_add_client_sends_expected_payload(client, requests_mock):
     sent = json.loads(requests_mock.last_request.json()["settings"])
     assert sent["clients"][0]["id"] == "uuid-1"
     assert sent["clients"][0]["enable"] is True
+    assert sent["clients"][0]["limitIp"] == 0
 
 
 @pytest.mark.parametrize(
@@ -210,6 +211,7 @@ def test_set_client_enabled_updates_flag(client, requests_mock):
 
     sent = json.loads(requests_mock.last_request.json()["settings"])
     assert sent["clients"][0]["enable"] is False
+    assert sent["clients"][0]["limitIp"] == 0
 
 
 def test_set_client_enabled_missing_client_raises(client, requests_mock):

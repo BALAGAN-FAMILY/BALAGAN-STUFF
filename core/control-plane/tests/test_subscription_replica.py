@@ -55,8 +55,8 @@ def test_legacy_token_and_header_changes_replicate_without_plaintext(
         assert reconcile_subscriptions(session, core, settings) == 0
 
         with TestClient(create_app(settings, engine=engine)) as client:
-            response = client.get(f"/subscriptions/{raw_token}")
-            alias = client.get(f"/subscription/{raw_token}")
+            response = client.get(f"/subscriptions/{raw_token}", headers={"X-HWID": "test-device"})
+            alias = client.get(f"/subscription/{raw_token}", headers={"X-HWID": "test-device"})
         assert response.status_code == alias.status_code == 200
         assert payload["content"] == response.text == alias.text
         for name, value in payload["headers"].items():

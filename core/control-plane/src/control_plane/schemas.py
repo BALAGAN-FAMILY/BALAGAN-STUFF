@@ -41,6 +41,8 @@ class UserResponse(BaseModel):
     expires_at: datetime | None
     subscription_url: str
     subscription_token: str | None = None
+    device_blocked_at: datetime | None = None
+    device_count: int = 0
 
 
 class CreateFamilySubscriptionRequest(BaseModel):
@@ -89,6 +91,12 @@ class SetEntitlementRequest(BaseModel):
     expires_at: datetime
     access_tier: Literal["standard", "regions"] = "regions"
     labels: dict[str, str] = Field(default_factory=dict)
+
+
+class UnblockDevicesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reset_devices: bool = True
 
 
 class EnrollmentNode(BaseModel):

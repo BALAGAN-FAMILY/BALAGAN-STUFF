@@ -278,7 +278,7 @@ def test_subscription_endpoint_returns_happ_card_and_friendly_names(
 
     app = create_app(settings, engine=engine)
     with TestClient(app) as client:
-        response = client.get(f"/subscriptions/{raw_token}")
+        response = client.get(f"/subscriptions/{raw_token}", headers={"X-HWID": "test-device"})
 
     assert response.status_code == 200
     assert response.headers["profile-title"] == "BALAGAN VPN"

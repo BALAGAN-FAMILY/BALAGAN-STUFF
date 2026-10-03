@@ -1,0 +1,281 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import select
+
+from control_plane.app import create_app
+from control_plane.crypto import ConfigCipher
+from control_plane.messages import envelope
+from control_plane.models import Command, Subscription, SubscriptionDevice
+from control_plane.services import CoreService, token_hash
+from control_plane.subscription_replica import reconcile_subscriptions
+
+from .helpers import TEST_FERNET_KEY, seeded_service, validate_control_message
+
+
+def test_device_admission_messages_match_control_contract() -> None:
+    request = envelope(
+        node_id=1,
+        message_type="subscription.access_request",
+        payload={"token_hash": "a" * 64, "hwid": "device-123"},
+    )
+    validate_control_message(request)
+    validate_control_message(
+        envelope(
+            node_id=1,
+            message_type="subscription.access_result",
+            correlation_id=request["message_id"],
+            payload={"decision": "allowed"},
+        )
+    )
+
+
+def test_fourth_hwid_blocks_every_route_and_survives_renewal(
+    session_factory, settings, engine
+) -> None:
+    service, node_id, session = seeded_service(session_factory, "test-xhttp")
+    user, token = service.create_user()
+    subscription_id = user.id
+    settings = settings.model_copy(
+        update={"subscription_replica_node_name": "test-node"}
+    )
+    assert reconcile_subscriptions(session, service, settings) == 1
+    with TestClient(create_app(settings, engine=engine)) as client:
+        path = f"/subscription/{token}"
+        assert client.get(path).status_code == 428
+        assert client.get(path, headers={"X-HWID": " "}).status_code == 428
+        for hwid in ("device-a", "device-b", "device-c"):
+            response = client.get(path, headers={"X-HWID": hwid})
+            assert response.status_code == 200
+            assert response.headers["subscription-always-hwid-enable"] == "1"
+        assert client.get(path, headers={"X-HWID": "DEVICE-A"}).status_code == 200
+        blocked_response = client.get(path, headers={"X-HWID": "device-d"})
+        assert blocked_response.status_code == 423
+        assert blocked_response.headers["Cache-Control"] == "no-store"
+        assert client.get(path, headers={"X-HWID": "device-a"}).status_code == 423
+        admin = client.get(
+            f"/api/v1/subscriptions/{subscription_id}",
+            headers={"X-Admin-Key": "synthetic-admin-key"},
+        )
+        assert admin.status_code == 200
+        assert admin.json()["device_blocked_at"] is not None
+        assert admin.json()["device_count"] == 3
+        assert (
+            client.get(
+                f"/subscriptions/{token}", headers={"X-HWID": "device-a"}
+            ).status_code
+            == 423
+        )
+        assert (
+            client.post(
+                f"/api/v1/subscriptions/{subscription_id}/refresh-configs",
+                headers={"X-Admin-Key": "synthetic-admin-key"},
+            ).status_code
+            == 409
+        )
+        assert (
+            client.post(
+                f"/api/v1/subscriptions/{subscription_id}/enable",
+                headers={"X-Admin-Key": "synthetic-admin-key"},
+            ).status_code
+            == 409
+        )
+        assert (
+            client.put(
+                f"/api/v1/subscriptions/{subscription_id}/entitlement",
+                headers={"X-Admin-Key": "synthetic-admin-key"},
+                json={
+                    "expires_at": (datetime.now(UTC) + timedelta(days=30)).isoformat()
+                },
+            ).status_code
+            == 200
+        )
+        assert client.get(path, headers={"X-HWID": "device-a"}).status_code == 423
+
+        with session_factory() as check:
+            stored = check.get(Subscription, subscription_id)
+            assert stored is not None and stored.device_blocked_at is not None
+            devices = list(
+                check.scalars(
+                    select(SubscriptionDevice).where(
+                        SubscriptionDevice.subscription_id == subscription_id
+                    )
+                )
+            )
+            assert len(devices) == 3
+            assert all(len(item.hwid_digest) == 64 for item in devices)
+            assert all("device-" not in item.hwid_digest for item in devices)
+            assert (
+                check.scalar(
+                    select(Command).where(
+                        Command.subscription_id == subscription_id,
+                        Command.command_type == "user.disable",
+                    )
+                )
+                is not None
+            )
+            replica_service = CoreService(
+                check,
+                public_url=settings.public_url,
+                config_cipher=ConfigCipher(TEST_FERNET_KEY),
+            )
+            assert reconcile_subscriptions(check, replica_service, settings) == 1
+            assert (
+                check.scalar(
+                    select(Command).where(
+                        Command.subscription_id == subscription_id,
+                        Command.command_type == "subscription.delete",
+                    )
+                )
+                is not None
+            )
+
+        assert (
+            client.post(
+                f"/api/v1/subscriptions/{subscription_id}/unblock-devices",
+                headers={"X-Admin-Key": "wrong"},
+                json={},
+            ).status_code
+            == 403
+        )
+        unlocked = client.post(
+            f"/api/v1/subscriptions/{subscription_id}/unblock-devices",
+            headers={"X-Admin-Key": "synthetic-admin-key"},
+            json={},
+        )
+        assert unlocked.status_code == 200
+        assert unlocked.json()["device_blocked_at"] is None
+        assert unlocked.json()["device_count"] == 0
+        assert client.get(path, headers={"X-HWID": "device-d"}).status_code == 200
+        with session_factory() as check:
+            assert check.get(Subscription, subscription_id).device_blocked_at is None
+            assert (
+                len(
+                    list(
+                        check.scalars(
+                            select(SubscriptionDevice).where(
+                                SubscriptionDevice.subscription_id == subscription_id
+                            )
+                        )
+                    )
+                )
+                == 1
+            )
+    session.close()
+
+
+def test_device_limit_is_per_family_subscription(settings, engine) -> None:
+    settings = settings.model_copy(
+        update={
+            "family_api_key": SecretStr("family-test-key"),
+            "subscription_public_url": "https://edge.example",
+        }
+    )
+    with TestClient(create_app(settings, engine=engine)) as client:
+        family_headers = {"X-Family-Key": "family-test-key", "X-Family-Admin-Id": "123"}
+        tokens = []
+        for label in ("mama", "papa"):
+            created = client.post(
+                "/api/v1/family/subscriptions",
+                headers=family_headers,
+                json={"label": label},
+            )
+            assert created.status_code == 201
+            tokens.append(created.json()["subscription_url"].rsplit("/", 1)[1])
+        for hwid in ("a", "b", "c"):
+            assert (
+                client.get(
+                    f"/subscription/{tokens[0]}", headers={"X-HWID": hwid}
+                ).status_code
+                == 200
+            )
+        assert (
+            client.get(
+                f"/subscription/{tokens[0]}", headers={"X-HWID": "d"}
+            ).status_code
+            == 423
+        )
+        assert (
+            client.get(
+                f"/subscription/{tokens[1]}", headers={"X-HWID": "d"}
+            ).status_code
+            == 200
+        )
+
+
+def test_suspended_subscription_keeps_old_config_after_hwid_check(
+    session_factory, settings, engine
+) -> None:
+    service, _node_id, session = seeded_service(session_factory, "test-xhttp")
+    user, token = service.create_user()
+    service.suspend_user(user.id)
+    with TestClient(create_app(settings, engine=engine)) as client:
+        path = f"/subscription/{token}"
+        assert client.get(path).status_code == 428
+        for hwid in ("a", "b", "c"):
+            response = client.get(path, headers={"X-HWID": hwid})
+            assert response.status_code == 200
+            assert response.headers["X-Balagan-Subscription-Status"] == "suspended"
+        assert client.get(path, headers={"X-HWID": "d"}).status_code == 423
+    session.close()
+
+
+def test_replica_node_can_request_admission_over_control_wss(
+    settings, engine, session_factory
+) -> None:
+    settings = settings.model_copy(update={"subscription_replica_node_name": "msk1"})
+    with session_factory() as session:
+        core = CoreService(
+            session,
+            public_url=settings.public_url,
+            config_cipher=ConfigCipher(TEST_FERNET_KEY),
+        )
+        node = core.register_node("msk1")
+        user, raw_token = core.create_user()
+        node_id = node.id
+        user_id = user.id
+    with TestClient(create_app(settings, engine=engine)) as client:
+        with client.websocket_connect(
+            "/control/v1/stream", headers={"x-balagan-node-id": str(node_id)}
+        ) as websocket:
+            websocket.send_json(
+                envelope(
+                    node_id=node_id,
+                    message_type="hello",
+                    payload={
+                        "node_agent_version": "0.1.0",
+                        "supported_api_versions": ["1.0"],
+                        "preferred_api_version": "1.0",
+                        "last_applied_revision": 0,
+                    },
+                )
+            )
+            assert websocket.receive_json()["type"] == "hello_ack"
+            for hwid, expected in (
+                ("a", "allowed"),
+                ("b", "allowed"),
+                ("c", "allowed"),
+                ("d", "blocked"),
+            ):
+                request = envelope(
+                    node_id=node_id,
+                    message_type="subscription.access_request",
+                    payload={"token_hash": token_hash(raw_token), "hwid": hwid},
+                )
+                websocket.send_json(request)
+                response = websocket.receive_json()
+                validate_control_message(response)
+                assert response["type"] == "subscription.access_result"
+                assert response["correlation_id"] == request["message_id"]
+                assert response["payload"]["decision"] == expected
+        assert (
+            client.get(
+                f"/subscription/{raw_token}", headers={"X-HWID": "a"}
+            ).status_code
+            == 423
+        )
+    with session_factory() as session:
+        assert session.get(Subscription, user_id).device_blocked_at is not None

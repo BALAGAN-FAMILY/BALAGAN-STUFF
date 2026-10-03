@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
+import socket
 import sqlite3
 import threading
 from http.server import ThreadingHTTPServer
@@ -10,7 +12,7 @@ import pytest
 
 from node_agent.journal import CommandJournal, JournalError, _subscription_digest
 from node_agent.service import NodeAgentService
-from node_agent.subscription_edge import make_handler
+from node_agent.subscription_edge import make_handler, request_admission
 
 
 def _payload(
@@ -51,14 +53,19 @@ def test_legacy_cache_migrates_to_hash_and_edge_serves_exact_snapshot(tmp_path) 
         {"profile-title": "VPN", "content-type": "text/plain; charset=utf-8"},
     )
     assert "legacy-secret" not in str(journal.subscription_manifest())
-    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(journal))
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), make_handler(journal, lambda _token, _hwid: "allowed")
+    )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
         conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
-        conn.request("GET", "/subscription/legacy-secret")
+        conn.request(
+            "GET", "/subscription/legacy-secret", headers={"X-HWID": "test-device"}
+        )
         response = conn.getresponse()
         assert response.status == 200
+        assert response.getheader("Cache-Control") == "no-store"
         assert response.read() == b"vless://example\n"
         assert response.getheader("profile-title") == "VPN"
         conn.close()
@@ -82,6 +89,100 @@ def test_read_only_edge_journal_does_not_attempt_migration(tmp_path) -> None:
             reader.close()
     finally:
         writer.close()
+
+
+def test_edge_fails_closed_without_hwid_or_core(tmp_path) -> None:
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    token = "secret"
+    journal.apply_subscription(
+        _payload(1, hashlib.sha256(token.encode()).hexdigest(), "vless://test\n", {})
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(journal))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("GET", f"/subscription/{token}")
+        response = conn.getresponse()
+        assert response.status == 428
+        assert response.getheader("Cache-Control") == "no-store"
+        assert b"vless://" not in response.read()
+        conn.request("GET", f"/subscription/{token}", headers={"X-HWID": "device"})
+        response = conn.getresponse()
+        assert response.status == 503
+        assert response.getheader("Cache-Control") == "no-store"
+        assert b"vless://" not in response.read()
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        journal.close()
+
+
+def test_blocked_admission_denies_even_stale_replica(tmp_path) -> None:
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    token = "secret"
+    journal.apply_subscription(
+        _payload(1, hashlib.sha256(token.encode()).hexdigest(), "vless://test\n", {})
+    )
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), make_handler(journal, lambda _token, _hwid: "blocked")
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("GET", f"/subscription/{token}", headers={"X-HWID": "device"})
+        response = conn.getresponse()
+        assert response.status == 423
+        assert response.getheader("Cache-Control") == "no-store"
+        assert b"vless://" not in response.read()
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        journal.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="requires Unix sockets")
+async def test_edge_admission_uses_local_socket_without_plain_token_on_wire(
+    tmp_path, monkeypatch
+) -> None:
+    import asyncio
+
+    from node_agent.control import ControlClient
+
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    control = ControlClient(
+        "https://core.example",
+        NodeAgentService("10", journal, []),
+        journal,
+        ssl_context=None,
+    )
+    captured = {}
+
+    async def allow(digest: str, hwid: str) -> str:
+        captured.update({"digest": digest, "hwid": hwid})
+        return "allowed"
+
+    monkeypatch.setattr(control, "authorize_subscription", allow)
+    path = tmp_path / "admission.sock"
+    server = await asyncio.start_unix_server(control.local_auth_handler, path=str(path))
+    try:
+        decision = await asyncio.to_thread(request_admission, path, "secret", "device")
+        assert decision == "allowed"
+        assert captured == {
+            "digest": hashlib.sha256(b"secret").hexdigest(),
+            "hwid": "device",
+        }
+    finally:
+        server.close()
+        await server.wait_closed()
+        journal.close()
+    assert request_admission(path, "secret", "device") == "unavailable"
 
 
 @pytest.mark.asyncio

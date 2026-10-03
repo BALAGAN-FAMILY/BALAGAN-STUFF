@@ -1,5 +1,12 @@
 # База данных BALAGAN
 
+Миграция Core `0017` добавляет `subscriptions.device_blocked_at` (отдельно от
+платёжного `status`) и `subscription_devices`: `subscription_id`,
+`hwid_digest CHAR(64)`, временные метки и уникальность пары
+`(subscription_id, hwid_digest)`. В БД нет сырого HWID; digest — HMAC-SHA-256
+с доменным разделителем, ID подписки и ключом Core. Блокировка строки `subscriptions`
+сериализует конкурентную регистрацию трёх устройств в PostgreSQL.
+
 Миграция Core `0016` создаёт `refresh_jobs`: область действия (`admins` или
 `all`), Telegram ID оператора, снимок ID активных подписок, текущий индекс,
 число пропусков, ID команд этого задания, подтверждённые репликой ID и время

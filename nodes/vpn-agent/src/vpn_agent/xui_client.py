@@ -220,10 +220,12 @@ class XUIClient:
         protocol: str = "vless",
     ) -> dict[str, Any]:
         email = email or uuid
-        credential_key = {"vless": "id", "trojan": "password", "hysteria": "auth"}.get(protocol)
+        credential_key = {"vless": "id", "trojan": "password", "hysteria": "auth"}.get(
+            protocol
+        )
         if credential_key is None:
             raise XUIAPIError(f"неподдерживаемый протокол клиента: {protocol}")
-        client = {credential_key: uuid, "email": email, "enable": True}
+        client = {credential_key: uuid, "email": email, "enable": True, "limitIp": 0}
         if flow and protocol == "vless":
             client["flow"] = flow
         payload = {
@@ -232,9 +234,7 @@ class XUIClient:
         }
         logger.info("adding client %s to inbound %s", uuid, inbound_id)
         try:
-            return self._request(
-                "POST", "/panel/api/inbounds/addClient", json=payload
-            )
+            return self._request("POST", "/panel/api/inbounds/addClient", json=payload)
         except XUINotFoundError:
             return self._request(
                 "POST",
@@ -295,6 +295,7 @@ class XUIClient:
             )
         client = dict(client)
         client["enable"] = enabled
+        client["limitIp"] = 0
         payload = {"id": inbound_id, "settings": json.dumps({"clients": [client]})}
         action = "enabling" if enabled else "disabling"
         logger.info("%s client %s in inbound %s", action, uuid, inbound_id)

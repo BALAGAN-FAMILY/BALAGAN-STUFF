@@ -36,7 +36,9 @@ def create_refresh_job(
         raise InvalidTransition("administrator list is empty")
     if session.scalar(select(RefreshJob.id).where(RefreshJob.active_slot.is_(True))):
         raise InvalidTransition("a subscription refresh is already running")
-    query = select(Subscription.id).where(Subscription.status == "active")
+    query = select(Subscription.id).where(
+        Subscription.status == "active", Subscription.device_blocked_at.is_(None)
+    )
     if scope == "admins":
         query = query.join(User, User.id == Subscription.user_id).where(
             Subscription.kind == "regular",
@@ -123,7 +125,10 @@ def process_one_refresh_job(
             .where(Subscription.id == subscription_id)
             .with_for_update()
         )
-        if subscription is None or subscription.status != "active":
+        if (
+            subscription is None or subscription.status != "active"
+            or subscription.device_blocked_at is not None
+        ):
             job.skipped += 1
             job.skipped_subscription_ids = [
                 *job.skipped_subscription_ids,

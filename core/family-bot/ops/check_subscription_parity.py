@@ -1,44 +1,27 @@
-"""Read-only Core/edge parity check without printing subscription tokens."""
+"""Read-only Core/edge digest parity without enrolling a new HWID."""
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-import urllib.error
 import urllib.request
 
 from control_plane.config import Settings
 from control_plane.crypto import ConfigCipher
 from control_plane.database import create_database_engine, create_session_factory
-from control_plane.models import Subscription, SubscriptionToken
+from control_plane.models import Node, NodeReport, Subscription, SubscriptionToken
+from control_plane.services import CoreService
+from control_plane.subscription_replica import render_subscription
 from sqlalchemy import select
-
-HEADERS = (
-    "profile-title",
-    "profile-update-interval",
-    "subscription-userinfo",
-    "support-url",
-    "profile-web-page-url",
-    "announce",
-    "routing",
-)
-
-
-def fetch(url: str) -> tuple[int, str, dict[str, str | None]]:
-    try:
-        with urllib.request.urlopen(url, timeout=12) as response:  # noqa: S310
-            body = response.read()
-            headers = {name: response.headers.get(name) for name in HEADERS}
-            return response.status, hashlib.sha256(body).hexdigest(), headers
-    except urllib.error.HTTPError as exc:
-        return exc.code, "", {}
 
 
 def main() -> None:
     settings = Settings()
-    if not settings.subscription_public_url or not settings.client_config_fernet_key:
-        raise RuntimeError("subscription edge or cipher is not configured")
+    if (
+        not settings.subscription_replica_node_name
+        or not settings.client_config_fernet_key
+    ):
+        raise RuntimeError("subscription replica node or cipher is not configured")
     engine = create_database_engine(settings.database_url)
     with create_session_factory(engine)() as session:
         token = session.scalar(
@@ -47,44 +30,48 @@ def main() -> None:
             .where(
                 Subscription.kind == "regular",
                 Subscription.status == "active",
-                SubscriptionToken.encrypted_token.is_not(None),
+                Subscription.device_blocked_at.is_(None),
             )
             .order_by(SubscriptionToken.id.desc())
             .limit(1)
         )
-        if token is None or token.encrypted_token is None:
-            raise RuntimeError("no recoverable active token for read-only smoke")
-        raw = ConfigCipher(
-            settings.client_config_fernet_key.get_secret_value()
-        ).decrypt(token.encrypted_token)
-    core = fetch(f"http://127.0.0.1:8080/subscriptions/{raw}")
-    edge = fetch(f"{settings.subscription_public_url.rstrip('/')}/subscription/{raw}")
-    differing_headers = [
-        name for name in HEADERS if core[2].get(name) != edge[2].get(name)
-    ]
-    print(
-        "existing subscription parity:",
-        "core_status",
-        core[0],
-        "edge_status",
-        edge[0],
-        "body_equal",
-        core[1] == edge[1],
-        "headers_equal",
-        core[2] == edge[2],
-        "differing_headers",
-        differing_headers,
-        "userinfo_present",
-        (
-            core[2].get("subscription-userinfo") is not None,
-            edge[2].get("subscription-userinfo") is not None,
-        ),
-    )
-    stable_differences = [
-        name for name in differing_headers if name != "subscription-userinfo"
-    ]
-    if core[0] != 200 or edge[0] != 200 or core[1] != edge[1] or stable_differences:
-        raise SystemExit(1)
+        if token is None:
+            raise RuntimeError("no active regular subscription for parity check")
+        node = session.scalar(
+            select(Node).where(Node.name == settings.subscription_replica_node_name)
+        )
+        if node is None:
+            raise RuntimeError("subscription replica node not found")
+        reports = session.scalars(
+            select(NodeReport)
+            .where(
+                NodeReport.node_id == node.id,
+                NodeReport.report_type.in_(["heartbeat", "capability_report"]),
+            )
+            .order_by(NodeReport.observed_at.desc())
+        )
+        manifest = next(
+            (
+                report.payload["subscription_replica_manifest"]
+                for report in reports
+                if isinstance(report.payload.get("subscription_replica_manifest"), dict)
+            ),
+            None,
+        )
+        if manifest is None:
+            raise RuntimeError("subscription replica manifest unavailable")
+        service = CoreService(
+            session,
+            public_url=settings.public_url,
+            config_cipher=ConfigCipher(
+                settings.client_config_fernet_key.get_secret_value()
+            ),
+        )
+        snapshot = render_subscription(service, settings, token.subscription)
+        equal = manifest.get(token.token_hash) == snapshot.digest
+        print("existing subscription parity:", "digest_equal", equal)
+        if not equal:
+            raise SystemExit(1)
     if settings.family_api_key is None:
         raise RuntimeError("family API key is not configured")
     request = urllib.request.Request(

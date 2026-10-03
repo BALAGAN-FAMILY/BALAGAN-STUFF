@@ -42,9 +42,10 @@ from .schemas import (
     NodeResponse,
     RefreshJobResponse,
     SetEntitlementRequest,
+    UnblockDevicesRequest,
     UserResponse,
 )
-from .services import CoreService, InvalidTransition, NotFound
+from .services import CoreService, InvalidTransition, NotFound, token_hash
 from .subscription_replica import render_subscription
 
 
@@ -123,6 +124,11 @@ def build_router(
             public_url=settings.public_url,
             config_cipher=config_cipher,
             command_deadline_seconds=settings.command_deadline_seconds,
+            device_hmac_key=(
+                settings.client_config_fernet_key.get_secret_value().encode()
+                if settings.client_config_fernet_key
+                else None
+            ),
         )
 
     def enrollment(session: Session) -> EnrollmentAuthority:
@@ -323,6 +329,22 @@ def build_router(
         except Exception as exc:
             _raise_domain(exc)
 
+    @admin.post("/subscriptions/{user_id}/unblock-devices", response_model=UserResponse)
+    def unblock_devices(
+        user_id: int,
+        request: UnblockDevicesRequest,
+        session: Session = Depends(get_session),
+    ) -> UserResponse:
+        try:
+            return _user_response(
+                settings,
+                service(session).unblock_devices(
+                    user_id, reset_devices=request.reset_devices
+                ),
+            )
+        except Exception as exc:
+            _raise_domain(exc)
+
     @admin.post("/users/{user_id}/refresh-configs", response_model=UserResponse)
     @admin.post("/subscriptions/{user_id}/refresh-configs", response_model=UserResponse)
     def refresh_user_configs(
@@ -395,10 +417,19 @@ def build_router(
     @router.get("/subscriptions/{raw_token}")
     @router.get("/subscription/{raw_token}")
     def subscription(
-        raw_token: str, session: Session = Depends(get_session)
+        raw_token: str,
+        session: Session = Depends(get_session),
+        hwid: str | None = Header(default=None, alias="X-HWID"),
     ) -> Response:
+        core_service = service(session)
+        decision = core_service.authorize_device(token_hash(raw_token), hwid)
+        if decision != "allowed":
+            raise HTTPException(
+                status_code=_admission_status(decision),
+                detail=decision,
+                headers={"Cache-Control": "no-store"},
+            )
         try:
-            core_service = service(session)
             user = core_service.subscription_user(raw_token)
         except InvalidTransition as exc:
             raise HTTPException(status_code=410, detail=str(exc)) from exc
@@ -470,6 +501,26 @@ def build_router(
                         ),
                         "expires_at": timestamp(_now() + timedelta(minutes=5)),
                     },
+                )
+            elif message_type == "subscription.access_request":
+                node = session.get(Node, int(node_id))
+                if (
+                    not settings.subscription_replica_node_name
+                    or node is None
+                    or node.name != settings.subscription_replica_node_name
+                ):
+                    return _error(node_id, message, "MESSAGE_REJECTED")
+                decision = core.authorize_device(
+                    str(payload.get("token_hash", "")),
+                    payload.get("hwid")
+                    if isinstance(payload.get("hwid"), str)
+                    else None,
+                )
+                return envelope(
+                    node_id=int(node_id),
+                    message_type="subscription.access_result",
+                    correlation_id=str(message.get("message_id")),
+                    payload={"decision": decision},
                 )
             else:
                 return _error(node_id, message, "UNSUPPORTED_MESSAGE_TYPE")
@@ -550,6 +601,11 @@ def build_router(
                     )
                     if response is not None:
                         await websocket.send_json(response)
+                        if (
+                            message_type == "subscription.access_request"
+                            and response.get("payload", {}).get("decision") == "blocked"
+                        ):
+                            await dispatcher.dispatch_connected()
                     if message_type == "capability_report":
                         await dispatcher.dispatch_node(node_id)
                 except (NotFound, InvalidTransition):
@@ -579,6 +635,8 @@ def _user_response(
         generation=user.generation,
         access_tier=user.access_tier,
         expires_at=user.expires_at,
+        device_blocked_at=user.device_blocked_at,
+        device_count=len(user.devices),
         subscription_url=(
             f"{settings.subscription_public_url.rstrip('/')}/subscription/{token_fragment}"
             if settings.subscription_public_url
@@ -633,3 +691,13 @@ def _now():
     from .models import utcnow
 
     return utcnow()
+
+
+def _admission_status(decision: str) -> int:
+    return {
+        "hwid_required": 428,
+        "not_found": 404,
+        "gone": 410,
+        "blocked": 423,
+        "inactive": 403,
+    }.get(decision, 503)
