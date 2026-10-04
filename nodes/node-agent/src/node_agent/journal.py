@@ -7,7 +7,7 @@ import threading
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -87,7 +87,8 @@ class CommandJournal:
                 message_id TEXT PRIMARY KEY,
                 body_json TEXT NOT NULL,
                 created_at TEXT NOT NULL,
-                sent_at TEXT
+                sent_at TEXT,
+                last_attempt_at TEXT
             );
             CREATE TABLE IF NOT EXISTS subscription_replicas (
                 token_hash TEXT PRIMARY KEY,
@@ -99,6 +100,20 @@ class CommandJournal:
                 updated_at TEXT NOT NULL
             );
             """
+        )
+        outbound_columns = {
+            row["name"]
+            for row in self._connection.execute(
+                "PRAGMA table_info(outbound_messages)"
+            ).fetchall()
+        }
+        if "last_attempt_at" not in outbound_columns:
+            self._connection.execute(
+                "ALTER TABLE outbound_messages ADD COLUMN last_attempt_at TEXT"
+            )
+        self._connection.execute(
+            "CREATE INDEX IF NOT EXISTS ix_outbound_unacknowledged "
+            "ON outbound_messages(sent_at, last_attempt_at, created_at)"
         )
         legacy = self._connection.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='subscription_cache'"
@@ -462,12 +477,35 @@ class CommandJournal:
                 (message_id, body_json, _utc_now()),
             )
 
-    def pending_outbound(self) -> list[dict[str, Any]]:
+    def pending_outbound(
+        self, *, limit: int | None = None, retry_after_seconds: int | None = None
+    ) -> list[dict[str, Any]]:
+        query = "SELECT body_json FROM outbound_messages WHERE sent_at IS NULL"
+        parameters: list[Any] = []
+        if retry_after_seconds is not None:
+            cutoff = (
+                datetime.now(UTC) - timedelta(seconds=retry_after_seconds)
+            ).isoformat().replace("+00:00", "Z")
+            query += " AND (last_attempt_at IS NULL OR last_attempt_at <= ?)"
+            parameters.append(cutoff)
+        query += (
+            " ORDER BY (last_attempt_at IS NOT NULL), "
+            "COALESCE(last_attempt_at, created_at), created_at"
+        )
+        if limit is not None:
+            query += " LIMIT ?"
+            parameters.append(limit)
         with self._lock:
-            rows = self._connection.execute(
-                "SELECT body_json FROM outbound_messages WHERE sent_at IS NULL ORDER BY created_at"
-            ).fetchall()
+            rows = self._connection.execute(query, parameters).fetchall()
         return [json.loads(row["body_json"]) for row in rows]
+
+    def mark_outbound_attempted(self, message_id: str) -> None:
+        with self._transaction():
+            self._connection.execute(
+                "UPDATE outbound_messages SET last_attempt_at = ? "
+                "WHERE message_id = ? AND sent_at IS NULL",
+                (_utc_now(), message_id),
+            )
 
     def mark_outbound_sent(self, message_id: str) -> None:
         with self._transaction():

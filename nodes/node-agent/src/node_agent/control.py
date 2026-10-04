@@ -69,9 +69,14 @@ class ControlClient:
             await _send(websocket, await self.service.traffic_report())
             summary = capability["payload"]["summary"]
 
-            for pending in self.journal.pending_outbound():
+            pending_results = self.journal.pending_outbound(
+                limit=20, retry_after_seconds=0
+            ) if result_ack_enabled else self.journal.pending_outbound()
+            for pending in pending_results:
                 await _send(websocket, pending)
-                if not result_ack_enabled:
+                if result_ack_enabled:
+                    self.journal.mark_outbound_attempted(pending["message_id"])
+                else:
                     self.journal.mark_outbound_sent(pending["message_id"])
 
             heartbeat_task = asyncio.create_task(
@@ -109,7 +114,11 @@ class ControlClient:
                             )
                             self.journal.enqueue_outbound(result["message_id"], result)
                             await _send(websocket, result)
-                            if not result_ack_enabled:
+                            if result_ack_enabled:
+                                self.journal.mark_outbound_attempted(
+                                    result["message_id"]
+                                )
+                            else:
                                 self.journal.mark_outbound_sent(result["message_id"])
                     elif message.get("type") == "result_ack" and result_ack_enabled:
                         payload = message.get("payload", {})
@@ -191,12 +200,17 @@ class ControlClient:
                     stop_event.wait(), timeout=self.heartbeat_interval_seconds
                 )
             except TimeoutError:
-                for pending in self.journal.pending_outbound():
-                    await _send(websocket, pending)
-                    if not result_ack_enabled:
-                        self.journal.mark_outbound_sent(pending["message_id"])
                 await _send(websocket, self.service.heartbeat(summary))
                 await _send(websocket, await self.service.traffic_report())
+                pending_results = self.journal.pending_outbound(
+                    limit=20, retry_after_seconds=120
+                ) if result_ack_enabled else self.journal.pending_outbound()
+                for pending in pending_results:
+                    await _send(websocket, pending)
+                    if result_ack_enabled:
+                        self.journal.mark_outbound_attempted(pending["message_id"])
+                    else:
+                        self.journal.mark_outbound_sent(pending["message_id"])
 
     def _remember_core_message(self, message: dict[str, Any]) -> None:
         message_id = message.get("message_id")
