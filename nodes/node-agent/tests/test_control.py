@@ -109,8 +109,10 @@ async def test_control_channel_sends_durable_ack_before_effect(
         },
     }
     websocket = FakeWebSocket(hello_ack, [command], events)
+    connection_options: dict = {}
 
-    def connection_factory(*_args, **_kwargs):
+    def connection_factory(*_args, **kwargs):
+        connection_options.update(kwargs)
         return FakeConnection(websocket)
 
     client = ControlClient(
@@ -137,6 +139,8 @@ async def test_control_channel_sends_durable_ack_before_effect(
     )
     assert journal.get(command["payload"]["command_id"]).status == "succeeded"
     assert journal.get_metadata("last_core_message_id", "") == command["message_id"]
+    assert connection_options["ping_timeout"] == 60
+    assert connection_options["ping_interval"] == 30
     assert journal.pending_outbound() == []
     journal.close()
 
