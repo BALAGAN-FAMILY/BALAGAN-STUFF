@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 from sqlalchemy import select
 
@@ -43,6 +43,7 @@ def test_outbox_survives_offline_node_and_delivers_at_least_once(
     assert gateway.messages[0]["type"] == "command"
     session.refresh(outbox)
     assert outbox.status == "delivered"
+    assert outbox.available_at.replace(tzinfo=UTC) >= utcnow() + timedelta(seconds=25)
 
     outbox.available_at = utcnow() - timedelta(seconds=1)
     session.commit()
@@ -51,6 +52,25 @@ def test_outbox_survives_offline_node_and_delivers_at_least_once(
         gateway.messages[0]["payload"]["command_id"]
         == gateway.messages[1]["payload"]["command_id"]
     )
+    session.refresh(outbox)
+    assert outbox.available_at.replace(tzinfo=UTC) >= utcnow() + timedelta(seconds=55)
+
+
+def test_pending_user_command_precedes_subscription_replica(
+    session_factory,
+) -> None:
+    service, node_id, session = seeded_service(session_factory, "test-xhttp")
+    service.create_user()
+    replica = session.scalar(select(Command).order_by(Command.id))
+    assert replica is not None
+    replica.command_type = "subscription.upsert"
+    service.create_user()
+    session.commit()
+    gateway = FakeGateway()
+    gateway.connected = True
+    dispatcher = CommandDispatcher(session_factory, gateway)  # type: ignore[arg-type]
+    assert asyncio.run(dispatcher.dispatch_node(node_id, limit=1)) == 1
+    assert gateway.messages[0]["payload"]["command_id"] != replica.id
 
 
 def test_failed_assignment_is_repaired_with_new_command(session_factory) -> None:

@@ -11,10 +11,16 @@ from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
 
 from control_plane.app import create_app
-from control_plane.models import InboundInstance, Node, TrafficCounter
+from control_plane.models import (
+    Command,
+    CommandOutbox,
+    InboundInstance,
+    Node,
+    TrafficCounter,
+)
 from control_plane.services import CoreService
 
-from .helpers import capability_payload, validate_control_message
+from .helpers import capability_payload, seeded_service, validate_control_message
 
 
 def _envelope(node_id: str, message_type: str, payload: dict) -> dict:
@@ -93,6 +99,63 @@ def test_stream_rejects_missing_verified_identity(engine, settings) -> None:
             with client.websocket_connect("/control/v1/stream"):
                 raise AssertionError("connection without identity was accepted")
         assert error.value.code == 1008
+
+
+def test_result_ack_follows_durable_commit(engine, settings, session_factory) -> None:
+    service, node_id, session = seeded_service(session_factory, "test-xhttp")
+    service.create_user()
+    command = session.scalar(select(Command))
+    assert command is not None
+    command_id = command.id
+    session.close()
+
+    app = create_app(settings, engine=engine)
+    with TestClient(app) as client:
+        with client.websocket_connect(
+            "/control/v1/stream", headers={"x-balagan-node-id": str(node_id)}
+        ) as websocket:
+            websocket.send_json(
+                _envelope(
+                    node_id,
+                    "hello",
+                    {
+                        "supported_api_versions": ["1.0"],
+                        "last_applied_revision": 0,
+                        "features": ["result_ack.v1"],
+                    },
+                )
+            )
+            hello_ack = websocket.receive_json()
+            assert "result_ack.v1" in hello_ack["payload"]["enabled_features"]
+            assert websocket.receive_json()["type"] == "command"
+            result = _envelope(
+                node_id,
+                "command_result",
+                {
+                    "command_id": command_id,
+                    "status": "succeeded",
+                    "desired_revision": command.desired_revision,
+                    "applied_revision": command.desired_revision,
+                    "effects": [],
+                    "client_configs": [],
+                },
+            )
+            websocket.send_json(result)
+            ack = websocket.receive_json()
+            validate_control_message(ack)
+            assert ack["type"] == "result_ack"
+            assert ack["payload"] == {
+                "result_message_id": result["message_id"],
+                "command_id": command_id,
+            }
+            with app.state.session_factory() as verify:
+                assert verify.get(Command, command_id).status == "succeeded"
+                outbox = verify.scalar(
+                    select(CommandOutbox).where(CommandOutbox.command_id == command_id)
+                )
+                assert outbox is not None and outbox.status == "completed"
+            websocket.send_json(result)
+            assert websocket.receive_json()["type"] == "result_ack"
 
 
 def test_admin_api_rejects_missing_key(engine, settings) -> None:

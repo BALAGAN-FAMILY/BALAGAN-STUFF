@@ -476,6 +476,27 @@ class CommandJournal:
                 (_utc_now(), message_id),
             )
 
+    def acknowledge_outbound_result(self, message_id: str, command_id: int) -> bool:
+        """Retire a result only when Core confirms the matching command."""
+        with self._transaction():
+            row = self._connection.execute(
+                "SELECT body_json FROM outbound_messages WHERE message_id = ? AND sent_at IS NULL",
+                (message_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            body = json.loads(row["body_json"])
+            if (
+                body.get("type") != "command_result"
+                or body.get("payload", {}).get("command_id") != command_id
+            ):
+                return False
+            self._connection.execute(
+                "UPDATE outbound_messages SET sent_at = ? WHERE message_id = ?",
+                (_utc_now(), message_id),
+            )
+            return True
+
     def _update_status(self, command_id: str, status: Literal["running"]) -> None:
         with self._transaction():
             cursor = self._connection.execute(

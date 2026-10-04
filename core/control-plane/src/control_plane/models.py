@@ -282,6 +282,9 @@ class Command(TimestampMixin, Base):
 
 class CommandOutbox(TimestampMixin, Base):
     __tablename__ = "command_outbox"
+    __table_args__ = (
+        Index("ix_command_outbox_ready", "status", "available_at", "command_id"),
+    )
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
     command_id: Mapped[int] = mapped_column(

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -35,6 +36,24 @@ class SubscriptionSnapshot:
     content: str
     headers: dict[str, str]
     digest: str
+    structural_digest: str
+
+
+def _digest(content: str, headers: dict[str, str], *, ignore_traffic: bool) -> str:
+    stable_headers = headers.copy()
+    if ignore_traffic and "subscription-userinfo" in stable_headers:
+        stable_headers["subscription-userinfo"] = re.sub(
+            r"\b(upload|download)=\d+",
+            r"\1=0",
+            stable_headers["subscription-userinfo"],
+        )
+    canonical = json.dumps(
+        {"content": content, "headers": stable_headers},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def render_subscription(
@@ -81,16 +100,11 @@ def render_subscription(
     }
     headers["content-type"] = "text/plain; charset=utf-8"
     content = "\n".join(contents) + ("\n" if contents else "")
-    canonical = json.dumps(
-        {"content": content, "headers": headers},
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
     return SubscriptionSnapshot(
         content=content,
         headers=headers,
-        digest="sha256:" + hashlib.sha256(canonical.encode()).hexdigest(),
+        digest=_digest(content, headers, ignore_traffic=False),
+        structural_digest=_digest(content, headers, ignore_traffic=True),
     )
 
 
@@ -152,6 +166,38 @@ def reconcile_subscriptions(
         )
         last_payload: dict[str, Any] = last.payload.get("payload", {}) if last else {}
         last_digest = last_payload.get("digest")
+        if (
+            last is not None
+            and snapshot is not None
+            and last.command_type == "subscription.upsert"
+        ):
+            last_headers = last_payload.get("headers")
+            last_content = last_payload.get("content")
+            if isinstance(last_headers, dict) and isinstance(last_content, str):
+                last_structural_digest = _digest(
+                    last_content, last_headers, ignore_traffic=True
+                )
+                if (
+                    last_digest != digest
+                    and last_structural_digest == snapshot.structural_digest
+                    and last.status not in {"failed", "expired"}
+                ):
+                    edge_missing = (
+                        manifest is not None
+                        and token.token_hash not in manifest
+                        and report is not None
+                        and report.observed_at > last.created_at
+                        and last.status == "succeeded"
+                    )
+                    if not edge_missing and (
+                        last.status != "succeeded"
+                        or utcnow()
+                        - last.created_at.replace(tzinfo=last.created_at.tzinfo or UTC)
+                        < timedelta(
+                            seconds=settings.subscription_traffic_sync_interval_seconds
+                        )
+                    ):
+                        continue
         if deleted:
             if last is None and (manifest is None or token.token_hash not in manifest):
                 continue
@@ -199,6 +245,7 @@ def reconcile_subscriptions(
         if snapshot is not None:
             payload["content"] = snapshot.content
             payload["headers"] = snapshot.headers
+            payload["structural_digest"] = snapshot.structural_digest
         command.payload = envelope(
             node_id=node.id,
             message_type="command",

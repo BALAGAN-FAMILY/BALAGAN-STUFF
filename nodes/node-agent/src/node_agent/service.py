@@ -405,6 +405,7 @@ class NodeAgentService:
                     "commands.v1",
                     "desired_state.full",
                     "traffic.absolute.v1",
+                    "result_ack.v1",
                 ],
                 "last_applied_revision": self.journal.applied_revision(),
                 "last_capability_sequence": int(

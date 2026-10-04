@@ -8,7 +8,13 @@ from sqlalchemy import select
 
 from control_plane.app import create_app
 from control_plane.crypto import ConfigCipher
-from control_plane.models import Command, InboundInstance, SubscriptionToken
+from control_plane.models import (
+    Command,
+    InboundInstance,
+    SubscriptionToken,
+    TrafficCounter,
+    utcnow,
+)
 from control_plane.services import CoreService, token_hash
 from control_plane.subscription_replica import reconcile_subscriptions
 
@@ -116,6 +122,58 @@ def test_missing_edge_manifest_triggers_repair_after_success(
         assert second is not None and second.id > first.id
         assert second.payload["payload"]["token_hash"] == user.token.token_hash
         assert reconcile_subscriptions(session, core, settings) == 0
+
+
+def test_traffic_only_changes_are_throttled_but_expiry_is_immediate(
+    session_factory, settings
+) -> None:
+    settings = settings.model_copy(
+        update={
+            "subscription_replica_node_name": "msk1",
+            "subscription_traffic_sync_interval_seconds": 900,
+        }
+    )
+    with session_factory() as session:
+        core = CoreService(
+            session,
+            public_url=settings.public_url,
+            config_cipher=ConfigCipher(TEST_FERNET_KEY),
+        )
+        core.register_node("msk1")
+        source = core.register_node("source")
+        core.update_capabilities(str(source.id), capability_payload("source-xhttp"))
+        user, _ = core.create_user(expires_at=utcnow() + timedelta(days=30))
+        assert reconcile_subscriptions(session, core, settings) == 1
+        first = session.scalar(
+            select(Command)
+            .where(Command.command_type == "subscription.upsert")
+            .order_by(Command.id.desc())
+        )
+        assert first is not None
+        first.status = "succeeded"
+        inbound = session.scalar(
+            select(InboundInstance).where(InboundInstance.node_id == source.id)
+        )
+        assert inbound is not None
+        counter = TrafficCounter(
+            subscription_id=user.id,
+            inbound_instance_id=inbound.id,
+            upload_bytes=10,
+            download_bytes=20,
+        )
+        session.add(counter)
+        session.commit()
+        assert reconcile_subscriptions(session, core, settings) == 0
+
+        first.created_at = utcnow() - timedelta(minutes=16)
+        session.commit()
+        assert reconcile_subscriptions(session, core, settings) == 1
+        second = session.scalar(select(Command).order_by(Command.id.desc()))
+        assert second is not None and second.id != first.id
+        second.status = "succeeded"
+        user.expires_at = user.expires_at + timedelta(days=1)
+        session.commit()
+        assert reconcile_subscriptions(session, core, settings) == 1
 
 
 def test_revoked_token_queues_tombstone(session_factory, settings) -> None:
@@ -263,6 +321,10 @@ def test_published_uri_and_database_name_edits_change_replica_body(
                 ],
             },
         )
+        assert reconcile_subscriptions(session, core, settings) == 0
+        renamed.status = "succeeded"
+        renamed.created_at = utcnow() - timedelta(minutes=16)
+        session.commit()
         assert reconcile_subscriptions(session, core, settings) == 1
         traffic_update = session.scalar(
             select(Command)

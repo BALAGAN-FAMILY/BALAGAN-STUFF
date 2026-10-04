@@ -436,7 +436,10 @@ def build_router(
         )
 
     def process_node_message(
-        node_id: str, message: dict[str, Any], payload: dict[str, Any]
+        node_id: str,
+        message: dict[str, Any],
+        payload: dict[str, Any],
+        result_ack_enabled: bool = False,
     ) -> dict[str, Any] | None:
         message_type = message.get("type")
         with session_factory() as session:
@@ -450,7 +453,17 @@ def build_router(
             elif message_type == "command_ack":
                 core.accept_command_ack(node_id, payload)
             elif message_type == "command_result":
-                core.apply_command_result(node_id, payload)
+                command = core.apply_command_result(node_id, payload)
+                if result_ack_enabled:
+                    return envelope(
+                        node_id=int(node_id),
+                        message_type="result_ack",
+                        correlation_id=str(message.get("message_id")),
+                        payload={
+                            "result_message_id": str(message.get("message_id")),
+                            "command_id": command.id,
+                        },
+                    )
             elif message_type == "resync_request":
                 snapshot = core.desired_state(node_id)
                 canonical = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
@@ -496,6 +509,9 @@ def build_router(
             if "1.0" not in supported:
                 await websocket.close(code=1002, reason="incompatible control API")
                 return
+            result_ack_enabled = "result_ack.v1" in hello.get("payload", {}).get(
+                "features", []
+            )
             desired_revision = await asyncio.to_thread(
                 set_node_connection, node_id, True
             )
@@ -517,7 +533,7 @@ def build_router(
                             "commands.v1",
                             "desired_state.full",
                             "traffic.absolute.v1",
-                        ],
+                        ] + (["result_ack.v1"] if result_ack_enabled else []),
                         "heartbeat_interval_seconds": (
                             settings.heartbeat_interval_seconds
                         ),
@@ -546,7 +562,11 @@ def build_router(
                     continue
                 try:
                     response = await asyncio.to_thread(
-                        process_node_message, node_id, message, payload
+                        process_node_message,
+                        node_id,
+                        message,
+                        payload,
+                        result_ack_enabled,
                     )
                     if response is not None:
                         await websocket.send_json(response)

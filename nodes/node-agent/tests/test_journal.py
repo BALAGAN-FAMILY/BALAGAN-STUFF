@@ -175,3 +175,19 @@ def test_outbound_result_spool_is_durable(tmp_path: Path) -> None:
     reopened.mark_outbound_sent(message["message_id"])
     assert reopened.pending_outbound() == []
     reopened.close()
+
+
+def test_result_ack_must_match_command(tmp_path: Path) -> None:
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    message_id = str(uuid.uuid4())
+    message = {
+        "message_id": message_id,
+        "type": "command_result",
+        "payload": {"command_id": 7},
+    }
+    journal.enqueue_outbound(message_id, message)
+    assert not journal.acknowledge_outbound_result(message_id, 8)
+    assert journal.pending_outbound() == [message]
+    assert journal.acknowledge_outbound_result(message_id, 7)
+    assert journal.pending_outbound() == []
+    journal.close()

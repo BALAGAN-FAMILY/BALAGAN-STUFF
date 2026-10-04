@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     subscription_public_url: str | None = None
     subscription_replica_node_name: str | None = None
     subscription_replica_interval_seconds: int = Field(default=60, ge=5, le=60)
+    subscription_traffic_sync_interval_seconds: int = Field(default=900, ge=60)
     subscription_profile_title: str = Field(default="BALAGAN VPN", max_length=25)
     subscription_country_flag: str = "🇳🇱"
     subscription_country_name: str = "Нидерланды"

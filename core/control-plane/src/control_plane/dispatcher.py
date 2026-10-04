@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .gateway import NodeGateway
@@ -16,7 +16,7 @@ class CommandDispatcher:
         self.session_factory = session_factory
         self.gateway = gateway
 
-    async def dispatch_node(self, node_id: int | str, limit: int = 100) -> int:
+    async def dispatch_node(self, node_id: int | str, limit: int = 25) -> int:
         connection_node_id = str(node_id)
         if not self.gateway.is_connected(connection_node_id):
             return 0
@@ -24,19 +24,37 @@ class CommandDispatcher:
         now = utcnow()
         sent = 0
         with self.session_factory() as session:
-            rows = session.execute(
+            retry_reserve = min(5, limit // 5)
+            pending = session.execute(
                 select(CommandOutbox, Command)
                 .join(Command, CommandOutbox.command_id == Command.id)
                 .where(
                     Command.node_id == database_node_id,
-                    CommandOutbox.status.in_(["pending", "delivered"]),
+                    CommandOutbox.status == "pending",
                     CommandOutbox.available_at <= now,
                     Command.status.not_in(["succeeded", "failed", "expired"]),
                 )
-                .order_by(Command.created_at, Command.id)
-                .limit(limit)
+                .order_by(
+                    case((Command.command_type.like("user.%"), 0), else_=1),
+                    Command.created_at,
+                    Command.id,
+                )
+                .limit(limit - retry_reserve)
             ).all()
-            for outbox, command in rows:
+            retry_limit = min(5, max(0, limit - len(pending)))
+            retries = session.execute(
+                select(CommandOutbox, Command)
+                .join(Command, CommandOutbox.command_id == Command.id)
+                .where(
+                    Command.node_id == database_node_id,
+                    CommandOutbox.status == "delivered",
+                    CommandOutbox.available_at <= now,
+                    Command.status.not_in(["succeeded", "failed", "expired"]),
+                )
+                .order_by(CommandOutbox.available_at, CommandOutbox.id)
+                .limit(retry_limit)
+            ).all()
+            for outbox, command in [*pending, *retries]:
                 deadline = command.deadline
                 if deadline.tzinfo is None:
                     deadline = deadline.replace(tzinfo=now.tzinfo)
@@ -51,7 +69,8 @@ class CommandDispatcher:
                 outbox.status = "delivered"
                 outbox.attempt_count += 1
                 outbox.delivered_at = now
-                outbox.available_at = now + timedelta(seconds=5)
+                retry_seconds = min(300, 30 * 2 ** min(outbox.attempt_count - 1, 4))
+                outbox.available_at = now + timedelta(seconds=retry_seconds)
                 sent += 1
             session.commit()
         return sent
