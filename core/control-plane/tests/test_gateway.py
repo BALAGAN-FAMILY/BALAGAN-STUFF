@@ -60,6 +60,19 @@ def test_replaced_websocket_cannot_mark_current_connection_offline() -> None:
     asyncio.run(check())
 
 
+def test_gateway_treats_closed_socket_as_unsent() -> None:
+    class ClosedSocket:
+        async def send_json(self, _message) -> None:
+            raise WebSocketDisconnect(code=1006)
+
+    async def check() -> None:
+        gateway = NodeGateway()
+        await gateway.connect("8", ClosedSocket())  # type: ignore[arg-type]
+        assert not await gateway.send("8", {"type": "command"})
+
+    asyncio.run(check())
+
+
 def test_node_initiated_stream_negotiates_and_persists_capabilities(
     engine, settings, monkeypatch
 ) -> None:

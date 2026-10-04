@@ -73,6 +73,27 @@ def test_pending_user_command_precedes_subscription_replica(
     assert gateway.messages[0]["payload"]["command_id"] != replica.id
 
 
+def test_disconnect_commits_attempts_sent_before_it(session_factory) -> None:
+    service, node_id, session = seeded_service(session_factory, "test-xhttp")
+    service.create_user()
+    service.create_user()
+
+    class DisconnectingGateway(FakeGateway):
+        async def send(self, node_id: str, message: dict) -> bool:
+            if self.messages:
+                return False
+            return await super().send(node_id, message)
+
+    gateway = DisconnectingGateway()
+    gateway.connected = True
+    dispatcher = CommandDispatcher(session_factory, gateway)  # type: ignore[arg-type]
+    assert asyncio.run(dispatcher.dispatch_node(node_id, limit=2)) == 1
+    rows = session.scalars(select(CommandOutbox).order_by(CommandOutbox.id)).all()
+    for row in rows:
+        session.refresh(row)
+    assert [row.status for row in rows] == ["delivered", "pending"]
+
+
 def test_failed_assignment_is_repaired_with_new_command(session_factory) -> None:
     service, node_id, session = seeded_service(session_factory, "test-xhttp")
     user, _ = service.create_user()

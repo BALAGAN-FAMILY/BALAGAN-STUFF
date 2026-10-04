@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from fastapi import WebSocket
+from fastapi import WebSocket, WebSocketDisconnect
 
 
 class NodeGateway:
@@ -34,7 +34,14 @@ class NodeGateway:
             websocket = self._connections.get(node_id)
         if websocket is None:
             return False
-        await websocket.send_json(message)
+        try:
+            await websocket.send_json(message)
+        except WebSocketDisconnect:
+            return False
+        except RuntimeError as exc:
+            if exc.__class__.__name__ != "WebSocketDisconnected":
+                raise
+            return False
         return True
 
     def connected_node_ids(self) -> tuple[str, ...]:

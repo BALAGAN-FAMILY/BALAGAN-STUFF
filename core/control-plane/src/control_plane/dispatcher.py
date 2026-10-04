@@ -16,7 +16,7 @@ class CommandDispatcher:
         self.session_factory = session_factory
         self.gateway = gateway
 
-    async def dispatch_node(self, node_id: int | str, limit: int = 25) -> int:
+    async def dispatch_node(self, node_id: int | str, limit: int = 5) -> int:
         connection_node_id = str(node_id)
         if not self.gateway.is_connected(connection_node_id):
             return 0
