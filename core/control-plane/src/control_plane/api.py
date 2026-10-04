@@ -578,9 +578,12 @@ def build_router(
                     )
         except WebSocketDisconnect:
             pass
+        except RuntimeError as exc:
+            if exc.__class__.__name__ != "WebSocketDisconnected":
+                raise
         finally:
-            await gateway.disconnect(node_id, websocket)
-            await asyncio.to_thread(set_node_connection, node_id, False)
+            if await gateway.disconnect(node_id, websocket):
+                await asyncio.to_thread(set_node_connection, node_id, False)
 
     router.include_router(admin)
     router.include_router(family)

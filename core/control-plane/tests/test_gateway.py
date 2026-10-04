@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 import uuid
@@ -11,6 +12,7 @@ from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
 
 from control_plane.app import create_app
+from control_plane.gateway import NodeGateway
 from control_plane.models import (
     Command,
     CommandOutbox,
@@ -33,6 +35,29 @@ def _envelope(node_id: str, message_type: str, payload: dict) -> dict:
         "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "payload": payload,
     }
+
+
+def test_replaced_websocket_cannot_mark_current_connection_offline() -> None:
+    class FakeSocket:
+        def __init__(self) -> None:
+            self.closed = False
+
+        async def close(self, **_kwargs) -> None:
+            self.closed = True
+
+    async def check() -> None:
+        gateway = NodeGateway()
+        first = FakeSocket()
+        current = FakeSocket()
+        await gateway.connect("8", first)  # type: ignore[arg-type]
+        await gateway.connect("8", current)  # type: ignore[arg-type]
+        assert first.closed
+        assert not await gateway.disconnect("8", first)  # type: ignore[arg-type]
+        assert gateway.is_connected("8")
+        assert await gateway.disconnect("8", current)  # type: ignore[arg-type]
+        assert not gateway.is_connected("8")
+
+    asyncio.run(check())
 
 
 def test_node_initiated_stream_negotiates_and_persists_capabilities(

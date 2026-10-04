@@ -16,12 +16,18 @@ class NodeGateway:
             previous = self._connections.get(node_id)
             self._connections[node_id] = websocket
         if previous is not None and previous is not websocket:
-            await previous.close(code=1012, reason="superseded by reconnect")
+            try:
+                await previous.close(code=1012, reason="superseded by reconnect")
+            except RuntimeError as exc:
+                if exc.__class__.__name__ != "WebSocketDisconnected":
+                    raise
 
-    async def disconnect(self, node_id: str, websocket: WebSocket) -> None:
+    async def disconnect(self, node_id: str, websocket: WebSocket) -> bool:
         async with self._lock:
             if self._connections.get(node_id) is websocket:
                 self._connections.pop(node_id, None)
+                return True
+        return False
 
     async def send(self, node_id: str, message: dict[str, Any]) -> bool:
         async with self._lock:
