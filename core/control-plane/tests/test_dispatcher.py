@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import UTC, timedelta
 
 from sqlalchemy import select
@@ -73,7 +74,7 @@ def test_pending_user_command_precedes_subscription_replica(
     assert gateway.messages[0]["payload"]["command_id"] != replica.id
 
 
-def test_disconnect_commits_attempts_sent_before_it(session_factory) -> None:
+def test_disconnect_leaves_claimed_commands_retryable(session_factory) -> None:
     service, node_id, session = seeded_service(session_factory, "test-xhttp")
     service.create_user()
     service.create_user()
@@ -91,7 +92,31 @@ def test_disconnect_commits_attempts_sent_before_it(session_factory) -> None:
     rows = session.scalars(select(CommandOutbox).order_by(CommandOutbox.id)).all()
     for row in rows:
         session.refresh(row)
-    assert [row.status for row in rows] == ["delivered", "pending"]
+    assert [row.status for row in rows] == ["delivered", "delivered"]
+    assert all(row.available_at.replace(tzinfo=UTC) > utcnow() for row in rows)
+
+
+def test_slow_claim_does_not_block_websocket_event_loop(
+    session_factory, monkeypatch
+) -> None:
+    gateway = FakeGateway()
+    gateway.connected = True
+    dispatcher = CommandDispatcher(session_factory, gateway)  # type: ignore[arg-type]
+
+    def slow_claim(_node_id: int, _limit: int) -> list[dict]:
+        time.sleep(0.3)
+        return []
+
+    monkeypatch.setattr(dispatcher, "_claim_node", slow_claim)
+
+    async def check() -> None:
+        started = time.monotonic()
+        task = asyncio.create_task(dispatcher.dispatch_node(1))
+        await asyncio.sleep(0.05)
+        assert time.monotonic() - started < 0.2
+        await task
+
+    asyncio.run(check())
 
 
 def test_failed_assignment_is_repaired_with_new_command(session_factory) -> None:
