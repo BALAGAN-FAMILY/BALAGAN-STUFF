@@ -39,3 +39,19 @@ timer — ежедневно в 03:00 по времени сервера с rand
 Старые Ansible backup templates описывают прежнюю конфигурацию. До их применения
 следует сохранить текущие ops unit/config и перенести эти настройки в inventory;
 старые playbooks не должны перезаписывать действующий off-host backup.
+
+Production verification 6 октября: обе копии приняты с проверкой SHA-256,
+восстановлены в изолированном PostgreSQL на backup node (115 Core subscriptions,
+93 Billing subscriptions); временный контейнер после проверки удалён.
+Core и Billing image `d0cf62b` прошли health, Core delivery-check для существующей
+подписки вернул ready=true. Monitoring работает на Core, test message доставлен
+двум согласованным администраторам. Edge monitoring с Telegram не включён:
+перенос bot token заблокирован автоматической проверкой до явного согласования.
+
+Release override `release/compose.ops-stabilization.yml` применяется последним
+после действующих Core command/network overrides. Перед пересозданием Billing
+обязательны production ЮKassa credentials, а не только PROVIDER=yookassa.
+На первом переключении эти настройки были пропущены, что вызвало перезапуски;
+исправленный override задаёт обязательные переменные, финальный Billing health=ok,
+restart_count=0. Исходные образы сохранены для отката. Перед следующими rollout
+следует проверять полный эффективный compose config без вывода секретных значений.

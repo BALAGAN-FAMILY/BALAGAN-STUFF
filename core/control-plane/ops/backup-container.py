@@ -30,6 +30,7 @@ def run_backup(config):
                     "-U",
                     "postgres",
                     "-Fc",
+                "-Z1",
                     database,
                 ],
                 stdout=stream,
