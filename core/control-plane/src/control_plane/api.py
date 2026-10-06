@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .config import Settings
 from .crypto import ConfigCipher
+from .delivery import delivery_status
 from .dispatcher import CommandDispatcher
 from .enrollment import EnrollmentAuthority
 from .gateway import NodeGateway
@@ -303,6 +304,13 @@ def build_router(
             raise HTTPException(status_code=404, detail="user not found")
         return _user_response(settings, user)
 
+    @admin.post("/subscriptions/{user_id}/delivery-check")
+    def check_delivery(user_id: int, session: Session = Depends(get_session)) -> dict:
+        user = session.get(Subscription, user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="subscription not found")
+        return delivery_status(session, service(session), settings, user)
+
     @admin.post("/users/{user_id}/suspend", response_model=UserResponse)
     @admin.post("/subscriptions/{user_id}/suspend", response_model=UserResponse)
     def suspend_user(
@@ -533,7 +541,8 @@ def build_router(
                             "commands.v1",
                             "desired_state.full",
                             "traffic.absolute.v1",
-                        ] + (["result_ack.v1"] if result_ack_enabled else []),
+                        ]
+                        + (["result_ack.v1"] if result_ack_enabled else []),
                         "heartbeat_interval_seconds": (
                             settings.heartbeat_interval_seconds
                         ),

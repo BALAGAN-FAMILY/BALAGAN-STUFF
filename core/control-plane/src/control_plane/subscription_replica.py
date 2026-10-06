@@ -109,7 +109,11 @@ def render_subscription(
 
 
 def reconcile_subscriptions(
-    session: Session, service: CoreService, settings: Settings
+    session: Session,
+    service: CoreService,
+    settings: Settings,
+    *,
+    subscription_ids: set[int] | None = None,
 ) -> int:
     """Compare Core truth to last sent command and the edge's reported manifest."""
     if not settings.subscription_replica_node_name:
@@ -142,9 +146,12 @@ def reconcile_subscriptions(
             break
         report = None
     queued = 0
-    tokens = session.scalars(
-        select(SubscriptionToken).order_by(SubscriptionToken.id)
-    ).all()
+    token_query = select(SubscriptionToken).order_by(SubscriptionToken.id)
+    if subscription_ids is not None:
+        token_query = token_query.where(
+            SubscriptionToken.subscription_id.in_(subscription_ids)
+        )
+    tokens = session.scalars(token_query).all()
     for token in tokens:
         user = session.get(Subscription, token.subscription_id)
         if user is None:
@@ -170,6 +177,7 @@ def reconcile_subscriptions(
             last is not None
             and snapshot is not None
             and last.command_type == "subscription.upsert"
+            and last_payload.get("token_hash") == token.token_hash
         ):
             last_headers = last_payload.get("headers")
             last_content = last_payload.get("content")
@@ -207,7 +215,11 @@ def reconcile_subscriptions(
                 and (last is None or last.status in {"succeeded", "failed", "expired"})
             ):
                 continue
-        if last is not None and last_digest == digest:
+        if (
+            last is not None
+            and last_digest == digest
+            and last_payload.get("token_hash") == token.token_hash
+        ):
             if last.status not in {"failed", "expired"}:
                 if manifest is None or manifest.get(token.token_hash) == digest:
                     continue

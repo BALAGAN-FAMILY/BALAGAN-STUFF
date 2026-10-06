@@ -964,6 +964,9 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
         order.status = "provisioning"
         job.status = "provisioning"
         session.commit()
+        awaiting_replica = bool(
+            job.last_error and job.last_error.startswith("awaiting_replica")
+        )
         try:
             subscription = session.get(Subscription, order.subscription_id)
             if subscription is None:
@@ -976,7 +979,11 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
             effective_target = (
                 max(target, previous_expiry) if previous_expiry is not None else target
             )
-            if order.operation == "renew":
+            if awaiting_replica:
+                # Resume publication checks without reissuing the entitlement.
+                core_user = None
+                subscription_url = subscription.subscription_url
+            elif order.operation == "renew":
                 if subscription.core_subscription_id is None:
                     raise BillingError("Core subscription link is unavailable")
                 core_user = core.set_entitlement(
@@ -996,11 +1003,19 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
                 subscription_url = core_user.subscription_url
             if not subscription_url or "<stable-token-redacted>" in subscription_url:
                 raise BillingError("customer subscription URL is unavailable")
-            subscription.core_subscription_id = core_user.subscription_id
+            if core_user is not None:
+                subscription.core_subscription_id = core_user.subscription_id
             subscription.expires_at = effective_target
             subscription.subscription_url = subscription_url
             if advances_expiry:
                 subscription.plan_code = order.plan_code
+            job.last_error = "awaiting_replica"
+            session.commit()
+            awaiting_replica = True
+            if not core.is_subscription_ready(subscription.core_subscription_id):
+                job.available_at = now_utc() + timedelta(seconds=5)
+                session.commit()
+                return True
             subscription.issued_at = subscription.issued_at or now_utc()
             subscription.status = "active"
             order.status = "active"
@@ -1044,7 +1059,11 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
                 raise
             job.attempt_count += 1
             job.status = "retry_wait"
-            job.last_error = type(exc).__name__
+            job.last_error = (
+                "awaiting_replica:" + type(exc).__name__
+                if awaiting_replica
+                else type(exc).__name__
+            )
             job.available_at = now_utc() + timedelta(
                 seconds=min(300, 2 ** min(job.attempt_count, 8))
             )
