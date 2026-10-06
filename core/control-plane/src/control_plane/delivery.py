@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import Settings
-from .models import Command, Node, Subscription, UserAssignment
+from .models import Command, InboundInstance, Node, Subscription, UserAssignment
 from .services import CoreService
 from .subscription_replica import _digest, reconcile_subscriptions, render_subscription
 
@@ -16,11 +16,15 @@ def delivery_status(
     subscription: Subscription,
 ) -> dict[str, str | bool]:
     assignments = session.scalars(
-        select(UserAssignment).where(
+        select(UserAssignment)
+        .where(
             UserAssignment.subscription_id == subscription.id,
             UserAssignment.subscription_generation == subscription.generation,
             UserAssignment.desired_status == "active",
         )
+        .join(InboundInstance, UserAssignment.inbound_instance_id == InboundInstance.id)
+        .join(Node, InboundInstance.node_id == Node.id)
+        .where(Node.name.not_in(settings.subscription_optional_node_names))
     ).all()
     if not assignments or any(item.actual_status != "active" for item in assignments):
         return {"ready": False, "reason": "configs_pending"}

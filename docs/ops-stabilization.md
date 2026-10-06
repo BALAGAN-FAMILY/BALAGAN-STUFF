@@ -7,6 +7,22 @@ job сохраняет `last_error=awaiting_replica`, Core ID и реальну�
 assignments текущего поколения и успешная публикация актуального полного bundle.
 Биллинг не рассылает уведомление о готовности при частичной выдаче.
 
+Исключение: `BALAGAN_CORE_SUBSCRIPTION_OPTIONAL_NODE_NAMES` — JSON-список
+имён нод, которые не блокируют готовность выдачи (для временно недоступной uk1:
+`["uk1"]`). Назначения и команды таких нод сохраняются; восстановившийся агент
+применяет их штатно, после чего конфигурации добавляются в опубликованную подписку.
+Хотя бы одно обязательное назначение должно существовать, все обязательные
+назначения должны быть active, и актуальный bundle должен быть подтверждён edge.
+По умолчанию список пуст: прежнее строгое ожидание всех нод сохраняется.
+
+Production 6 октября, 12:26 UTC: Core `balagan-ops-core:optional-uk1`,
+дополнительный override `/opt/balagan/deployments/ops-20261006/compose.optional-core.yml`
+применяется последним и задаёт `["uk1"]`. Billing не пересоздавался. Health Core
+успешен, три обязательные ноды подключены, uk1 остаётся disconnected. Ожидавший
+order 109 завершён, subscription 94/Core 122 стала active в 12:26:24 UTC,
+уведомление 324 отправлено в 12:26:26 UTC. Локально 77 tests passed,
+7 migration tests skipped (требуют disposable PostgreSQL).
+
 Ops scripts находятся в `core/control-plane/ops`:
 
 - `backup-container.py`: обе БД, проверка pg_restore, передача SSH с SHA-256;
