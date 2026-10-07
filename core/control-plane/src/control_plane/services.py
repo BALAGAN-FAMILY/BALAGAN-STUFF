@@ -437,7 +437,9 @@ class CoreService:
         }
         newly_ready: list[InboundInstance] = []
         seen: set[str] = set()
-        next_order_id = self.session.scalar(select(func.max(InboundInstance.order_id))) or 0
+        next_order_id = (
+            self.session.scalar(select(func.max(InboundInstance.order_id))) or 0
+        )
         for raw in payload.get("inbound_instances", []):
             instance_id = str(raw["instance_id"])
             seen.add(instance_id)
