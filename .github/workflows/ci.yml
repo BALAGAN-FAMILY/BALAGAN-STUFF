@@ -1,0 +1,161 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  python-tests:
+    name: Tests / ${{ matrix.directory }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {directory: core/control-plane, extra: dev}
+          - {directory: core/billing, extra: dev}
+          - {directory: core/telegram-bot, extra: dev}
+          - {directory: nodes/node-agent, extra: dev}
+          - {directory: nodes/vpn-agent, extra: dev}
+          - {directory: provisioner, extra: dev}
+          - {directory: telegram_bot, extra: dev}
+          - {directory: sub_hub, extra: dev}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install package and test dependencies
+        run: python -m pip install -e "./${{ matrix.directory }}[${{ matrix.extra }}]"
+      - name: Run package tests
+        run: python -m pytest "${{ matrix.directory }}/tests"
+
+  legacy-backend-tests:
+    name: Tests / backend (PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: balagan
+          POSTGRES_USER: balagan
+          POSTGRES_PASSWORD: testpassword
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd "pg_isready -U balagan -d balagan"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DATABASE_URL: postgresql+asyncpg://balagan:testpassword@127.0.0.1:15432/balagan
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e './backend[dev]'
+      - name: Run backend integration tests
+        working-directory: backend
+        run: python -m pytest tests
+
+  legacy-contracts-audit:
+    name: Audit / legacy contracts (known baseline failures)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e './contracts[test]'
+      - name: Run legacy contract tests without concealing failures
+        run: python -m pytest contracts/tests
+
+  lint:
+    name: Ruff / current runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ruff==0.16.6
+      - run: >-
+          python -m ruff check
+          core/control-plane/src core/billing/src core/telegram-bot/src
+          nodes/node-agent/src nodes/vpn-agent/src
+
+  integration:
+    name: Core–Node E2E and Ansible templates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install local runtimes and Ansible test dependencies
+        run: |
+          python -m pip install -e './core/control-plane[dev]'
+          python -m pip install -e './nodes/node-agent[dev]'
+          python -m pip install -e './nodes/vpn-agent[dev]'
+          python -m pip install -r nodes/ansible/requirements-dev.txt Jinja2
+      - name: Run integration tests
+        run: python -m pytest tests/e2e nodes/ansible/tests
+      - name: Check node update playbook syntax
+        env:
+          ANSIBLE_CONFIG: nodes/ansible/ansible.cfg
+        run: >-
+          ansible-playbook --syntax-check
+          -i nodes/ansible/inventory/hosts.ini
+          nodes/ansible/playbooks/update-node-components.yml
+
+  docker-build:
+    name: Docker build / ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: core, context: core/control-plane, dockerfile: core/control-plane/Dockerfile}
+          - {name: billing, context: core/billing, dockerfile: core/billing/Dockerfile}
+          - {name: telegram-bot, context: core/telegram-bot, dockerfile: core/telegram-bot/Dockerfile}
+          - {name: node-agent, context: nodes/node-agent, dockerfile: nodes/node-agent/Dockerfile}
+          - {name: vpn-agent, context: nodes/vpn-agent, dockerfile: nodes/vpn-agent/Dockerfile}
+          - {name: postgres, context: ., dockerfile: infra/postgres/Dockerfile}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build without publishing
+        run: >-
+          docker build
+          --file "${{ matrix.dockerfile }}"
+          --tag "balagan-${{ matrix.name }}:ci"
+          "${{ matrix.context }}"
