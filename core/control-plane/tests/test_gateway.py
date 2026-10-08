@@ -77,13 +77,19 @@ def test_node_initiated_stream_negotiates_and_persists_capabilities(
             )
             assert completed.wait(timeout=2)
 
-    with app.state.session_factory() as session:
-        stored_node = session.get(Node, node["id"])
-        inbound = session.scalar(
-            select(InboundInstance).where(InboundInstance.node_id == node["id"])
-        )
-        assert stored_node is not None and stored_node.connected is False
-        assert inbound is not None and inbound.instance_id == "test-xhttp"
+    deadline = time.monotonic() + 2
+    while True:
+        with app.state.session_factory() as session:
+            stored_node = session.get(Node, node["id"])
+            inbound = session.scalar(
+                select(InboundInstance).where(InboundInstance.node_id == node["id"])
+            )
+            disconnected = stored_node is not None and stored_node.connected is False
+        if disconnected or time.monotonic() >= deadline:
+            break
+        time.sleep(0.01)
+    assert disconnected
+    assert inbound is not None and inbound.instance_id == "test-xhttp"
 
 
 def test_stream_rejects_missing_verified_identity(engine, settings) -> None:
