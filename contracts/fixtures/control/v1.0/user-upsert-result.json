@@ -4,10 +4,10 @@
   "type": "command_result",
   "message_id": "00000000-0000-4000-8000-000000000104",
   "correlation_id": "command-00000000-0000-4000-8000-000000000201",
-  "node_id": "00000000-0000-4000-8000-000000000010",
+  "node_id": 10,
   "timestamp": "2026-08-18T00:01:01Z",
   "payload": {
-    "command_id": "00000000-0000-4000-8000-000000000201",
+    "command_id": 201,
     "status": "succeeded",
     "desired_revision": 1,
     "applied_revision": 1,
