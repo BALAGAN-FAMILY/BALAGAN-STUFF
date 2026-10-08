@@ -112,6 +112,14 @@ def test_same_command_id_with_changed_effect_is_integrity_error() -> None:
         oracle.record(changed)
 
 
+@pytest.mark.parametrize("invalid_id", [None, "201", 0, -1, True])
+def test_replay_oracle_rejects_non_numeric_command_id(invalid_id: object) -> None:
+    message = load_json(CONTROL_FIXTURES / "v1.0/user-upsert.json")
+    message["payload"]["command_id"] = invalid_id
+    with pytest.raises(ContractViolation, match="command_id is required"):
+        CommandReplayOracle().record(message)
+
+
 def test_command_state_machine_matches_baseline() -> None:
     assert is_command_transition_allowed("queued", "delivered")
     assert is_command_transition_allowed("accepted", "running")
@@ -168,7 +176,8 @@ def test_synthetic_client_uri_fixture(fixture_path: Path) -> None:
     parsed = urlparse(uri)
     query = parse_qs(parsed.query, strict_parsing=True, keep_blank_values=True)
 
-    assert parsed.scheme == expected["scheme"] == "vless"
+    assert parsed.scheme == expected["scheme"]
+    assert parsed.scheme in {"vless", "trojan", "hysteria2"}
     assert parsed.username == fixture["uuid"]
     assert parsed.hostname == expected["hostname"]
     assert parsed.hostname.endswith(".example")

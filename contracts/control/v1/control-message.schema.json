@@ -654,7 +654,7 @@
               "properties": {
                 "error": {"$ref": "#/$defs/error"},
                 "failed_message_id": {"$ref": "#/$defs/uuid"},
-                "command_id": {"$ref": "#/$defs/uuid"}
+                "command_id": {"type": "integer", "minimum": 1}
               },
               "additionalProperties": true
             }
