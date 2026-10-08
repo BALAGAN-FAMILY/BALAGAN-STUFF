@@ -1,2 +1,3 @@
 core_compose_file: /opt/balagan/BALAGAN-STUFF/docker-compose.yml
 core_env_file: /opt/balagan/BALAGAN-STUFF/.env
+core_subscription_replica_node_name: msk1

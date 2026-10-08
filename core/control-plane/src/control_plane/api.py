@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import secrets
 import uuid
 from collections.abc import Iterator
@@ -58,6 +59,7 @@ def build_router(
     config_cipher: ConfigCipher,
 ) -> APIRouter:
     router = APIRouter()
+    logger = logging.getLogger(__name__)
 
     def require_admin(
         supplied_key: str | None = Header(default=None, alias="X-Admin-Key"),
@@ -528,6 +530,7 @@ def build_router(
 
     @router.websocket("/control/v1/stream")
     async def control_stream(websocket: WebSocket) -> None:
+        previous_work: asyncio.Task[None] | None = None
         node_id = websocket.headers.get(settings.trusted_node_header)
         if node_id is None:
             await websocket.close(code=1008, reason="verified node identity required")
@@ -581,6 +584,32 @@ def build_router(
                 )
             )
             await dispatcher.dispatch_node(node_id)
+            async def process_ordered(
+                prior: asyncio.Task[None] | None,
+                ordered_message: dict[str, Any],
+                ordered_payload: dict[str, Any],
+            ) -> None:
+                if prior is not None:
+                    try:
+                        await prior
+                    except Exception:
+                        logger.exception("prior node message failed for %s", node_id)
+                try:
+                    response = await asyncio.to_thread(
+                        process_node_message,
+                        node_id,
+                        ordered_message,
+                        ordered_payload,
+                    )
+                    if response is not None:
+                        await websocket.send_json(response)
+                    if ordered_message.get("type") == "capability_report":
+                        await dispatcher.dispatch_node(node_id)
+                except (NotFound, InvalidTransition):
+                    await websocket.send_json(
+                        _error(node_id, ordered_message, "MESSAGE_REJECTED")
+                    )
+
             while True:
                 message = await websocket.receive_json()
                 if str(message.get("node_id")) != node_id:
@@ -595,26 +624,39 @@ def build_router(
                         _error(node_id, message, "VALIDATION_FAILED")
                     )
                     continue
-                try:
-                    response = await asyncio.to_thread(
-                        process_node_message, node_id, message, payload
-                    )
-                    if response is not None:
-                        await websocket.send_json(response)
-                        if (
-                            message_type == "subscription.access_request"
-                            and response.get("payload", {}).get("decision") == "blocked"
-                        ):
-                            await dispatcher.dispatch_connected()
-                    if message_type == "capability_report":
-                        await dispatcher.dispatch_node(node_id)
-                except (NotFound, InvalidTransition):
-                    await websocket.send_json(
-                        _error(node_id, message, "MESSAGE_REJECTED")
+                if message_type == "subscription.access_request":
+                    try:
+                        response = await asyncio.to_thread(
+                            process_node_message, node_id, message, payload
+                        )
+                        if response is not None:
+                            await websocket.send_json(response)
+                            if response.get("payload", {}).get("decision") == "blocked":
+                                await dispatcher.dispatch_connected()
+                    except (NotFound, InvalidTransition):
+                        await websocket.send_json(
+                            _error(node_id, message, "MESSAGE_REJECTED")
+                        )
+                else:
+                    if previous_work is not None and previous_work.done():
+                        try:
+                            previous_work.result()
+                        except Exception:
+                            logger.exception(
+                                "prior node message failed for %s", node_id
+                            )
+                        previous_work = None
+                    previous_work = asyncio.create_task(
+                        process_ordered(previous_work, message, payload)
                     )
         except WebSocketDisconnect:
             pass
         finally:
+            if previous_work is not None:
+                try:
+                    await previous_work
+                except Exception:
+                    logger.exception("node message processing failed for %s", node_id)
             await gateway.disconnect(node_id, websocket)
             await asyncio.to_thread(set_node_connection, node_id, False)
 
