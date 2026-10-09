@@ -1,0 +1,15 @@
+# Apply last alongside the active image and production environment overrides.
+# Existing containers need an explicit, staged recreation to adopt these limits.
+services:
+  core:
+    logging: &bounded_logs
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+  billing:
+    logging: *bounded_logs
+  postgres:
+    logging: *bounded_logs
+  telegram_bot:
+    logging: *bounded_logs

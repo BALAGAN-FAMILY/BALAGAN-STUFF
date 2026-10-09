@@ -71,3 +71,33 @@ Release override `release/compose.ops-stabilization.yml` применяется 
 исправленный override задаёт обязательные переменные, финальный Billing health=ok,
 restart_count=0. Исходные образы сохранены для отката. Перед следующими rollout
 следует проверять полный эффективный compose config без вывода секретных значений.
+
+## Ограничение логов: 9 октября 2026
+
+На Core диск был занят на 91% (свободно 1,8 GiB). Основной потребитель:
+Docker JSON log Telegram-бота 3,5 GB, системный syslog 1,5 GB.
+RAM не исчерпана (available около 880 MiB); кэш памяти не очищался.
+Docker json-file не имел лимитов, пакет logrotate и его timer отсутствовали.
+
+С согласия оператора сохранены последние 50 MiB лога бота и 20 MiB syslog
+в root-only `/opt/balagan/deployments/log-cleanup-20261009/evidence-*`.
+Накопленный syslog очищен, прежний bot container заменён с сохранением образа,
+переменных окружения и named volume bot_state. Старый полный лог не сохранён.
+Очищен apt cache; БД, backup dumps, журналы авторизации и VPN-ноды не изменялись.
+Свободное место после очистки 6,6 GiB, занято 64%.
+
+Пакет logrotate установлен; конфигурация rsyslog: daily, maxsize 20M,
+rotate 7, compress, delaycompress. Отдельный `balagan-logrotate.timer`
+проверяет размер каждый час и запускает logrotate с Nice=10;
+штатный ежедневный logrotate.timer отключён во избежание дубля.
+Размер ограничивается на момент проверки, не является жёсткой квотой.
+
+Bot logging: json-file, max-size=20m, max-file=3, фактически применён после
+пересоздания. Core/Billing/Postgres не перезапускались, их существующие
+контейнеры пока сохраняют прежние logging options. Для следующего staged rollout
+добавлять **последним**, после всех действующих image/environment overrides,
+`release/compose.logging.yml` (на production:
+`/opt/balagan/deployments/log-cleanup-20261009/compose.logging.yml`).
+Не запускать только с исходными compose файлами: это может откатить образы,
+настройки uk1 и credentials overrides. Compose logging limits применяются
+только при пересоздании контейнеров. Отдельный family_bot в этот override не входит.
