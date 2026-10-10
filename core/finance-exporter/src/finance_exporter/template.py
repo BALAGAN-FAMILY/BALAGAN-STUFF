@@ -75,8 +75,8 @@ def prepare_requests(ids: dict) -> list[dict]:
     result = [
         {
             "updateSpreadsheetProperties": {
-                "properties": {"timeZone": "Europe/Moscow"},
-                "fields": "timeZone",
+                "properties": {"timeZone": "Europe/Moscow", "autoRecalc": "HOUR"},
+                "fields": "timeZone,autoRecalc",
             }
         },
         {

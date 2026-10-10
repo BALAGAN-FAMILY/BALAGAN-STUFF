@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 import requests
+from google.auth.exceptions import RefreshError, TransportError
 
 from finance_exporter import cli
 from finance_exporter.data import (
@@ -23,6 +24,7 @@ from finance_exporter.runtime import (
     cell,
     enrich,
     read_orders,
+    refresh_google,
     singleton,
 )
 from finance_exporter.template import ownership_request, prepare_requests
@@ -461,3 +463,44 @@ def test_readback_allows_only_subcent_numeric_rounding(order, payload, delta, ac
     else:
         with pytest.raises(ExportError, match="readback mismatch"):
             sheets.publish(rows_for(order, payload), 46305)
+
+
+def test_google_auth_retries_transport_failure_only(monkeypatch):
+    monkeypatch.setattr("finance_exporter.runtime.time.sleep", lambda *_: None)
+    calls = []
+
+    def transport(*args, **kwargs):
+        calls.append(kwargs)
+        if len(calls) < 3:
+            raise TransportError("secret details")
+
+    credentials = SimpleNamespace(refresh=lambda request: request(url="unused"))
+    refresh_google(credentials, transport)
+    assert len(calls) == 3
+    assert calls[0]["timeout"] == (10, 30)
+
+
+def test_google_auth_failure_is_bounded_and_sanitized(monkeypatch):
+    monkeypatch.setattr("finance_exporter.runtime.time.sleep", lambda *_: None)
+    calls = []
+
+    def fail(*args, **kwargs):
+        calls.append(1)
+        raise TransportError("private-key=NEVER-PRINT")
+
+    credentials = SimpleNamespace(refresh=lambda request: request(url="unused"))
+    with pytest.raises(ExportError, match="Google authentication network failure"):
+        refresh_google(credentials, fail)
+    assert len(calls) == 3
+
+
+def test_google_auth_does_not_retry_invalid_credentials():
+    calls = []
+
+    def fail(request):
+        calls.append(1)
+        raise RefreshError("invalid grant")
+
+    with pytest.raises(RefreshError):
+        refresh_google(SimpleNamespace(refresh=fail), lambda **kwargs: None)
+    assert calls == [1]

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import psycopg
 import requests
+from google.auth.exceptions import TransportError
 from google.auth.transport.requests import Request
 from google.oauth2.service_account import Credentials
 from psycopg.rows import dict_row
@@ -198,6 +199,22 @@ def cell(value) -> dict:
     return {"userEnteredValue": {kind: value}}
 
 
+def refresh_google(credentials, request=None):
+    transport = request if request is not None else Request()
+    for attempt in range(3):
+        try:
+            credentials.refresh(
+                lambda *args, **kwargs: transport(
+                    *args, **{**kwargs, "timeout": (10, 30)}
+                )
+            )
+            return
+        except TransportError:
+            if attempt == 2:
+                raise ExportError("Google authentication network failure") from None
+            time.sleep(2**attempt)
+
+
 class Sheets:
     def __init__(self, spreadsheet_id: str, credentials_file: str, http: Http):
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", spreadsheet_id):
@@ -205,10 +222,7 @@ class Sheets:
         credentials = Credentials.from_service_account_file(
             credentials_file, scopes=["https://www.googleapis.com/auth/spreadsheets"]
         )
-        request = Request()
-        credentials.refresh(
-            lambda *args, **kwargs: request(*args, **{**kwargs, "timeout": 15})
-        )
+        refresh_google(credentials)
         self.headers = {"Authorization": "Bearer " + credentials.token}
         self.base = "https://sheets.googleapis.com/v4/spreadsheets/" + spreadsheet_id
         self.http = http
