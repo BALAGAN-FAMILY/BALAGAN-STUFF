@@ -1,0 +1,18 @@
+[Unit]
+Description=BALAGAN finance timeout/failure alert
+
+[Service]
+Type=oneshot
+User=balagan-finance
+Group=balagan-finance
+ExecStart=/opt/balagan-finance/venv/bin/balagan-finance --config /etc/balagan-finance/config.json --notify-failure
+StateDirectory=balagan-finance
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=60
+MemoryMax=96M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+CapabilityBoundingSet=

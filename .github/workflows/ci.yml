@@ -27,6 +27,7 @@ jobs:
           - {directory: core/billing, extra: dev}
           - {directory: core/telegram-bot, extra: dev}
           - {directory: core/family-bot, extra: dev}
+          - {directory: core/finance-exporter, extra: dev}
           - {directory: nodes/node-agent, extra: dev}
           - {directory: nodes/vpn-agent, extra: dev}
           - {directory: provisioner, extra: dev}
@@ -107,6 +108,7 @@ jobs:
           python -m ruff check
           core/control-plane/src core/billing/src core/telegram-bot/src
           core/family-bot/src
+          core/finance-exporter/src
           nodes/node-agent/src nodes/vpn-agent/src
 
   integration:
