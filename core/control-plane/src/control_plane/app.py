@@ -52,6 +52,7 @@ def create_app(
                     ),
                     config_cipher=config_cipher,
                     offline_after_seconds=config.offline_after_seconds,
+                    replica_settings=config,
                 )
             )
         yield

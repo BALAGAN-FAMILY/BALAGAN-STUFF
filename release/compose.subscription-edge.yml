@@ -1,0 +1,30 @@
+# Standalone edge-only project. Do not combine with the old VPN-node compose.
+services:
+  node_agent:
+    image: ${BALAGAN_EDGE_AGENT_IMAGE:?required}
+    user: "10001:10001"
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - /etc/balagan/node-agent:/etc/balagan/node-agent:ro
+      - /etc/balagan/node-agent/inbounds.d:/etc/balagan/node-agent/inbounds.d:ro
+      - /var/lib/balagan/node-agent:/var/lib/balagan/node-agent
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+  subscription_edge:
+    image: ${BALAGAN_EDGE_HTTP_IMAGE:?required}
+    user: "10001:10001"
+    restart: unless-stopped
+    network_mode: host
+    command: [balagan-node-agent, --config, /etc/balagan/node-agent/config.yml, subscription-edge]
+    volumes:
+      - /etc/balagan/node-agent:/etc/balagan/node-agent:ro
+      - /var/lib/balagan/node-agent:/var/lib/balagan/node-agent:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"

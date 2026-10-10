@@ -17,6 +17,7 @@ class NodeResponse(BaseModel):
     id: int
     name: str
     status: str
+    role: Literal["vpn", "subscription_edge"] = "vpn"
     desired_revision: int
     applied_revision: int
 
@@ -43,8 +44,44 @@ class UserResponse(BaseModel):
     subscription_token: str | None = None
 
 
+class CreateFamilySubscriptionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=80)
+
+
+class FamilySubscriptionResponse(BaseModel):
+    subscription_id: int
+    label: str
+    status: str
+    subscription_url: str | None
+
+
 class BulkRefreshResponse(BaseModel):
     queued_users: int
+
+
+class CreateRefreshJobRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scope: Literal["admins", "all"]
+    actor_telegram_id: int = Field(gt=0)
+    admin_telegram_ids: list[int] = Field(default_factory=list, max_length=100)
+
+
+class RefreshJobResponse(BaseModel):
+    job_id: int
+    scope: Literal["admins", "all"]
+    status: Literal[
+        "queued", "running", "waiting_nodes", "waiting_replica", "complete", "failed"
+    ]
+    total: int
+    processed: int
+    skipped: int
+    node_commands_total: int
+    node_commands_succeeded: int
+    replica_confirmed: int
+    failure_reason: str | None = None
 
 
 class SetEntitlementRequest(BaseModel):

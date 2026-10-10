@@ -1,5 +1,30 @@
 # Текущее состояние BALAGAN
 
+## MSK1 — выделенный сервер подписок, 10 октября 2026
+
+MSK1 больше не обслуживает VPN: Xray и 6 VPN-агентов отключены, публично
+остались 22/80/443 TCP. Роль Core transport endpoint — subscription_edge
+(pool=subscription-edge), исключённая из VPN fanout, reconcile и readiness.
+Существующие subscription URL и HTTPS-публикация сохранены; служебная WSS
+identity и резервные копии MSK1 не удалены. Детали: ADR 0025 и ops-stabilization.
+Текущий Core image edge-only-20261010 основан на production uk1-two-inbounds,
+его настройки сохранены. Health Core/Billing/edge успешны, существующая
+подписка HTTP 200, delivery-check ready, dry-run VPN targets только 2/7/9.
+Мониторинг отправляет оповещения через @balagan_family_bot двум администраторам.
+Предыдущие разделы ниже описывают исторические этапы и не отменяют эту конфигурацию.
+
+## Стабилизация выдачи и эксплуатации, 6 октября 2026
+
+Новая выдача и продление ожидают полной публикации subscription edge перед
+уведомлением пользователя. Состояние ожидания сохраняется в billing provision job;
+повторная проверка не создаёт новую подписку и не повторяет entitlement mutation.
+Точечная публикация запускается через закрытый delivery-check API Core.
+Подробности, backup scripts и monitoring описаны в `ops-stabilization.md` и ADR 0024.
+Core/Billing rollout `d0cf62b` проверен в production: health=ok, delivery-check
+ready=true для существующей подписки, полный restore обеих БД на backup node
+успешен. Monitoring активен на Core; внешний Telegram monitoring ожидает
+согласования доступа. Изменения находятся в ветке стабилизации.
+
 ## Независимые подписки с сентября 2026
 
 Core хранит одну строку `users` на Telegram account и несколько независимых

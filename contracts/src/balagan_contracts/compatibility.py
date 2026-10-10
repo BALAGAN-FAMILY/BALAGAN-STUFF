@@ -28,6 +28,7 @@ KNOWN_MESSAGE_TYPES = frozenset(
         "command",
         "command_ack",
         "command_result",
+        "result_ack",
         "resync_request",
         "resync_required",
         "error",

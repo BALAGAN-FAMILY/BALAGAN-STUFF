@@ -38,6 +38,11 @@ class FakeCore:
         self.suspensions: list[dict] = []
         self.user: CoreUser | None = None
         self.create_url: str | None = None
+        self.refresh_requests: list[dict] = []
+        self.ready = True
+
+    def is_subscription_ready(self, subscription_id: int) -> bool:
+        return self.ready
 
     def get_user_by_telegram_id(self, telegram_id: int) -> CoreUser | None:
         _ = telegram_id
@@ -84,6 +89,27 @@ class FakeCore:
         )
         return self.user
 
+    def create_refresh_job(self, **kwargs) -> dict:
+        self.refresh_requests.append(kwargs)
+        return {
+            "job_id": 7,
+            "scope": kwargs["scope"],
+            "status": "queued",
+            "total": 2,
+            "processed": 0,
+            "skipped": 0,
+        }
+
+    def refresh_job_status(self, job_id: int) -> dict:
+        return {
+            "job_id": job_id,
+            "scope": "admins",
+            "status": "complete",
+            "total": 2,
+            "processed": 2,
+            "skipped": 0,
+        }
+
     def close(self) -> None:
         pass
 
@@ -116,6 +142,55 @@ def test_seeded_tariffs_have_two_access_tiers_and_exact_discounts() -> None:
         ("reg_m3", "regions", 90, 810),
         ("reg_m6", "regions", 180, 1_440),
     ]
+    engine.dispose()
+
+
+def test_admin_refresh_endpoints_verify_actor_and_current_admin_list() -> None:
+    engine, sessions, _ = setup_billing()
+    with sessions() as session:
+        session.add_all(
+            [
+                Customer(telegram_id=111, is_admin=True),
+                Customer(telegram_id=222, is_admin=True),
+                Customer(telegram_id=333, is_admin=False),
+            ]
+        )
+        session.commit()
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://billing.example",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        core_admin_key="core-key",
+    )
+    core = FakeCore()
+    client = TestClient(create_app(settings, engine=engine, core_client=core))
+    headers = {"X-Service-Key": "service-key", "X-Actor-Telegram-Id": "111"}
+    denied = client.post(
+        "/internal/v1/admin/refresh-jobs",
+        headers={"X-Service-Key": "service-key", "X-Actor-Telegram-Id": "333"},
+        json={"scope": "admins"},
+    )
+    admins = client.post(
+        "/internal/v1/admin/refresh-jobs", headers=headers, json={"scope": "admins"}
+    )
+    everyone = client.post(
+        "/internal/v1/admin/refresh-jobs", headers=headers, json={"scope": "all"}
+    )
+    status = client.get("/internal/v1/admin/refresh-jobs/7", headers=headers)
+    assert denied.status_code == 403
+    assert admins.status_code == everyone.status_code == 202
+    assert core.refresh_requests == [
+        {
+            "scope": "admins",
+            "actor_telegram_id": 111,
+            "admin_telegram_ids": [111, 222],
+        },
+        {"scope": "all", "actor_telegram_id": 111, "admin_telegram_ids": []},
+    ]
+    assert status.json()["processed"] == 2
     engine.dispose()
 
 
@@ -172,6 +247,31 @@ def test_payment_is_idempotent_and_provisions_automatically() -> None:
         assert len(subscriptions) == 1
         assert subscriptions[0].subscription_url is not None
         assert len(notifications) == 1
+    engine.dispose()
+
+
+def test_issue_waits_for_edge_without_repeating_create() -> None:
+    engine, sessions, provider = setup_billing()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        service.upsert_customer(123456789, "test", "Test User")
+        order = service.create_admin_grant_order(123456789, "reg_m1", "wait-edge-001")
+    core = FakeCore()
+    core.ready = False
+    assert process_one_job(sessions, core)
+    with sessions() as session:
+        assert session.get(Order, order.id).status == "provisioning"
+        assert list(session.scalars(select(Notification))) == []
+        job = session.get(ProvisionJob, order.id)
+        assert job.attempt_count == 0
+        job.available_at = now_utc() - timedelta(seconds=1)
+        session.commit()
+    core.ready = True
+    assert process_one_job(sessions, core)
+    assert len(core.creates) == 1
+    with sessions() as session:
+        assert session.get(Order, order.id).status == "active"
+        assert len(list(session.scalars(select(Notification)))) == 1
     engine.dispose()
 
 

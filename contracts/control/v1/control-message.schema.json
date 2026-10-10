@@ -12,6 +12,7 @@
     {"$ref": "#/$defs/command"},
     {"$ref": "#/$defs/commandAck"},
     {"$ref": "#/$defs/commandResult"},
+    {"$ref": "#/$defs/resultAck"},
     {"$ref": "#/$defs/resyncRequest"},
     {"$ref": "#/$defs/resyncRequired"},
     {"$ref": "#/$defs/errorMessage"}
@@ -313,7 +314,8 @@
       "oneOf": [
         {"$ref": "#/$defs/upsertCommand"},
         {"$ref": "#/$defs/lifecycleCommand"},
-        {"$ref": "#/$defs/getConfigsCommand"}
+        {"$ref": "#/$defs/getConfigsCommand"},
+        {"$ref": "#/$defs/subscriptionReplicaCommand"}
       ]
     },
     "commandBase": {
@@ -414,6 +416,29 @@
         }
       ]
     },
+    "subscriptionReplicaCommand": {
+      "allOf": [
+        {"$ref": "#/$defs/commandBase"},
+        {"$ref": "#/$defs/userIdentity"},
+        {
+          "type": "object",
+          "required": ["token_hash", "digest"],
+          "properties": {
+            "command_type": {"enum": ["subscription.upsert", "subscription.delete"]},
+            "token_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "digest": {"type": "string"},
+            "content": {"type": "string"},
+            "headers": {"type": "object", "additionalProperties": {"type": "string"}}
+          },
+          "allOf": [
+            {
+              "if": {"properties": {"command_type": {"const": "subscription.upsert"}}},
+              "then": {"required": ["content", "headers"]}
+            }
+          ]
+        }
+      ]
+    },
     "commandAck": {
       "allOf": [
         {"$ref": "#/$defs/envelope"},
@@ -431,6 +456,27 @@
                 "accepted_at": {"$ref": "#/$defs/timestamp"},
                 "duplicate": {"type": "boolean"},
                 "error": {"$ref": "#/$defs/nullableError"}
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      ]
+    },
+    "resultAck": {
+      "allOf": [
+        {"$ref": "#/$defs/envelope"},
+        {
+          "type": "object",
+          "required": ["correlation_id"],
+          "properties": {
+            "type": {"const": "result_ack"},
+            "payload": {
+              "type": "object",
+              "required": ["result_message_id", "command_id"],
+              "properties": {
+                "result_message_id": {"$ref": "#/$defs/uuid"},
+                "command_id": {"type": "integer", "minimum": 1}
               },
               "additionalProperties": true
             }

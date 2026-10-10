@@ -222,6 +222,60 @@ def admin_menu() -> str:
     return "🛠 <b>Админ-панель</b>\n\nВыберите действие."
 
 
+def admin_refresh_confirmation(scope: str) -> str:
+    audience = (
+        "активные личные подписки всех администраторов"
+        if scope == "admins"
+        else "все активные подписки, включая family"
+    )
+    return (
+        "⚠️ <b>Подтвердите обновление</b>\n\n"
+        f"Будут переизданы конфигурации: {audience}. "
+        "Приостановленные подписки не затрагиваются. "
+        "Обновление выполняется в фоне и может занять несколько минут."
+    )
+
+
+def admin_refresh_progress(data: dict) -> str:
+    total = int(data["total"])
+    processed = int(data["processed"])
+    skipped = int(data["skipped"])
+    status = data["status"]
+    summary = f"Обработано: {processed}/{total}. Пропущено: {skipped}."
+    if status == "complete":
+        return (
+            "✅ <b>Refresh complete</b>\n\n"
+            f"{summary}\n"
+            "Команды выполнены нодами; настроенная реплика подписок "
+            "подтвердила новые конфигурации."
+        )
+    if status == "failed":
+        return (
+            "⚠️ <b>Refresh не завершился</b>\n\n"
+            f"{summary}\n"
+            "Одна из команд завершилась ошибкой или истекло время ожидания. "
+            "Проверьте состояние Core и нод перед повторным запуском."
+        )
+    if status == "waiting_nodes":
+        stage = (
+            "Ноды применили: "
+            f"{data.get('node_commands_succeeded', 0)}/"
+            f"{data.get('node_commands_total', 0)}."
+        )
+    elif status == "waiting_replica":
+        stage = (
+            "Реплика msk1 подтвердила: "
+            f"{data.get('replica_confirmed', 0)}/{total - skipped}."
+        )
+    else:
+        stage = "Команды ещё ставятся в очередь."
+    return (
+        "🔄 <b>Refresh выполняется</b>\n\n"
+        f"{summary}\n{stage}\n"
+        "Нажмите кнопку ниже, чтобы проверить ход обновления."
+    )
+
+
 def discount_promo_list(items: list[dict]) -> str:
     if not items:
         return "🏷 <b>Скидочные промокоды</b>\n\nПромокодов пока нет. Нажмите «Создать»."

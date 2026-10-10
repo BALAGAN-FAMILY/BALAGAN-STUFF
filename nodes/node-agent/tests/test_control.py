@@ -109,8 +109,10 @@ async def test_control_channel_sends_durable_ack_before_effect(
         },
     }
     websocket = FakeWebSocket(hello_ack, [command], events)
+    connection_options: dict = {}
 
-    def connection_factory(*_args, **_kwargs):
+    def connection_factory(*_args, **kwargs):
+        connection_options.update(kwargs)
         return FakeConnection(websocket)
 
     client = ControlClient(
@@ -137,7 +139,57 @@ async def test_control_channel_sends_durable_ack_before_effect(
     )
     assert journal.get(command["payload"]["command_id"]).status == "succeeded"
     assert journal.get_metadata("last_core_message_id", "") == command["message_id"]
+    assert connection_options["ping_timeout"] == 60
+    assert connection_options["ping_interval"] == 30
     assert journal.pending_outbound() == []
+    journal.close()
+
+
+@pytest.mark.asyncio
+async def test_result_survives_disconnect_until_core_ack(
+    tmp_path: Path, descriptors, command_factory
+) -> None:
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    events: list[str] = []
+    service = NodeAgentService(
+        NODE_ID,
+        journal,
+        descriptors,
+        lambda descriptor: FakeAdapter(events, descriptor.instance_id),
+    )
+    command = command_factory()
+    hello_ack = {
+        "type": "hello_ack",
+        "message_id": "00000000-0000-4000-8000-000000000099",
+        "payload": {"enabled_features": ["result_ack.v1"]},
+    }
+    first = FakeWebSocket(hello_ack, [command], events)
+    client = ControlClient(
+        "https://core.example",
+        service,
+        journal,
+        ssl_context=None,
+        heartbeat_interval_seconds=3600,
+        connection_factory=lambda *_args, **_kwargs: FakeConnection(first),
+    )
+    await client.run_once(asyncio.Event())
+    result = next(message for message in first.sent if message["type"] == "command_result")
+    assert journal.pending_outbound() == [result]
+
+    ack = {
+        "type": "result_ack",
+        "message_id": "00000000-0000-4000-8000-000000000098",
+        "payload": {
+            "result_message_id": result["message_id"],
+            "command_id": command["payload"]["command_id"],
+        },
+    }
+    second = FakeWebSocket(hello_ack, [ack], events)
+    client.connection_factory = lambda *_args, **_kwargs: FakeConnection(second)
+    await client.run_once(asyncio.Event())
+    assert result in second.sent
+    assert journal.pending_outbound() == []
+    assert events.count(f"effect:{descriptors[0].instance_id}") == 1
     journal.close()
 
 

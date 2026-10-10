@@ -147,7 +147,47 @@ def admin_panel() -> InlineKeyboardMarkup:
                     text="⛔ Остановить доступ", callback_data="admin:suspend"
                 ),
             ],
+            [
+                InlineKeyboardButton(
+                    text="🔄 Refresh подписок у админов",
+                    callback_data="admin:refresh:admins",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🔄 Refresh подписок у всех пользователей",
+                    callback_data="admin:refresh:all",
+                )
+            ],
             [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")],
+        ]
+    )
+
+
+def admin_refresh_confirmation(scope: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ Запустить refresh",
+                    callback_data=f"admin:refresh_confirm:{scope}",
+                )
+            ],
+            [InlineKeyboardButton(text="« Админ-панель", callback_data="admin:menu")],
+        ]
+    )
+
+
+def admin_refresh_status(job_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🔎 Проверить ход обновления",
+                    callback_data=f"admin:refresh_status:{job_id}",
+                )
+            ],
+            [InlineKeyboardButton(text="« Админ-панель", callback_data="admin:menu")],
         ]
     )
 

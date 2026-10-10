@@ -16,12 +16,15 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://balagan@127.0.0.1/balagan"
     public_url: str = "https://core.example"
+    subscription_public_url: str | None = None
+    subscription_replica_node_name: str | None = None
+    subscription_optional_node_names: list[str] = Field(default_factory=list)
+    subscription_replica_interval_seconds: int = Field(default=60, ge=5, le=60)
+    subscription_traffic_sync_interval_seconds: int = Field(default=900, ge=60)
     subscription_profile_title: str = Field(default="BALAGAN VPN", max_length=25)
     subscription_country_flag: str = "🇳🇱"
     subscription_country_name: str = "Нидерланды"
-    subscription_node_countries: dict[str, dict[str, str]] = Field(
-        default_factory=dict
-    )
+    subscription_node_countries: dict[str, dict[str, str]] = Field(default_factory=dict)
     subscription_whitelist_profiles: str = "xhttp-cdn"
     subscription_update_interval_hours: int = Field(default=1, ge=1)
     subscription_support_url: str | None = "https://t.me/balagan_vpn_bot"
@@ -40,6 +43,7 @@ class Settings(BaseSettings):
         "releases/latest/download/geosite.dat"
     )
     admin_api_key: SecretStr | None = None
+    family_api_key: SecretStr | None = None
     trusted_node_header: str = "x-balagan-node-id"
     heartbeat_interval_seconds: int = Field(default=20, ge=5)
     offline_after_seconds: int = Field(default=90, ge=15)

@@ -242,6 +242,25 @@ class BillingClient:
             actor_telegram_id, "GET", "/internal/v1/admin/stats"
         )
 
+    async def admin_create_refresh_job(
+        self, actor_telegram_id: int, scope: str
+    ) -> dict:
+        return await self._admin_request(
+            actor_telegram_id,
+            "POST",
+            "/internal/v1/admin/refresh-jobs",
+            json={"scope": scope},
+        )
+
+    async def admin_refresh_job_status(
+        self, actor_telegram_id: int, job_id: int
+    ) -> dict:
+        return await self._admin_request(
+            actor_telegram_id,
+            "GET",
+            f"/internal/v1/admin/refresh-jobs/{job_id}",
+        )
+
     async def admin_customer(self, actor_telegram_id: int, query: str) -> dict | None:
         return await self._admin_request(
             actor_telegram_id,

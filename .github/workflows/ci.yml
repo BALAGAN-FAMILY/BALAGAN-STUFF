@@ -26,6 +26,7 @@ jobs:
           - {directory: core/control-plane, extra: dev}
           - {directory: core/billing, extra: dev}
           - {directory: core/telegram-bot, extra: dev}
+          - {directory: core/family-bot, extra: dev}
           - {directory: nodes/node-agent, extra: dev}
           - {directory: nodes/vpn-agent, extra: dev}
           - {directory: provisioner, extra: dev}
@@ -105,6 +106,7 @@ jobs:
       - run: >-
           python -m ruff check
           core/control-plane/src core/billing/src core/telegram-bot/src
+          core/family-bot/src
           nodes/node-agent/src nodes/vpn-agent/src
 
   integration:
@@ -145,6 +147,7 @@ jobs:
           - {name: core, context: core/control-plane, dockerfile: core/control-plane/Dockerfile}
           - {name: billing, context: core/billing, dockerfile: core/billing/Dockerfile}
           - {name: telegram-bot, context: core/telegram-bot, dockerfile: core/telegram-bot/Dockerfile}
+          - {name: family-bot, context: core/family-bot, dockerfile: core/family-bot/Dockerfile}
           - {name: node-agent, context: nodes/node-agent, dockerfile: nodes/node-agent/Dockerfile}
           - {name: vpn-agent, context: nodes/vpn-agent, dockerfile: nodes/vpn-agent/Dockerfile}
           - {name: postgres, context: ., dockerfile: infra/postgres/Dockerfile}

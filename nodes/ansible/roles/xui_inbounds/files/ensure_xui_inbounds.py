@@ -30,6 +30,7 @@ XHTTP_MANAGED_SETTINGS = (
     "xPaddingHeader",
     "xPaddingPlacement",
     "xPaddingMethod",
+    "uplinkHTTPMethod",
 )
 SOCKOPT_INTEGER_SETTINGS = (
     "tcpKeepAliveIdle",
@@ -215,18 +216,19 @@ def _build_stream(
         xhttp.setdefault("scMaxBufferedPosts", 30)
         stream["xhttpSettings"] = xhttp
         if instance.get("profile") == "xhttp-cdn":
-            stream["externalProxy"] = [
-                {
-                    "forceTls": "tls",
-                    "dest": str(inbound["public"]["host"]),
-                    "port": int(inbound["public"]["port"]),
-                    "remark": "",
-                    "sni": str(inbound["public"]["host"]),
-                    "fingerprint": str(
-                        (inbound.get("client") or {}).get("fingerprint") or "chrome"
-                    ),
-                }
-            ]
+            xhttp.setdefault("uplinkHTTPMethod", "OPTIONS")
+            client = inbound.get("client") or {}
+            proxy = {
+                "forceTls": "tls",
+                "dest": str(inbound["public"]["host"]),
+                "port": int(inbound["public"]["port"]),
+                "remark": "",
+                "sni": str(inbound["public"]["host"]),
+                "fingerprint": str(client.get("fingerprint") or "chrome"),
+            }
+            if client.get("alpn"):
+                proxy["alpn"] = [str(client["alpn"])]
+            stream["externalProxy"] = [proxy]
     elif network == "grpc":
         grpc = inbound.get("grpc") or {}
         existing_grpc = existing_stream.get("grpcSettings") or {}

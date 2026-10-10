@@ -15,6 +15,9 @@ from balagan_bot.handlers import (
     admin_menu_message,
     admin_partner_create,
     admin_partner_delete,
+    admin_refresh_confirm,
+    admin_refresh_start,
+    admin_refresh_status,
     admin_search_finish,
     admin_stats,
     admin_suspend_do,
@@ -106,6 +109,7 @@ class FakeBilling:
         self.promos: list[tuple[int, str]] = []
         self.partner_creations: list[tuple] = []
         self.partner_deletions: list[tuple[int, str]] = []
+        self.refresh_requests: list[tuple[int, str]] = []
 
     async def register(self, *args) -> None:
         self.registrations.append(args)
@@ -152,6 +156,30 @@ class FakeBilling:
             "active_entitlements": 1,
             "provisioning": 0,
             "retry_wait": 0,
+        }
+
+    async def admin_create_refresh_job(
+        self, actor_telegram_id: int, scope: str
+    ) -> dict:
+        self.refresh_requests.append((actor_telegram_id, scope))
+        return {
+            "job_id": 7,
+            "status": "queued",
+            "total": 2,
+            "processed": 0,
+            "skipped": 0,
+        }
+
+    async def admin_refresh_job_status(
+        self, actor_telegram_id: int, job_id: int
+    ) -> dict:
+        assert actor_telegram_id == 123_456_789 and job_id == 7
+        return {
+            "job_id": 7,
+            "status": "complete",
+            "total": 2,
+            "processed": 2,
+            "skipped": 0,
         }
 
     async def admin_create_partner(self, *args) -> dict:
@@ -231,6 +259,33 @@ def _callback_message() -> Message:
         ),
         text="current",
     )
+
+
+async def test_admin_refresh_requires_confirmation_and_rechecks_access() -> None:
+    billing = FakeBilling()
+    dashboard = FakeDashboard()
+    message = _callback_message()
+
+    start_call = FakeCall(message, "admin:refresh:admins")
+    await admin_refresh_start(start_call, billing, dashboard)
+    assert not billing.refresh_requests
+    assert "личные подписки" in dashboard.messages[-1][1]
+
+    confirm_call = FakeCall(message, "admin:refresh_confirm:admins")
+    await admin_refresh_confirm(confirm_call, billing, dashboard)
+    assert billing.refresh_requests == [(123_456_789, "admins")]
+    assert "0/2" in dashboard.messages[-1][1]
+
+    status_call = FakeCall(message, "admin:refresh_status:7")
+    await admin_refresh_status(status_call, billing, dashboard)
+    assert "2/2" in dashboard.messages[-1][1]
+    assert "Refresh complete" in dashboard.messages[-1][1]
+
+    billing.customer_data["is_admin"] = False
+    denied_call = FakeCall(message, "admin:refresh_confirm:all")
+    await admin_refresh_confirm(denied_call, billing, dashboard)
+    assert billing.refresh_requests == [(123_456_789, "admins")]
+    assert denied_call.answers[-1] == ("Недостаточно прав", True)
 
 
 async def test_all_public_message_scenarios_use_one_dashboard() -> None:

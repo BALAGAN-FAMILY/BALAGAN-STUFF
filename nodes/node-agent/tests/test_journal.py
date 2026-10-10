@@ -175,3 +175,43 @@ def test_outbound_result_spool_is_durable(tmp_path: Path) -> None:
     reopened.mark_outbound_sent(message["message_id"])
     assert reopened.pending_outbound() == []
     reopened.close()
+
+
+def test_result_ack_must_match_command(tmp_path: Path) -> None:
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    message_id = str(uuid.uuid4())
+    message = {
+        "message_id": message_id,
+        "type": "command_result",
+        "payload": {"command_id": 7},
+    }
+    journal.enqueue_outbound(message_id, message)
+    assert not journal.acknowledge_outbound_result(message_id, 8)
+    assert journal.pending_outbound() == [message]
+    assert journal.acknowledge_outbound_result(message_id, 7)
+    assert journal.pending_outbound() == []
+    journal.close()
+
+
+def test_unacknowledged_results_retry_in_bounded_fair_batches(tmp_path: Path) -> None:
+    path = tmp_path / "journal.sqlite3"
+    journal = CommandJournal(path)
+    messages = [
+        {"message_id": str(uuid.uuid4()), "type": "command_result"}
+        for _ in range(3)
+    ]
+    for message in messages:
+        journal.enqueue_outbound(message["message_id"], message)
+    first = journal.pending_outbound(limit=2, retry_after_seconds=120)
+    assert len(first) == 2
+    for message in first:
+        journal.mark_outbound_attempted(message["message_id"])
+    assert journal.pending_outbound(limit=2, retry_after_seconds=120) == [messages[2]]
+    journal.close()
+
+    reopened = CommandJournal(path)
+    assert reopened.pending_outbound(limit=2, retry_after_seconds=120) == [
+        messages[2]
+    ]
+    assert reopened.pending_outbound(limit=2, retry_after_seconds=0)[0] == messages[2]
+    reopened.close()

@@ -89,6 +89,13 @@ Core audit log с actor Telegram ID. Полная subscription URL не возв
 вторую запись аудита. Панель читает фактический order status через закрытые
 service-key endpoints.
 
+Для refresh админ-панель вызывает Billing
+`POST /internal/v1/admin/refresh-jobs` с `scope=admins|all`. Billing проверяет
+оператора и передаёт Core актуальные Telegram ID из `customers.is_admin` только
+для `admins`; ключ Core остаётся внутри Billing. Статус доступен через
+`GET /internal/v1/admin/refresh-jobs/{job_id}`. Фоновое задание и защита от
+повторного массового запуска хранятся в Core, а не в памяти бота.
+
 Партнёра можно удалить через admin API, пока у него нет привязанных customers.
 При наличии приглашённых удаление возвращает конфликт: для прекращения новых
 привязок используется отключение партнёра. Telegram-команда создания принимает

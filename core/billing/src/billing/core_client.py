@@ -73,6 +73,32 @@ class CoreClient:
         response.raise_for_status()
         return _user(response.json())
 
+    def is_subscription_ready(self, subscription_id: int) -> bool:
+        response = self.http.post(
+            f"/api/v1/subscriptions/{subscription_id}/delivery-check"
+        )
+        response.raise_for_status()
+        return response.json().get("ready") is True
+
+    def create_refresh_job(
+        self, *, scope: str, actor_telegram_id: int, admin_telegram_ids: list[int]
+    ) -> dict:
+        response = self.http.post(
+            "/api/v1/maintenance/refresh-jobs",
+            json={
+                "scope": scope,
+                "actor_telegram_id": actor_telegram_id,
+                "admin_telegram_ids": admin_telegram_ids,
+            },
+        )
+        response.raise_for_status()
+        return response.json()
+
+    def refresh_job_status(self, job_id: int) -> dict:
+        response = self.http.get(f"/api/v1/maintenance/refresh-jobs/{job_id}")
+        response.raise_for_status()
+        return response.json()
+
     def close(self) -> None:
         self.http.close()
 

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -83,6 +84,11 @@ class AdminRenewRequest(BaseModel):
 class AdminSuspendRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     actor_telegram_id: int = Field(gt=0)
+
+
+class AdminRefreshRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope: Literal["admins", "all"]
 
 
 class PlanResponse(BaseModel):

@@ -7,6 +7,7 @@ vpn_agent_context_archive: /path/to/vpn-agent.tar.gz
 vpn_agent_image: balagan-vpn-agent:local
 xui_api_config_path: /opt/xui_api_config.json
 node_agent_image: balagan-node-agent:local
+node_agent_subscription_edge_enabled: false
 node_agent_compose_dir: /opt/balagan/node
 node_agent_config_dir: /etc/balagan/node-agent
 node_agent_state_dir: /var/lib/balagan/node-agent

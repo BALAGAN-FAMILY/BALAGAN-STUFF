@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import random
 import ssl
 from collections.abc import AsyncIterator, Callable
@@ -33,6 +34,9 @@ class ControlProtocolError(RuntimeError):
     pass
 
 
+logger = logging.getLogger("node_agent.control")
+
+
 class ControlClient:
     def __init__(
         self,
@@ -52,13 +56,20 @@ class ControlClient:
 
     async def run_once(self, stop_event: asyncio.Event) -> None:
         async with self.connection_factory(
-            self.stream_url, ssl=self.ssl_context, max_size=1_048_576
+            self.stream_url,
+            ssl=self.ssl_context,
+            max_size=1_048_576,
+            ping_interval=30,
+            ping_timeout=60,
         ) as websocket:
             await _send(websocket, self.service.hello())
             hello_ack = _decode(await websocket.recv())
             if hello_ack.get("type") != "hello_ack":
                 raise ControlProtocolError("first Core message must be hello_ack")
             self._remember_core_message(hello_ack)
+            result_ack_enabled = "result_ack.v1" in hello_ack.get("payload", {}).get(
+                "enabled_features", []
+            )
 
             capability = await self.service.capability_report()
             await _send(websocket, capability)
@@ -66,12 +77,20 @@ class ControlClient:
             await _send(websocket, await self.service.traffic_report())
             summary = capability["payload"]["summary"]
 
-            for pending in self.journal.pending_outbound():
+            pending_results = self.journal.pending_outbound(
+                limit=20, retry_after_seconds=0
+            ) if result_ack_enabled else self.journal.pending_outbound()
+            for pending in pending_results:
                 await _send(websocket, pending)
-                self.journal.mark_outbound_sent(pending["message_id"])
+                if result_ack_enabled:
+                    self.journal.mark_outbound_attempted(pending["message_id"])
+                else:
+                    self.journal.mark_outbound_sent(pending["message_id"])
 
             heartbeat_task = asyncio.create_task(
-                self._heartbeat_loop(websocket, stop_event, summary)
+                self._heartbeat_loop(
+                    websocket, stop_event, summary, result_ack_enabled
+                )
             )
             try:
                 iterator = websocket.__aiter__()
@@ -103,7 +122,23 @@ class ControlClient:
                             )
                             self.journal.enqueue_outbound(result["message_id"], result)
                             await _send(websocket, result)
-                            self.journal.mark_outbound_sent(result["message_id"])
+                            if result_ack_enabled:
+                                self.journal.mark_outbound_attempted(
+                                    result["message_id"]
+                                )
+                            else:
+                                self.journal.mark_outbound_sent(result["message_id"])
+                    elif message.get("type") == "result_ack" and result_ack_enabled:
+                        payload = message.get("payload", {})
+                        if isinstance(payload, dict):
+                            result_message_id = payload.get("result_message_id")
+                            command_id = payload.get("command_id")
+                            if isinstance(result_message_id, str) and isinstance(
+                                command_id, int
+                            ):
+                                self.journal.acknowledge_outbound_result(
+                                    result_message_id, command_id
+                                )
                     elif message.get("type") == "resync_required":
                         revision = message.get("payload", {}).get("desired_revision")
                         if isinstance(revision, int):
@@ -150,7 +185,12 @@ class ControlClient:
                 TimeoutError,
                 ControlProtocolError,
                 WebSocketException,
-            ):
+            ) as exc:
+                logger.warning(
+                    "control stream disconnected (%s): %s",
+                    type(exc).__name__,
+                    exc,
+                )
                 attempt += 1
                 maximum = min(reconnect_max_seconds, 2 ** min(attempt, 8))
                 try:
@@ -165,6 +205,7 @@ class ControlClient:
         websocket: WebSocket,
         stop_event: asyncio.Event,
         summary: dict[str, int],
+        result_ack_enabled: bool,
     ) -> None:
         while not stop_event.is_set():
             try:
@@ -172,11 +213,17 @@ class ControlClient:
                     stop_event.wait(), timeout=self.heartbeat_interval_seconds
                 )
             except TimeoutError:
-                for pending in self.journal.pending_outbound():
-                    await _send(websocket, pending)
-                    self.journal.mark_outbound_sent(pending["message_id"])
                 await _send(websocket, self.service.heartbeat(summary))
                 await _send(websocket, await self.service.traffic_report())
+                pending_results = self.journal.pending_outbound(
+                    limit=20, retry_after_seconds=120
+                ) if result_ack_enabled else self.journal.pending_outbound()
+                for pending in pending_results:
+                    await _send(websocket, pending)
+                    if result_ack_enabled:
+                        self.journal.mark_outbound_attempted(pending["message_id"])
+                    else:
+                        self.journal.mark_outbound_sent(pending["message_id"])
 
     def _remember_core_message(self, message: dict[str, Any]) -> None:
         message_id = message.get("message_id")

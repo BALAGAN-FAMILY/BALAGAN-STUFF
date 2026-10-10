@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import random
+import re
 import secrets
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .crypto import ConfigCipher
@@ -35,6 +37,8 @@ SUCCESS_EFFECTS = frozenset(
     {"applied", "disabled", "enabled", "deleted", "already_absent"}
 )
 VALID_ACCESS_TIERS = frozenset({"standard", "regions"})
+
+
 class DomainError(RuntimeError):
     pass
 
@@ -81,7 +85,29 @@ class CoreService:
         access_tier: str = "regions",
         labels: dict[str, str] | None = None,
         idempotency_key: str | None = None,
+        kind: str = "regular",
+        family_label: str | None = None,
+        family_owner_telegram_id: int | None = None,
     ) -> tuple[Subscription, str]:
+        if kind == "family":
+            self._family_actor(family_owner_telegram_id)
+        invalid_family = kind == "family" and any(
+            (
+                family_label is None,
+                expires_at is not None,
+                access_tier != "regions",
+                telegram_id is not None,
+            )
+        )
+        if (
+            kind not in {"regular", "family"}
+            or (
+                kind == "regular"
+                and (family_label is not None or family_owner_telegram_id is not None)
+            )
+            or invalid_family
+        ):
+            raise InvalidTransition("invalid subscription kind or family policy")
         if idempotency_key is not None:
             if not 8 <= len(idempotency_key) <= 128:
                 raise InvalidTransition("idempotency key length must be 8..128")
@@ -109,10 +135,15 @@ class CoreService:
             generation=1,
             expires_at=normalized_expiry,
             access_tier=normalized_tier,
+            kind=kind,
+            family_label=family_label,
+            family_owner_telegram_id=family_owner_telegram_id,
         )
         raw_token = secrets.token_urlsafe(32)
         user.token = SubscriptionToken(
-            token_hash=token_hash(raw_token), status="active"
+            token_hash=token_hash(raw_token),
+            encrypted_token=self.config_cipher.encrypt(raw_token),
+            status="active",
         )
         self.session.add(user)
         self.session.flush()
@@ -132,7 +163,12 @@ class CoreService:
             eligibility=True,
         )
         self._audit(
-            "api", "user.create", "user", user.id, None, {"status": user.status}
+            f"family-admin:{family_owner_telegram_id}" if kind == "family" else "api",
+            "user.create",
+            "user",
+            user.id,
+            None,
+            {"status": user.status},
         )
         if idempotency_key is not None:
             self.session.add(
@@ -145,6 +181,108 @@ class CoreService:
             )
         self.session.commit()
         return user, raw_token
+
+    @staticmethod
+    def _family_actor(actor_telegram_id: int | None) -> int:
+        if type(actor_telegram_id) is not int or not 0 < actor_telegram_id <= 2**63 - 1:
+            raise InvalidTransition("family actor must be a positive Telegram ID")
+        return actor_telegram_id
+
+    def create_family_subscription(
+        self, label: str, *, actor_telegram_id: int
+    ) -> tuple[Subscription, str]:
+        actor_telegram_id = self._family_actor(actor_telegram_id)
+        normalized = label.strip().casefold()
+        if not re.fullmatch(r"[\w-]{1,80}", normalized):
+            raise InvalidTransition("family label must be 1..80 letters, digits or _-")
+        existing = self.session.scalar(
+            select(Subscription).where(
+                Subscription.kind == "family",
+                Subscription.family_label == normalized,
+                Subscription.family_owner_telegram_id == actor_telegram_id,
+                Subscription.status == "active",
+            )
+        )
+        if existing is not None:
+            raise InvalidTransition("active family label already exists")
+        try:
+            return self.create_user(
+                kind="family",
+                family_label=normalized,
+                family_owner_telegram_id=actor_telegram_id,
+            )
+        except IntegrityError:
+            self.session.rollback()
+            duplicate = self.session.scalar(
+                select(Subscription.id).where(
+                    Subscription.kind == "family",
+                    Subscription.family_label == normalized,
+                    Subscription.family_owner_telegram_id == actor_telegram_id,
+                    Subscription.status == "active",
+                )
+            )
+            if duplicate is not None:
+                raise InvalidTransition("active family label already exists") from None
+            raise
+
+    def family_subscriptions(self, *, actor_telegram_id: int) -> list[Subscription]:
+        actor_telegram_id = self._family_actor(actor_telegram_id)
+        return list(
+            self.session.scalars(
+                select(Subscription)
+                .where(
+                    Subscription.kind == "family",
+                    Subscription.family_owner_telegram_id == actor_telegram_id,
+                )
+                .order_by(Subscription.id)
+            )
+        )
+
+    def get_family_subscription(
+        self, subscription_id: int, *, actor_telegram_id: int
+    ) -> Subscription:
+        actor_telegram_id = self._family_actor(actor_telegram_id)
+        user = self.session.scalar(
+            select(Subscription).where(
+                Subscription.id == subscription_id,
+                Subscription.kind == "family",
+                Subscription.family_owner_telegram_id == actor_telegram_id,
+            )
+        )
+        if user is None:
+            raise NotFound("family subscription not found")
+        return user
+
+    def revoke_family_subscription(
+        self, subscription_id: int, *, actor_telegram_id: int
+    ) -> Subscription:
+        user = self.get_family_subscription(
+            subscription_id, actor_telegram_id=actor_telegram_id
+        )
+        if user.status in {"deleting", "deleted"}:
+            return user
+        before = {"status": user.status}
+        user.status = "deleting"
+        user.token.status = "revoked"
+        user.token.revoked_at = utcnow()
+        self._fanout(
+            user,
+            command_type="user.delete",
+            desired_status="deleted",
+            existing_only=True,
+            tombstone_generation=True,
+        )
+        self._finalize_deleted_if_complete(user)
+        self._audit(
+            f"family-admin:{actor_telegram_id}",
+            "family.revoke",
+            "subscription",
+            user.id,
+            before,
+            {"status": user.status},
+        )
+        self.session.commit()
+        return user
 
     def get_user_by_telegram_id(self, telegram_id: int) -> Subscription:
         user = self.session.scalar(
@@ -167,6 +305,8 @@ class CoreService:
         labels: dict[str, str] | None = None,
     ) -> Subscription:
         user = self._user(user_id)
+        if user.kind == "family":
+            raise InvalidTransition("family subscriptions have no paid entitlement")
         if user.status in {"deleting", "deleted"}:
             raise InvalidTransition(f"cannot renew user in {user.status}")
         normalized_expiry = self._future_expiry(expires_at)
@@ -275,6 +415,13 @@ class CoreService:
         return user
 
     def refresh_user_configs(self, user_id: int) -> Subscription:
+        user = self.queue_refresh_user_configs(user_id)
+        self.session.commit()
+        return user
+
+    def queue_refresh_user_configs(
+        self, user_id: int, *, command_ids: list[int] | None = None
+    ) -> Subscription:
         user = self._user(user_id)
         if user.status != "active":
             raise InvalidTransition("only active users can refresh client configs")
@@ -290,6 +437,7 @@ class CoreService:
                 "labels": {},
             },
             eligibility=True,
+            command_ids=command_ids,
         )
         self._audit(
             "api",
@@ -299,7 +447,6 @@ class CoreService:
             None,
             {"status": user.status},
         )
-        self.session.commit()
         return user
 
     def refresh_active_user_configs(self) -> int:
@@ -774,6 +921,10 @@ class CoreService:
     def subscription_entries(
         self, raw_token: str
     ) -> tuple[Subscription, list[SubscriptionEntry]]:
+        user = self.subscription_user(raw_token)
+        return user, self.subscription_entries_for_user(user)
+
+    def subscription_user(self, raw_token: str) -> Subscription:
         token = self.session.scalar(
             select(SubscriptionToken).where(
                 SubscriptionToken.token_hash == token_hash(raw_token)
@@ -784,6 +935,11 @@ class CoreService:
         user = self._user(token.subscription_id)
         if token.revoked_at is not None or user.status == "deleted":
             raise InvalidTransition("subscription gone")
+        return user
+
+    def subscription_entries_for_user(
+        self, user: Subscription
+    ) -> list[SubscriptionEntry]:
         rows = self.session.execute(
             select(
                 ClientConfig.content,
@@ -803,6 +959,7 @@ class CoreService:
                 UserAssignment.subscription_generation == user.generation,
                 ClientConfig.published.is_(True),
                 InboundInstance.status.is_(True),
+                or_(Node.pool.is_(None), Node.pool != "subscription-edge"),
             )
             .order_by(
                 InboundInstance.order_id,
@@ -812,7 +969,7 @@ class CoreService:
                 InboundInstance.instance_id,
             )
         ).all()
-        return user, [
+        return [
             SubscriptionEntry(
                 content=self.config_cipher.decrypt(content),
                 node_name=node_name,
@@ -862,8 +1019,10 @@ class CoreService:
                 Subscription,
                 UserAssignment.subscription_id == Subscription.id,
             )
+            .join(Node, InboundInstance.node_id == Node.id)
             .where(
                 InboundInstance.runtime_status == "ready",
+                or_(Node.pool.is_(None), Node.pool != "subscription-edge"),
                 or_(
                     UserAssignment.actual_status.in_(["pending", "retrying", "failed"]),
                     and_(
@@ -932,8 +1091,14 @@ class CoreService:
         eligibility: bool | None = None,
         existing_only: bool = False,
         tombstone_generation: bool = False,
+        command_ids: list[int] | None = None,
     ) -> None:
-        nodes = self.session.scalars(select(Node).where(Node.status == "active")).all()
+        nodes = self.session.scalars(
+            select(Node).where(
+                Node.status == "active",
+                or_(Node.pool.is_(None), Node.pool != "subscription-edge"),
+            )
+        ).all()
         for node in nodes:
             required_operation = {
                 "user.upsert": "user.create",
@@ -995,7 +1160,7 @@ class CoreService:
                 else:
                     assignment.desired_status = desired_status
                     assignment.desired_revision = node.desired_revision
-            self._queue_command(
+            command = self._queue_command(
                 node,
                 user,
                 command_type,
@@ -1003,8 +1168,12 @@ class CoreService:
                 user_payload,
                 tombstone_generation=tombstone_generation,
             )
+            if command_ids is not None:
+                command_ids.append(command.id)
 
     def _fanout_new_inbound(self, node: Node, inbound: InboundInstance) -> None:
+        if node.role == "subscription_edge":
+            return
         users = self.session.scalars(
             select(Subscription).where(Subscription.status == "active")
         ).all()
