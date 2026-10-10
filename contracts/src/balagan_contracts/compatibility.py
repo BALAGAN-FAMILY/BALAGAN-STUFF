@@ -87,14 +87,14 @@ def is_command_transition_allowed(current: str, target: str) -> bool:
     return current == target or target in COMMAND_TRANSITIONS[current]
 
 
-def _command_fingerprint(message: Mapping[str, Any]) -> tuple[str, str]:
+def _command_fingerprint(message: Mapping[str, Any]) -> tuple[int, str]:
     if ensure_known_message_type(message) != "command":
         raise ContractViolation("replay oracle only accepts command messages")
     payload = message.get("payload")
     if not isinstance(payload, Mapping):
         raise ContractViolation("command payload must be an object")
     command_id = payload.get("command_id")
-    if not isinstance(command_id, str) or not command_id:
+    if type(command_id) is not int or command_id < 1:
         raise ContractViolation("command_id is required")
     canonical = json.dumps(
         payload,
@@ -109,7 +109,7 @@ def _command_fingerprint(message: Mapping[str, Any]) -> tuple[str, str]:
 class CommandReplayOracle:
     """Model the required exactly-once observable effect over at-least-once delivery."""
 
-    _fingerprints: dict[str, str] = field(default_factory=dict)
+    _fingerprints: dict[int, str] = field(default_factory=dict)
 
     def record(self, message: Mapping[str, Any]) -> Literal["first_seen", "duplicate"]:
         command_id, fingerprint = _command_fingerprint(message)

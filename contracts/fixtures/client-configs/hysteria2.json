@@ -2,6 +2,7 @@
   "verification_status": "HAPP_IMPORT_NOT_VERIFIED",
   "profile": "hysteria2",
   "uuid": "00000000-0000-4000-8000-000000000001",
+  "uri": "hysteria2://00000000-0000-4000-8000-000000000001@node.example:5443?sni=node.example&alpn=h3&insecure=0&obfs=salamander&obfs-password=synthetic-salamander-password&fp=chrome#test-hysteria2",
   "expected": {
     "scheme": "hysteria2",
     "hostname": "node.example",
@@ -15,5 +16,6 @@
       "obfs-password": "synthetic-salamander-password",
       "fp": "chrome"
     }
-  }
+  },
+  "required_query_parameters": ["sni", "alpn", "insecure", "obfs", "obfs-password", "fp"]
 }

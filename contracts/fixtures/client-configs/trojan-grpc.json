@@ -2,6 +2,7 @@
   "verification_status": "HAPP_IMPORT_NOT_VERIFIED",
   "profile": "trojan-grpc",
   "uuid": "00000000-0000-4000-8000-000000000001",
+  "uri": "trojan://00000000-0000-4000-8000-000000000001@node.example:6443?type=grpc&security=tls&sni=node.example&serviceName=balagan-trojan-grpc&mode=gun&alpn=h2&fp=firefox#test-trojan-grpc",
   "expected": {
     "scheme": "trojan",
     "hostname": "node.example",
@@ -16,5 +17,6 @@
       "alpn": "h2",
       "fp": "firefox"
     }
-  }
+  },
+  "required_query_parameters": ["type", "security", "sni", "serviceName", "mode", "alpn", "fp"]
 }

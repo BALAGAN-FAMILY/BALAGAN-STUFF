@@ -72,6 +72,7 @@ BALAGAN-STUFF/
 | [Telegram и Billing](docs/commerce-and-telegram.md) | Автономная оплата, provisioning и выдача подписки |
 | [Production readiness](docs/production-readiness.md) | Обязательные внешние проверки перед production |
 | [Production gates этапа 4](docs/production-gates.md) | Выполненные canary-проверки и оставшиеся production gates |
+| [GitHub Actions](docs/ci-cd.md) | CI и ручная публикация образов без production-деплоя |
 
 ### Architecture Decision Records
 

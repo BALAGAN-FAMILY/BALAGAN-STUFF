@@ -9,6 +9,9 @@
 - `node-agent/v1/inbound-descriptor.schema.json` — descriptor legacy loopback
   adapter и будущей UDS boundary.
 - `fixtures/control` — v1.0/v1.1 compatibility и replay fixtures.
+- В stream envelope, командах и replay oracle идентификаторы нод, команд и
+  пользователей представлены положительными целыми числами; `message_id`
+  остаётся UUID. Это совпадает с текущим Core–Node runtime.
 - `fixtures/client-configs` — синтетические Happ URI golden fixtures.
 
 Все client-config fixtures имеют статус `HAPP_IMPORT_NOT_VERIFIED`. Их нельзя

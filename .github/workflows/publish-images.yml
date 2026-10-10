@@ -1,0 +1,71 @@
+name: Publish images
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-images
+  cancel-in-progress: false
+
+jobs:
+  require-main:
+    name: Require main branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Reject other refs
+        run: test "$GITHUB_REF" = 'refs/heads/main'
+
+  verify:
+    name: Re-run CI for selected commit
+    needs: require-main
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: GHCR / ${{ matrix.name }}
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: core, context: core/control-plane, dockerfile: core/control-plane/Dockerfile}
+          - {name: billing, context: core/billing, dockerfile: core/billing/Dockerfile}
+          - {name: telegram-bot, context: core/telegram-bot, dockerfile: core/telegram-bot/Dockerfile}
+          - {name: node-agent, context: nodes/node-agent, dockerfile: nodes/node-agent/Dockerfile}
+          - {name: vpn-agent, context: nodes/vpn-agent, dockerfile: nodes/vpn-agent/Dockerfile}
+          - {name: postgres, context: ., dockerfile: infra/postgres/Dockerfile}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build and publish image
+        env:
+          IMAGE_NAME: balagan-${{ matrix.name }}
+          BUILD_CONTEXT: ${{ matrix.context }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}:sha-${GITHUB_SHA}"
+          metadata="$RUNNER_TEMP/${IMAGE_NAME}-metadata.json"
+          docker buildx build \
+            --push \
+            --file "$DOCKERFILE" \
+            --tag "$image" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --metadata-file "$metadata" \
+            "$BUILD_CONTEXT"
+          digest="$(jq -r '."containerimage.digest"' "$metadata")"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "- \`${image%:*}@${digest}\`" >> "$GITHUB_STEP_SUMMARY"
