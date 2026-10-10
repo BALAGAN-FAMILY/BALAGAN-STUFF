@@ -5,6 +5,12 @@ BALAGAN — VPN-сервис на базе VLESS + Reality. Telegram-бот, а�
 
 Проект строится с нуля. Рабочий язык документации — русский.
 
+Стабильная ветка — `main`. Проверенные изменения из рабочих веток объединяются
+в неё с сохранением истории; новые задачи начинаются от актуальной `main`.
+GitHub Actions проверяет код и сборку образов, но обновление `main` само по себе
+не развёртывает изменения на серверах. Эксплуатационное состояние и отдельные
+deployment overrides описаны в [docs/current-state.md](docs/current-state.md).
+
 > **Текущий MVP baseline:** control plane переводится на один Node Agent на
 > каждой ноде, node-initiated WSS и PostgreSQL transactional outbox. Существующий
 > direct-to-3x-ui Provisioner является legacy-материалом для миграции. См.
