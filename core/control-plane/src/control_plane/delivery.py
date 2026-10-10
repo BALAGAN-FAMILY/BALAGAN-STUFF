@@ -1,6 +1,6 @@
 """Confirm complete configuration and durable publication before notification."""
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .config import Settings
@@ -25,6 +25,7 @@ def delivery_status(
         .join(InboundInstance, UserAssignment.inbound_instance_id == InboundInstance.id)
         .join(Node, InboundInstance.node_id == Node.id)
         .where(Node.name.not_in(settings.subscription_optional_node_names))
+        .where(or_(Node.pool.is_(None), Node.pool != "subscription-edge"))
     ).all()
     if not assignments or any(item.actual_status != "active" for item in assignments):
         return {"ready": False, "reason": "configs_pending"}

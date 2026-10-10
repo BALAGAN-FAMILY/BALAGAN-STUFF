@@ -48,22 +48,33 @@ def alerts(config):
             problems["backup-job"] = (
                 "Ночное резервное копирование завершилось с ошибкой"
             )
-        queries = {
-            "balagan": (
+        queries = [
+            (
+                "balagan",
                 "SELECT count(*) FROM nodes WHERE status='active' AND "
+                "(pool IS NULL OR pool!='subscription-edge') AND "
                 "(last_seen IS NULL OR last_seen<now()-interval '3 minutes')",
                 "nodes",
-                "Ноды не сообщают о состоянии более 3 минут",
+                "VPN-ноды не сообщают о состоянии более 3 минут",
             ),
-            "balagan_billing": (
+            (
+                "balagan",
+                "SELECT count(*) FROM nodes WHERE status='active' AND "
+                "pool='subscription-edge' AND "
+                "(last_seen IS NULL OR last_seen<now()-interval '3 minutes')",
+                "subscription-edge",
+                "Сервер подписок не сообщает о состоянии более 3 минут",
+            ),
+            (
+                "balagan_billing",
                 "SELECT count(*) FROM provision_jobs WHERE status IN "
                 "('pending','provisioning','retry_wait') "
                 "AND created_at<now()-interval '5 minutes'",
                 "delivery",
                 "Выдача подписки ожидает более 5 минут",
             ),
-        }
-        for database, (sql, key, message) in queries.items():
+        ]
+        for database, sql, key, message in queries:
             try:
                 value = int(
                     command(

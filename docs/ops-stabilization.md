@@ -119,3 +119,51 @@ Core и Billing health=ok. Семейный бот и его выдача не �
 Локальный legacy healthcheck не отправляет Telegram-сообщений. Сырые серверные
 логи остаются на диске с ротацией, а не пересылаются в Telegram; перенесён канал
 операционных уведомлений. Независимый мониторинг MSK1 по-прежнему не включён.
+
+## MSK1: только выдача подписок, 10 октября 2026
+
+ADR 0025 задаёт роль `subscription_edge` через pool=subscription-edge.
+Служебная запись Node 8 сохранена для WSS и subscription.upsert/delete,
+но больше не участвует в VPN fanout/reconcile/публикации и VPN readiness.
+На API NodeResponse явно возвращается role; мониторинг отличает VPN nodes
+от subscription edge. Старые шесть inbound offline/status=false; 582 assignments
+выведены в deleted и 582 client configs unpublished. История и счётчики сохранены.
+
+Production Core image: `balagan-ops-core:edge-only-20261010`, основа — актуальный
+`balagan-ops-core:uk1-two-inbounds-20261009` (не прежний optional-uk1).
+Четыре изменённых модуля сравнены с runtime: различия только текущего edge fix.
+Все production environment values проверены на совпадение перед пересозданием.
+Действующая цепочка compose: исходный docker-compose.yml,
+`/opt/balagan/deployments/ops-20261006/compose.uk1-two-inbounds.yml`,
+`/opt/balagan/deployments/edge-only-20261010/compose.edge-core.yml`,
+`/opt/balagan/deployments/log-cleanup-20261009/compose.logging.yml`.
+Billing, UK1 и остальные VPN-ноды не пересоздавались/не менялись.
+
+На MSK1 x-ui остановлен и disabled; шесть VPN-agent containers остановлены и
+удалены, их службы удалены из `/opt/balagan/node/docker-compose.yml`.
+Node Agent сохранён с текущим queue-585a2fe image и пустой inbounds.d;
+subscription_edge продолжает работать с прежним state и TLS URL.
+Новый standalone template — `release/compose.subscription-edge.yml`;
+не объединять со старым полным VPN-node compose. Старые Ansible роли xui/vpn_agent
+на этом хосте больше не применять: они способны восстановить VPN/autostart/ports.
+
+Nginx listener панели 2053 удалён; разрешения firewall для 2053/TCP,
+8443/TCP, 9443/TCP, 10443/TCP, 6443/TCP и 5443/UDP удалены, действует default deny.
+4443/TCP явно deny. Публичные listeners только 22/TCP, 80/TCP, 443/TCP;
+2096 — localhost-only. VPN inbound listeners и API 9101–9106 отсутствуют.
+Healthcheck существующего balagan-node-healthcheck.timer заменён edge-only
+проверкой nginx, двух контейнеров и localhost:2096/healthz, без Xray.
+
+Откатные конфигурации и консистентная SQLite backup панели:
+`/opt/balagan/backups/edge-only-20261010T145032Z` на MSK1 (0700).
+Снимок прежних статусов на Core:
+`/opt/balagan/deployments/edge-only-20261010/msk-retired-state.json` (0600).
+VPN-программы/образы и история не уничтожены, но не запущены; сохраняются
+для контролируемого отката. Off-host backup storage и SSH receiver не изменены.
+
+Проверка: dry-run VPN fanout в транзакции с rollback направил команды только
+на ids 2,7,9, не на 8. Последняя активная подписка скачалась с MSK1 по HTTPS
+с HTTP 200 (6 profiles, без VPN endpoints MSK1); delivery-check ready/published.
+WSS MSK1 подключён, шесть inbound offline, outbox без ожидающих команд.
+Локально 77 tests passed/7 skipped. Один промежуточный прогон поймал существующую
+гонку connected=False в WebSocket teardown-тесте, повторный полный прогон успешен.

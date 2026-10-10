@@ -959,6 +959,7 @@ class CoreService:
                 UserAssignment.subscription_generation == user.generation,
                 ClientConfig.published.is_(True),
                 InboundInstance.status.is_(True),
+                or_(Node.pool.is_(None), Node.pool != "subscription-edge"),
             )
             .order_by(
                 InboundInstance.order_id,
@@ -1018,8 +1019,10 @@ class CoreService:
                 Subscription,
                 UserAssignment.subscription_id == Subscription.id,
             )
+            .join(Node, InboundInstance.node_id == Node.id)
             .where(
                 InboundInstance.runtime_status == "ready",
+                or_(Node.pool.is_(None), Node.pool != "subscription-edge"),
                 or_(
                     UserAssignment.actual_status.in_(["pending", "retrying", "failed"]),
                     and_(
@@ -1090,7 +1093,12 @@ class CoreService:
         tombstone_generation: bool = False,
         command_ids: list[int] | None = None,
     ) -> None:
-        nodes = self.session.scalars(select(Node).where(Node.status == "active")).all()
+        nodes = self.session.scalars(
+            select(Node).where(
+                Node.status == "active",
+                or_(Node.pool.is_(None), Node.pool != "subscription-edge"),
+            )
+        ).all()
         for node in nodes:
             required_operation = {
                 "user.upsert": "user.create",
@@ -1164,6 +1172,8 @@ class CoreService:
                 command_ids.append(command.id)
 
     def _fanout_new_inbound(self, node: Node, inbound: InboundInstance) -> None:
+        if node.role == "subscription_edge":
+            return
         users = self.session.scalars(
             select(Subscription).where(Subscription.status == "active")
         ).all()

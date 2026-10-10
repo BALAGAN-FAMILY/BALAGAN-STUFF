@@ -134,6 +134,10 @@ class IdempotencyRecord(TimestampMixin, Base):
 class Node(TimestampMixin, Base):
     __tablename__ = "nodes"
 
+    @property
+    def role(self) -> str:
+        return "subscription_edge" if self.pool == "subscription-edge" else "vpn"
+
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(63), unique=True, nullable=False)
     pool: Mapped[str | None] = mapped_column(String(63))
