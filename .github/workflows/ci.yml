@@ -71,6 +71,10 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -e './core/control-plane[dev]' -e './core/billing[dev]'
       - run: python -m pytest infra/postgres/tests -q
+      - name: Isolated PostgreSQL crash recovery
+        run: >-
+          python infra/postgres/restart_drill.py
+          --confirm-disposable-drill --compose docker-compose.yml
 
   legacy-backend-tests:
     name: Tests / backend (PostgreSQL)
