@@ -1,0 +1,20 @@
+# Use only for explicit maintenance jobs, together with docker-compose.yml.
+# Private env files contain the service DATABASE_URL with its migration role.
+services:
+  core_migrate:
+    build: {context: ./core/control-plane}
+    profiles: [database-maintenance]
+    env_file: ["${BALAGAN_CORE_MIGRATION_ENV_FILE:-/etc/balagan/db-roles/core-migrate.env}"]
+    entrypoint: [alembic]
+    command: [upgrade, head]
+    networks: [balagan_net]
+    restart: "no"
+
+  billing_migrate:
+    build: {context: ./core/billing}
+    profiles: [database-maintenance]
+    env_file: ["${BALAGAN_BILLING_MIGRATION_ENV_FILE:-/etc/balagan/db-roles/billing-migrate.env}"]
+    entrypoint: [alembic]
+    command: [upgrade, head]
+    networks: [balagan_net]
+    restart: "no"

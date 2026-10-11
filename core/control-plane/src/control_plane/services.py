@@ -851,10 +851,27 @@ class CoreService:
                     == command.subscription_generation,
                     InboundInstance.node_id == node.id,
                 )
+                .with_for_update(of=UserAssignment)
+                .execution_options(populate_existing=True)
             ):
-                assignments[inbound.instance_id] = assignment
+                if command.desired_revision >= assignment.desired_revision:
+                    assignments[inbound.instance_id] = assignment
+
+        targets = command.payload.get("payload", {}).get(
+            "target_inbound_instance_ids", []
+        )
+        if (
+            command.command_type.startswith("user.")
+            and targets
+            and not set(targets).intersection(assignments)
+        ):
+            # Retire obsolete retries, but never turn their effects into current state.
+            command.status = "succeeded"
 
         for effect in payload.get("effects", []):
+            if effect.get("superseded") is True:
+                assignments.pop(str(effect.get("inbound_instance_id")), None)
+                continue
             assignment = assignments.get(str(effect.get("inbound_instance_id")))
             if assignment is None:
                 continue

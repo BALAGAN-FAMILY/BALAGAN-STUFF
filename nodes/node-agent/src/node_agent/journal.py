@@ -83,6 +83,13 @@ class CommandJournal:
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS target_revision_fences (
+                user_id TEXT NOT NULL,
+                instance_id TEXT NOT NULL,
+                generation INTEGER NOT NULL,
+                revision INTEGER NOT NULL,
+                PRIMARY KEY(user_id, instance_id)
+            );
             CREATE TABLE IF NOT EXISTS outbound_messages (
                 message_id TEXT PRIMARY KEY,
                 body_json TEXT NOT NULL,
@@ -152,7 +159,99 @@ class CommandJournal:
                 (str(uuid.uuid4()), row["user_id"]),
             )
 
-    def accept(self, message: Mapping[str, Any]) -> CommandAcceptance:
+    def initialize_revision_fences(self, default_targets: list[str]) -> None:
+        """Preserve ordering across an upgrade, including unfinished commands."""
+        with self._transaction():
+            # Rebuild maxima on startup as well: an older rollback image may have
+            # appended commands without updating this additive table.
+            rows = self._connection.execute(
+                "SELECT payload_json, result_json, user_id, user_generation, "
+                "command_type, desired_revision FROM commands "
+                "WHERE command_type IN "
+                "('user.upsert','user.enable','user.disable','user.delete')"
+            ).fetchall()
+            for row in rows:
+                payload = json.loads(row["payload_json"])
+                targets = payload.get("target_inbound_instance_ids")
+                if not targets:
+                    result = (
+                        json.loads(row["result_json"]) if row["result_json"] else {}
+                    )
+                    targets = sorted(
+                        set(default_targets)
+                        | {
+                            effect["inbound_instance_id"]
+                            for effect in result.get("payload", {}).get("effects", [])
+                        }
+                    )
+                # Historical payloads may predate integer IDs. Their normalized
+                # ledger columns are authoritative; do not revalidate old wire data.
+                self._reserve_target_revisions(
+                    {
+                        "command_type": row["command_type"],
+                        "desired_revision": row["desired_revision"],
+                    },
+                    targets,
+                    identity=(row["user_id"], row["user_generation"]),
+                )
+            self._connection.execute(
+                "INSERT INTO metadata(key,value) VALUES ('target_fences_initialized','1') "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+            )
+
+    def _reserve_target_revisions(
+        self,
+        payload: Mapping[str, Any],
+        targets: list[str],
+        *,
+        identity: tuple[str, int] | None = None,
+    ) -> None:
+        if payload["command_type"] not in {
+            "user.upsert",
+            "user.enable",
+            "user.disable",
+            "user.delete",
+        }:
+            return
+        user_id, generation = (
+            identity if identity is not None else _user_identity(payload)
+        )
+        for instance_id in targets:
+            self._connection.execute(
+                """INSERT INTO target_revision_fences
+                (user_id,instance_id,generation,revision) VALUES (?,?,?,?)
+                ON CONFLICT(user_id,instance_id) DO UPDATE SET
+                    generation=excluded.generation, revision=excluded.revision
+                WHERE excluded.generation > target_revision_fences.generation
+                   OR (excluded.generation = target_revision_fences.generation
+                       AND excluded.revision > target_revision_fences.revision)""",
+                (user_id, instance_id, generation, payload["desired_revision"]),
+            )
+
+    def target_superseded(self, payload: Mapping[str, Any], instance_id: str) -> bool:
+        user_id, generation = _user_identity(payload)
+        with self._lock:
+            current_user = self._connection.execute(
+                "SELECT highest_generation FROM user_generations WHERE user_id=?",
+                (user_id,),
+            ).fetchone()
+            fence = self._connection.execute(
+                "SELECT generation,revision FROM target_revision_fences "
+                "WHERE user_id=? AND instance_id=?",
+                (user_id, instance_id),
+            ).fetchone()
+        return bool(
+            (current_user and current_user["highest_generation"] > generation)
+            or (
+                fence
+                and (fence["generation"], fence["revision"])
+                > (generation, payload["desired_revision"])
+            )
+        )
+
+    def accept(
+        self, message: Mapping[str, Any], *, default_targets: list[str] | None = None
+    ) -> CommandAcceptance:
         payload = message.get("payload")
         if not isinstance(payload, Mapping):
             raise JournalError("command payload must be an object")
@@ -263,6 +362,10 @@ class CommandJournal:
                     now,
                     now,
                 ),
+            )
+            self._reserve_target_revisions(
+                payload,
+                payload.get("target_inbound_instance_ids") or default_targets or [],
             )
         return CommandAcceptance(command_id, False, "accepted", None)
 
@@ -412,6 +515,10 @@ class CommandJournal:
                 row["command_type"] == "user.delete"
                 and status == "succeeded"
                 and tombstone_generation is not False
+                and not any(
+                    effect.get("superseded")
+                    for effect in result.get("payload", {}).get("effects", [])
+                )
             ):
                 self._connection.execute(
                     """
@@ -484,8 +591,10 @@ class CommandJournal:
         parameters: list[Any] = []
         if retry_after_seconds is not None:
             cutoff = (
-                datetime.now(UTC) - timedelta(seconds=retry_after_seconds)
-            ).isoformat().replace("+00:00", "Z")
+                (datetime.now(UTC) - timedelta(seconds=retry_after_seconds))
+                .isoformat()
+                .replace("+00:00", "Z")
+            )
             query += " AND (last_attempt_at IS NULL OR last_attempt_at <= ?)"
             parameters.append(cutoff)
         query += (

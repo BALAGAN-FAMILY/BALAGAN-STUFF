@@ -1,5 +1,11 @@
 # База данных BALAGAN
 
+С 11 октября 2026 Core/Billing используют отдельные runtime-роли без владения
+объектами и суперправ. Миграции выполняются отдельными ролями; прикладная схема
+и данные при A03 не менялись. Права финансовой выгрузки сохранены.
+Подробности: [database-role-isolation.md](database-role-isolation.md),
+[ADR 0027](adr/0027-database-role-isolation.md).
+
 Миграция Core `0017` добавляет индекс
 `ix_command_outbox_ready(status, available_at, command_id)` для ограниченной
 выборки новых команд и повторов. В PostgreSQL индекс создаётся конкурентно,
