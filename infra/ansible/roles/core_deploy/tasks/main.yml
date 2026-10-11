@@ -1,4 +1,16 @@
 ---
+- name: Require explicit database role preparation and completed migrations
+  ansible.builtin.assert:
+    that:
+      - core_database_roles_ready | default(false) | bool
+      - core_database_migrations_ready | default(false) | bool
+      - core_database_url is defined
+      - core_billing_database_url is defined
+      - "'://postgres:' not in core_database_url"
+      - "'://postgres:' not in core_billing_database_url"
+    fail_msg: "Prepare restricted roles and run maintenance migrations first; see docs/database-role-isolation.md"
+  no_log: true
+
 - name: Checkout Core repository as balaganshik
   ansible.builtin.git:
     repo: "{{ core_repo_url }}"

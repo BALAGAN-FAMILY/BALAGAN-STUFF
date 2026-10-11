@@ -1,5 +1,46 @@
 # Текущее состояние BALAGAN
 
+## A03 — раздельные роли PostgreSQL, 11 октября 2026
+
+Core использует `balagan_core_runtime`, Billing — `balagan_billing_runtime`.
+Владельцы соответствующих БД, public-схем и прикладных объектов — отдельные
+`balagan_core_migrate`/`balagan_billing_migrate`. У четырёх ролей нет SUPERUSER,
+CREATEDB, CREATEROLE, REPLICATION, BYPASSRLS и членства в других ролях.
+Рабочие роли имеют DML/sequence usage, но не DDL, TEMP, TRUNCATE, запись истории
+Alembic или CONNECT к соседней прикладной БД. Права `balagan_finance` сохранены.
+
+Из startup убран `alembic upgrade head`; он выполнен отдельно миграционными
+ролями как no-op: рабочие схемы уже на Core `0017` и Billing `billing_0015`.
+Миграционные секреты — root-only `/etc/balagan/db-roles`, не в HTTP-контейнерах
+и не в CA bind-mount. Образы сохранены: Core `balagan-a02-core:20261011`,
+Billing `balagan-ops-billing:d0cf62b`; остальные настройки контейнеров неизменны.
+БД, боты, ноды и VPN adapters не перезапускались; пересозданы только Core/Billing.
+
+Настройки закреплены в рабочем `.env` и исходном Compose, дополнительный последний
+override: `/opt/balagan/deployments/database-roles-20261011/compose.database-roles.yml`.
+Полный список прежних overrides сохранён в Docker labels и закрытом ops-каталоге.
+Исходные контейнеры `balagan-stuff-{core,billing}-1-before-a03-20261011` оставлены
+остановленными для отката. Закрытые проверенные pg_dump архивы, снимки конфигурации
+и отчёт прав — `/opt/balagan/ops/a03-20261011`; клиентские БД локально не выгружались.
+
+Итоговый production smoke: Core/Billing health 200, публичный GET webhook 405,
+ноль рестартов/Traceback/ошибок прав с момента запуска. Три WSS connected,
+desired/applied совпадают, незавершённый outbox пуст. Административный schema dump
+проходит, финансовые column grants точно совпадают с исходным снимком.
+
+Проверки: 11 unit tests и PostgreSQL integration test на одноразовом стенде;
+отдельно DML, новые default grants, запреты DDL/SET ROLE/межбазового доступа,
+сохранение финансовых column grants и инициализация обоих приложений.
+Полный прогон миграций с нуля выявил **исторические**, воспроизведённые и под
+`postgres`, ошибки Core (`runtime_status`) и Billing (зависимость `orders`).
+A03 не исправляет их: это отдельная задача. Проверка прав не означает готовность
+установки с пустой БД. Реальные платежи для smoke-проверки не создавались.
+
+Процедура будущих обновлений и отката: [разделение ролей](database-role-isolation.md),
+[ADR 0027](adr/0027-database-role-isolation.md). Перед окном переезда подготовленные
+standby artifacts нужно обновить также ролями/секретами/Compose A03; резервное
+ядро не активировалось, DNS не менялся.
+
 ## A02 — защита от устаревших команд, 11 октября 2026
 
 На Core и управляющих агентах NL, UK и MSK1 адресно развёрнут revision fencing

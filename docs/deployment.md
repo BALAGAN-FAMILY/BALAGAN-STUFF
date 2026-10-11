@@ -1,5 +1,15 @@
 # Развёртывание BALAGAN
 
+## Обязательная подготовка PostgreSQL после A03, 11 октября 2026
+
+Core/Billing больше не используют `postgres` и не запускают Alembic при старте.
+Перед новым релизом явно выполнить миграционные jobs с отдельными секретами;
+затем запускать приложения с ограниченными `BALAGAN_*_DATABASE_URL`. Compose
+не подставляет административный URL при отсутствии рабочего. Ansible требует
+подтверждённую подготовку ролей/миграций и соответствующие переменные.
+Инструкции и ограничения установки с нуля: [database-role-isolation.md](database-role-isolation.md).
+Актуальные production overrides и откат: [current-state.md](current-state.md).
+
 ## Refresh-задания администраторов, 30 сентября 2026
 
 Core `balagan-refresh-core:ae8caef`, Billing

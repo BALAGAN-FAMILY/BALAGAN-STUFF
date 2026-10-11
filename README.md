@@ -15,6 +15,10 @@ deployment overrides описаны в [docs/current-state.md](docs/current-stat
 устаревшая команда не отменяет более новое состояние, а её поздний результат
 не перезаписывает assignments и configs в Core. См. [ADR 0026](docs/adr/0026-monotonic-command-fencing.md).
 
+Core и Billing используют раздельные ограниченные роли PostgreSQL. Перед стартом
+релиза миграции выполняются отдельными maintenance jobs, не внутри HTTP runtime.
+Подготовка секретов, права и откат: [A03](docs/database-role-isolation.md).
+
 > **Текущий MVP baseline:** control plane переводится на один Node Agent на
 > каждой ноде, node-initiated WSS и PostgreSQL transactional outbox. Существующий
 > direct-to-3x-ui Provisioner является legacy-материалом для миграции. См.
