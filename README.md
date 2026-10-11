@@ -11,6 +11,10 @@ GitHub Actions проверяет код и сборку образов, но о
 не развёртывает изменения на серверах. Эксплуатационное состояние и отдельные
 deployment overrides описаны в [docs/current-state.md](docs/current-state.md).
 
+Повторная доставка команд защищена per-user/per-inbound revision fencing:
+устаревшая команда не отменяет более новое состояние, а её поздний результат
+не перезаписывает assignments и configs в Core. См. [ADR 0026](docs/adr/0026-monotonic-command-fencing.md).
+
 > **Текущий MVP baseline:** control plane переводится на один Node Agent на
 > каждой ноде, node-initiated WSS и PostgreSQL transactional outbox. Существующий
 > direct-to-3x-ui Provisioner является legacy-материалом для миграции. См.
