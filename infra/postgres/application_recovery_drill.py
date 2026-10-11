@@ -3,9 +3,11 @@
 import argparse
 import base64
 import json
+import os
 import secrets
 import subprocess
 import time
+from pathlib import Path
 
 
 def run(*args, data=None):
@@ -34,12 +36,17 @@ def main():
         "--confirm-disposable-drill", action="store_true", required=True
     )
     parser.add_argument("--test-image", required=True)
+    parser.add_argument(
+        "--keep-for-reboot",
+        help="Private new state path; preserves synthetic fixtures, does not reboot",
+    )
     args = parser.parse_args()
     prefix = "balagan-a04-app-drill-" + secrets.token_hex(8)
     network, volume = prefix + "-net", prefix + "-data"
     pg, core, billing = prefix + "-pg", prefix + "-core", prefix + "-billing"
     containers = []
     made_network = made_volume = False
+    keep_resources = False
     password = secrets.token_urlsafe(32)
     key = secrets.token_urlsafe(32)
     dsn = f"postgresql+psycopg://postgres:{password}@{pg}/"
@@ -123,7 +130,8 @@ def main():
         return run("docker", "exec", name, "python", "-c", code)
 
     def ready():
-        run("docker", "exec", pg, "pg_isready", "-U", "postgres")
+        # The entrypoint's temporary init server accepts Unix sockets only.
+        run("docker", "exec", pg, "pg_isready", "-h", "127.0.0.1", "-U", "postgres")
 
     try:
         run(
@@ -247,12 +255,38 @@ def main():
             "A04_UNORDERED_STARTUP_RECOVERY_PASSED: no manual app restart after DB became ready",
             flush=True,
         )
+        if args.keep_for_reboot:
+            state = {
+                "prefix": prefix,
+                "network": network,
+                "volume": volume,
+                "pg": pg,
+                "core": core,
+                "billing": billing,
+                "synthetic_api_key": key,
+                "subscription_id": sub_id,
+                "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+                "containers": {
+                    name: {
+                        "id": inspect(name)["Id"],
+                        "started": inspect(name)["State"]["StartedAt"],
+                    }
+                    for name in containers
+                },
+            }
+            descriptor = os.open(
+                args.keep_for_reboot, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+            )
+            with os.fdopen(descriptor, "w") as output:
+                json.dump(state, output)
+            keep_resources = True
+            print("A04_SYNTHETIC_REBOOT_FIXTURE_READY", flush=True)
     finally:
-        for name in reversed(containers):
+        for name in reversed(containers) if not keep_resources else []:
             run("docker", "rm", "-f", name)
-        if made_volume:
+        if made_volume and not keep_resources:
             run("docker", "volume", "rm", volume)
-        if made_network:
+        if made_network and not keep_resources:
             run("docker", "network", "rm", network)
 
 
