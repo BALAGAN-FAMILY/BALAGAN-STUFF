@@ -75,6 +75,12 @@ jobs:
         run: >-
           python infra/postgres/restart_drill.py
           --confirm-disposable-drill --compose docker-compose.yml
+      - name: Build isolated application recovery image
+        run: docker build -f infra/postgres/Dockerfile.recovery-tests -t balagan-recovery-tests:ci .
+      - name: Core and Billing database-outage recovery
+        run: >-
+          python infra/postgres/application_recovery_drill.py
+          --confirm-disposable-drill --test-image balagan-recovery-tests:ci
 
   legacy-backend-tests:
     name: Tests / backend (PostgreSQL)

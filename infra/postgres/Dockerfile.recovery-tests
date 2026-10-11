@@ -1,0 +1,5 @@
+FROM python:3.12-slim
+WORKDIR /work
+COPY core/control-plane /work/core/control-plane
+COPY core/billing /work/core/billing
+RUN python -m pip install --no-cache-dir ./core/control-plane ./core/billing
