@@ -1,0 +1,11 @@
+{
+  "database_dsn": "postgresql://balagan_finance:REPLACE@127.0.0.1:5432/balagan_billing",
+  "shop_id": "REPLACE",
+  "shop_secret": "REPLACE",
+  "google_credentials_file": "/etc/balagan-finance/google.json",
+  "spreadsheet_id": "REPLACE",
+  "state_directory": "/var/lib/balagan-finance",
+  "alert_config_file": "/etc/balagan-finance/alerts.json",
+  "max_rows": 10000,
+  "max_api_requests": 200
+}

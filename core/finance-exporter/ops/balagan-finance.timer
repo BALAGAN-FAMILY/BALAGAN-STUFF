@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly BALAGAN finance export
+
+[Timer]
+OnCalendar=*-*-* *:05:00
+RandomizedDelaySec=120
+Persistent=true
+Unit=balagan-finance.service
+
+[Install]
+WantedBy=timers.target
