@@ -1,0 +1,647 @@
+--- a/nodes/node-agent/src/node_agent/cli.py
++++ b/nodes/node-agent/src/node_agent/cli.py
+@@ -14,7 +14,6 @@
+ from .identity import IdentityStore
+ from .journal import CommandJournal
+ from .service import NodeAgentService
+-from .subscription_edge import serve
+ from .watcher import DescriptorWatcher
+ 
+ 
+@@ -27,7 +26,6 @@
+     subcommands.add_parser("enroll")
+     subcommands.add_parser("renew-certificate")
+     subcommands.add_parser("run")
+-    subcommands.add_parser("subscription-edge")
+     return result
+ 
+ 
+@@ -38,13 +36,6 @@
+         return asyncio.run(_enroll(config))
+     if args.command == "renew-certificate":
+         return asyncio.run(_renew_certificate(config))
+-    if args.command == "subscription-edge":
+-        journal = CommandJournal(config.database_path, read_only=True)
+-        try:
+-            serve(journal)
+-        finally:
+-            journal.close()
+-        return 0
+     return asyncio.run(_run(config))
+ 
+ 
+@@ -65,9 +56,9 @@
+ 
+ 
+ async def _renew_certificate(config: NodeAgentConfig) -> int:
+-    node_id = (
+-        (config.state_dir / "identity/node-id").read_text(encoding="utf-8").strip()
+-    )
++    node_id = (config.state_dir / "identity/node-id").read_text(
++        encoding="utf-8"
++    ).strip()
+     store = IdentityStore(config.private_key_path, config.certificate_path)
+     client = CertificateRotationClient(
+         config.core_url,
+--- a/nodes/node-agent/src/node_agent/control.py
++++ b/nodes/node-agent/src/node_agent/control.py
+@@ -2,7 +2,6 @@
+ 
+ import asyncio
+ import json
+-import logging
+ import random
+ import ssl
+ from collections.abc import AsyncIterator, Callable
+@@ -32,9 +31,6 @@
+ 
+ class ControlProtocolError(RuntimeError):
+     pass
+-
+-
+-logger = logging.getLogger("node_agent.control")
+ 
+ 
+ class ControlClient:
+@@ -56,20 +52,13 @@
+ 
+     async def run_once(self, stop_event: asyncio.Event) -> None:
+         async with self.connection_factory(
+-            self.stream_url,
+-            ssl=self.ssl_context,
+-            max_size=1_048_576,
+-            ping_interval=30,
+-            ping_timeout=60,
++            self.stream_url, ssl=self.ssl_context, max_size=1_048_576
+         ) as websocket:
+             await _send(websocket, self.service.hello())
+             hello_ack = _decode(await websocket.recv())
+             if hello_ack.get("type") != "hello_ack":
+                 raise ControlProtocolError("first Core message must be hello_ack")
+             self._remember_core_message(hello_ack)
+-            result_ack_enabled = "result_ack.v1" in hello_ack.get("payload", {}).get(
+-                "enabled_features", []
+-            )
+ 
+             capability = await self.service.capability_report()
+             await _send(websocket, capability)
+@@ -77,20 +66,12 @@
+             await _send(websocket, await self.service.traffic_report())
+             summary = capability["payload"]["summary"]
+ 
+-            pending_results = self.journal.pending_outbound(
+-                limit=20, retry_after_seconds=0
+-            ) if result_ack_enabled else self.journal.pending_outbound()
+-            for pending in pending_results:
++            for pending in self.journal.pending_outbound():
+                 await _send(websocket, pending)
+-                if result_ack_enabled:
+-                    self.journal.mark_outbound_attempted(pending["message_id"])
+-                else:
+-                    self.journal.mark_outbound_sent(pending["message_id"])
++                self.journal.mark_outbound_sent(pending["message_id"])
+ 
+             heartbeat_task = asyncio.create_task(
+-                self._heartbeat_loop(
+-                    websocket, stop_event, summary, result_ack_enabled
+-                )
++                self._heartbeat_loop(websocket, stop_event, summary)
+             )
+             try:
+                 iterator = websocket.__aiter__()
+@@ -122,23 +103,7 @@
+                             )
+                             self.journal.enqueue_outbound(result["message_id"], result)
+                             await _send(websocket, result)
+-                            if result_ack_enabled:
+-                                self.journal.mark_outbound_attempted(
+-                                    result["message_id"]
+-                                )
+-                            else:
+-                                self.journal.mark_outbound_sent(result["message_id"])
+-                    elif message.get("type") == "result_ack" and result_ack_enabled:
+-                        payload = message.get("payload", {})
+-                        if isinstance(payload, dict):
+-                            result_message_id = payload.get("result_message_id")
+-                            command_id = payload.get("command_id")
+-                            if isinstance(result_message_id, str) and isinstance(
+-                                command_id, int
+-                            ):
+-                                self.journal.acknowledge_outbound_result(
+-                                    result_message_id, command_id
+-                                )
++                            self.journal.mark_outbound_sent(result["message_id"])
+                     elif message.get("type") == "resync_required":
+                         revision = message.get("payload", {}).get("desired_revision")
+                         if isinstance(revision, int):
+@@ -185,12 +150,7 @@
+                 TimeoutError,
+                 ControlProtocolError,
+                 WebSocketException,
+-            ) as exc:
+-                logger.warning(
+-                    "control stream disconnected (%s): %s",
+-                    type(exc).__name__,
+-                    exc,
+-                )
++            ):
+                 attempt += 1
+                 maximum = min(reconnect_max_seconds, 2 ** min(attempt, 8))
+                 try:
+@@ -205,7 +165,6 @@
+         websocket: WebSocket,
+         stop_event: asyncio.Event,
+         summary: dict[str, int],
+-        result_ack_enabled: bool,
+     ) -> None:
+         while not stop_event.is_set():
+             try:
+@@ -213,17 +172,11 @@
+                     stop_event.wait(), timeout=self.heartbeat_interval_seconds
+                 )
+             except TimeoutError:
++                for pending in self.journal.pending_outbound():
++                    await _send(websocket, pending)
++                    self.journal.mark_outbound_sent(pending["message_id"])
+                 await _send(websocket, self.service.heartbeat(summary))
+                 await _send(websocket, await self.service.traffic_report())
+-                pending_results = self.journal.pending_outbound(
+-                    limit=20, retry_after_seconds=120
+-                ) if result_ack_enabled else self.journal.pending_outbound()
+-                for pending in pending_results:
+-                    await _send(websocket, pending)
+-                    if result_ack_enabled:
+-                        self.journal.mark_outbound_attempted(pending["message_id"])
+-                    else:
+-                        self.journal.mark_outbound_sent(pending["message_id"])
+ 
+     def _remember_core_message(self, message: dict[str, Any]) -> None:
+         message_id = message.get("message_id")
+--- a/nodes/node-agent/src/node_agent/journal.py
++++ b/nodes/node-agent/src/node_agent/journal.py
+@@ -7,7 +7,7 @@
+ import uuid
+ from collections.abc import Mapping
+ from dataclasses import dataclass
+-from datetime import UTC, datetime, timedelta
++from datetime import UTC, datetime
+ from pathlib import Path
+ from typing import Any, Literal
+ 
+@@ -33,25 +33,17 @@
+ 
+ 
+ class CommandJournal:
+-    def __init__(self, path: Path, *, read_only: bool = False) -> None:
+-        if not read_only:
+-            path.parent.mkdir(parents=True, exist_ok=True)
++    def __init__(self, path: Path) -> None:
++        path.parent.mkdir(parents=True, exist_ok=True)
+         self.path = path
+         self._lock = threading.RLock()
+         self._connection = sqlite3.connect(
+-            f"file:{path.as_posix()}?mode=ro" if read_only else path,
+-            isolation_level=None,
+-            check_same_thread=False,
+-            timeout=30.0,
+-            uri=read_only,
++            path, isolation_level=None, check_same_thread=False
+         )
+         self._connection.row_factory = sqlite3.Row
+-        if read_only:
+-            self._connection.execute("PRAGMA query_only=ON")
+-        else:
+-            self._connection.execute("PRAGMA journal_mode=WAL")
+-            self._connection.execute("PRAGMA synchronous=FULL")
+-            self._migrate()
++        self._connection.execute("PRAGMA journal_mode=WAL")
++        self._connection.execute("PRAGMA synchronous=FULL")
++        self._migrate()
+ 
+     def close(self) -> None:
+         with self._lock:
+@@ -94,51 +86,10 @@
+                 message_id TEXT PRIMARY KEY,
+                 body_json TEXT NOT NULL,
+                 created_at TEXT NOT NULL,
+-                sent_at TEXT,
+-                last_attempt_at TEXT
+-            );
+-            CREATE TABLE IF NOT EXISTS subscription_replicas (
+-                token_hash TEXT PRIMARY KEY,
+-                content TEXT NOT NULL,
+-                headers_json TEXT NOT NULL,
+-                digest TEXT NOT NULL,
+-                version INTEGER NOT NULL,
+-                deleted INTEGER NOT NULL DEFAULT 0,
+-                updated_at TEXT NOT NULL
++                sent_at TEXT
+             );
+             """
+         )
+-        outbound_columns = {
+-            row["name"]
+-            for row in self._connection.execute(
+-                "PRAGMA table_info(outbound_messages)"
+-            ).fetchall()
+-        }
+-        if "last_attempt_at" not in outbound_columns:
+-            self._connection.execute(
+-                "ALTER TABLE outbound_messages ADD COLUMN last_attempt_at TEXT"
+-            )
+-        self._connection.execute(
+-            "CREATE INDEX IF NOT EXISTS ix_outbound_unacknowledged "
+-            "ON outbound_messages(sent_at, last_attempt_at, created_at)"
+-        )
+-        legacy = self._connection.execute(
+-            "SELECT name FROM sqlite_master WHERE type='table' AND name='subscription_cache'"
+-        ).fetchone()
+-        if legacy is not None:
+-            for row in self._connection.execute(
+-                "SELECT token, content, headers_json FROM subscription_cache"
+-            ).fetchall():
+-                token_digest = hashlib.sha256(str(row["token"]).encode()).hexdigest()
+-                headers = json.loads(row["headers_json"])
+-                content = str(row["content"])
+-                digest = _subscription_digest(content, headers)
+-                self._connection.execute(
+-                    "INSERT OR IGNORE INTO subscription_replicas "
+-                    "(token_hash, content, headers_json, digest, version, deleted, updated_at) "
+-                    "VALUES (?, ?, ?, ?, 0, 0, ?)",
+-                    (token_digest, content, json.dumps(headers), digest, _utc_now()),
+-                )
+         columns = {
+             row["name"]
+             for row in self._connection.execute(
+@@ -284,26 +235,6 @@
+                 )
+                 return CommandAcceptance(command_id, True, existing["status"], result)
+ 
+-            if command_type.startswith("subscription."):
+-                self._connection.execute(
+-                    """INSERT INTO commands(
+-                        command_id, payload_hash, payload_json, command_type, user_id,
+-                        user_generation, desired_revision, status, created_at, updated_at
+-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'accepted', ?, ?)""",
+-                    (
+-                        command_id,
+-                        payload_hash,
+-                        payload_json,
+-                        command_type,
+-                        user_id,
+-                        user_generation,
+-                        desired_revision,
+-                        now,
+-                        now,
+-                    ),
+-                )
+-                return CommandAcceptance(command_id, False, "accepted", None)
+-
+             generation = self._connection.execute(
+                 "SELECT highest_generation, deleted, client_uuid "
+                 "FROM user_generations WHERE user_id = ?",
+@@ -389,104 +320,6 @@
+             ).fetchall()
+         return {str(row["client_uuid"]): str(row["user_id"]) for row in rows}
+ 
+-    def subscription_manifest(self) -> dict[str, str]:
+-        with self._lock:
+-            rows = self._connection.execute(
+-                "SELECT token_hash, digest FROM subscription_replicas"
+-            ).fetchall()
+-        return {row["token_hash"]: row["digest"] for row in rows}
+-
+-    def subscription_get(self, token: str) -> tuple[str, dict[str, str]] | None:
+-        token_digest = hashlib.sha256(token.encode()).hexdigest()
+-        with self._lock:
+-            row = self._connection.execute(
+-                "SELECT content, headers_json, deleted FROM subscription_replicas "
+-                "WHERE token_hash = ?",
+-                (token_digest,),
+-            ).fetchone()
+-        if row is None or row["deleted"]:
+-            return None
+-        return str(row["content"]), json.loads(row["headers_json"])
+-
+-    def subscription_gone(self, token: str) -> bool:
+-        token_digest = hashlib.sha256(token.encode()).hexdigest()
+-        with self._lock:
+-            row = self._connection.execute(
+-                "SELECT deleted FROM subscription_replicas WHERE token_hash = ?",
+-                (token_digest,),
+-            ).fetchone()
+-        return row is not None and bool(row["deleted"])
+-
+-    def apply_subscription(self, payload: Mapping[str, Any]) -> None:
+-        token_digest = payload.get("token_hash")
+-        legacy_token = payload.get("token")
+-        legacy_format = (
+-            token_digest is None
+-            and isinstance(legacy_token, str)
+-            and bool(legacy_token)
+-        )
+-        if legacy_format:
+-            token_digest = hashlib.sha256(legacy_token.encode()).hexdigest()
+-        if not isinstance(token_digest, str) or len(token_digest) != 64:
+-            raise JournalError("token_hash must be a SHA-256 hex digest")
+-        try:
+-            int(token_digest, 16)
+-        except ValueError as exc:
+-            raise JournalError("token_hash must be a SHA-256 hex digest") from exc
+-        version = payload.get("command_id")
+-        if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+-            raise JournalError("invalid subscription version")
+-        deleted = payload.get("command_type") == "subscription.delete"
+-        content = "" if deleted else payload.get("content")
+-        headers = {} if deleted else payload.get("headers")
+-        if not isinstance(content, str) or not isinstance(headers, dict):
+-            raise JournalError("subscription body and headers must be valid")
+-        if any(
+-            not isinstance(key, str)
+-            or not isinstance(value, str)
+-            or "\r" in key + value
+-            or "\n" in key + value
+-            or key.lower()
+-            in {
+-                "date",
+-                "server",
+-                "x-request-id",
+-                "content-length",
+-                "connection",
+-                "transfer-encoding",
+-            }
+-            for key, value in headers.items()
+-        ):
+-            raise JournalError("subscription contains a forbidden HTTP header")
+-        digest = "deleted" if deleted else _subscription_digest(content, headers)
+-        if (
+-            not legacy_format or payload.get("digest") is not None
+-        ) and digest != payload.get("digest"):
+-            raise JournalError("subscription digest mismatch")
+-        with self._transaction():
+-            self._connection.execute(
+-                """INSERT INTO subscription_replicas
+-                (token_hash, content, headers_json, digest, version, deleted, updated_at)
+-                VALUES (?, ?, ?, ?, ?, ?, ?)
+-                ON CONFLICT(token_hash) DO UPDATE SET
+-                    content = excluded.content,
+-                    headers_json = excluded.headers_json,
+-                    digest = excluded.digest,
+-                    version = excluded.version,
+-                    deleted = excluded.deleted,
+-                    updated_at = excluded.updated_at
+-                WHERE excluded.version > subscription_replicas.version""",
+-                (
+-                    token_digest,
+-                    content,
+-                    json.dumps(headers, ensure_ascii=False),
+-                    digest,
+-                    version,
+-                    int(deleted),
+-                    _utc_now(),
+-                ),
+-            )
+-
+     def mark_running(self, command_id: str) -> None:
+         self._update_status(command_id, "running")
+ 
+@@ -584,37 +417,12 @@
+                 (message_id, body_json, _utc_now()),
+             )
+ 
+-    def pending_outbound(
+-        self, *, limit: int | None = None, retry_after_seconds: int | None = None
+-    ) -> list[dict[str, Any]]:
+-        query = "SELECT body_json FROM outbound_messages WHERE sent_at IS NULL"
+-        parameters: list[Any] = []
+-        if retry_after_seconds is not None:
+-            cutoff = (
+-                (datetime.now(UTC) - timedelta(seconds=retry_after_seconds))
+-                .isoformat()
+-                .replace("+00:00", "Z")
+-            )
+-            query += " AND (last_attempt_at IS NULL OR last_attempt_at <= ?)"
+-            parameters.append(cutoff)
+-        query += (
+-            " ORDER BY (last_attempt_at IS NOT NULL), "
+-            "COALESCE(last_attempt_at, created_at), created_at"
+-        )
+-        if limit is not None:
+-            query += " LIMIT ?"
+-            parameters.append(limit)
+-        with self._lock:
+-            rows = self._connection.execute(query, parameters).fetchall()
++    def pending_outbound(self) -> list[dict[str, Any]]:
++        with self._lock:
++            rows = self._connection.execute(
++                "SELECT body_json FROM outbound_messages WHERE sent_at IS NULL ORDER BY created_at"
++            ).fetchall()
+         return [json.loads(row["body_json"]) for row in rows]
+-
+-    def mark_outbound_attempted(self, message_id: str) -> None:
+-        with self._transaction():
+-            self._connection.execute(
+-                "UPDATE outbound_messages SET last_attempt_at = ? "
+-                "WHERE message_id = ? AND sent_at IS NULL",
+-                (_utc_now(), message_id),
+-            )
+ 
+     def mark_outbound_sent(self, message_id: str) -> None:
+         with self._transaction():
+@@ -622,27 +430,6 @@
+                 "UPDATE outbound_messages SET sent_at = ? WHERE message_id = ?",
+                 (_utc_now(), message_id),
+             )
+-
+-    def acknowledge_outbound_result(self, message_id: str, command_id: int) -> bool:
+-        """Retire a result only when Core confirms the matching command."""
+-        with self._transaction():
+-            row = self._connection.execute(
+-                "SELECT body_json FROM outbound_messages WHERE message_id = ? AND sent_at IS NULL",
+-                (message_id,),
+-            ).fetchone()
+-            if row is None:
+-                return False
+-            body = json.loads(row["body_json"])
+-            if (
+-                body.get("type") != "command_result"
+-                or body.get("payload", {}).get("command_id") != command_id
+-            ):
+-                return False
+-            self._connection.execute(
+-                "UPDATE outbound_messages SET sent_at = ? WHERE message_id = ?",
+-                (_utc_now(), message_id),
+-            )
+-            return True
+ 
+     def _update_status(self, command_id: str, status: Literal["running"]) -> None:
+         with self._transaction():
+@@ -714,16 +501,3 @@
+ 
+ def _utc_now() -> str:
+     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+-
+-
+-def _subscription_digest(content: str, headers: Mapping[str, str]) -> str:
+-    canonical = json.dumps(
+-        {
+-            "content": content,
+-            "headers": {key.lower(): value for key, value in headers.items()},
+-        },
+-        ensure_ascii=False,
+-        sort_keys=True,
+-        separators=(",", ":"),
+-    )
+-    return "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()
+--- a/nodes/node-agent/src/node_agent/service.py
++++ b/nodes/node-agent/src/node_agent/service.py
+@@ -27,8 +27,6 @@
+         "user.enable",
+         "user.delete",
+         "client_configs.get",
+-        "subscription.upsert",
+-        "subscription.delete",
+     }
+ )
+ 
+@@ -178,8 +176,6 @@
+         payload = message["payload"]
+         command_id = str(payload["command_id"])
+         command_type = payload["command_type"]
+-        if command_type in {"subscription.upsert", "subscription.delete"}:
+-            return self._execute_subscription(message, command_id)
+         user = payload.get("user") if command_type == "user.upsert" else payload
+         user_id = user["user_id"]
+         client_uuid = self.journal.client_uuid(str(user_id))
+@@ -294,49 +290,6 @@
+             self.journal.set_applied_revision(applied_revision)
+         return result
+ 
+-    def _execute_subscription(
+-        self, message: Mapping[str, Any], command_id: str
+-    ) -> dict[str, Any]:
+-        payload = message["payload"]
+-        self.journal.mark_running(command_id)
+-        started_at = timestamp()
+-        try:
+-            self.journal.apply_subscription(payload)
+-            status = "succeeded"
+-            error = None
+-        except JournalError as exc:
+-            status = "failed"
+-            error = {
+-                "code": "VALIDATION_FAILED",
+-                "message": str(exc),
+-                "retryable": False,
+-                "details": {},
+-                "causes": [],
+-            }
+-        revision = payload["desired_revision"]
+-        result = envelope(
+-            node_id=self.node_id,
+-            message_type="command_result",
+-            correlation_id=str(
+-                message.get("correlation_id") or message.get("message_id")
+-            ),
+-            payload={
+-                "command_id": _wire_command_id(command_id),
+-                "status": status,
+-                "desired_revision": revision,
+-                "applied_revision": revision if status == "succeeded" else None,
+-                "started_at": started_at,
+-                "finished_at": timestamp(),
+-                "effects": [],
+-                "client_configs": [],
+-                "error": error,
+-            },
+-        )
+-        self.journal.mark_result(command_id, result)
+-        if status == "succeeded":
+-            self.journal.set_applied_revision(revision)
+-        return result
+-
+     async def refresh_descriptors(self, descriptors: list[InboundDescriptor]) -> bool:
+         incoming = {descriptor.instance_id: descriptor for descriptor in descriptors}
+         if incoming == self.descriptors:
+@@ -413,7 +366,6 @@
+                     "degraded": degraded,
+                     "incompatible": incompatible,
+                 },
+-                "subscription_replica_manifest": self.journal.subscription_manifest(),
+             },
+         )
+ 
+@@ -430,7 +382,6 @@
+                     "commands.v1",
+                     "desired_state.full",
+                     "traffic.absolute.v1",
+-                    "result_ack.v1",
+                 ],
+                 "last_applied_revision": self.journal.applied_revision(),
+                 "last_capability_sequence": int(
+@@ -462,7 +413,6 @@
+                     "incompatible": incompatible,
+                 },
+                 "command_queue_depth": 0,
+-                "subscription_replica_manifest": self.journal.subscription_manifest(),
+             },
+         )
+ 
+--- a/nodes/node-agent/src/node_agent/subscription_edge.py
++++ /dev/null
+@@ -1,55 +0,0 @@
+-"""Loopback-only HTTP view of the durable subscription replica."""
+-
+-from __future__ import annotations
+-
+-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+-from urllib.parse import unquote, urlsplit
+-
+-from .journal import CommandJournal
+-
+-
+-def make_handler(journal: CommandJournal) -> type[BaseHTTPRequestHandler]:
+-    class SubscriptionHandler(BaseHTTPRequestHandler):
+-        def do_GET(self) -> None:
+-            path = urlsplit(self.path).path
+-            if path in {"/health", "/healthz"}:
+-                self._respond(
+-                    200, b"ok\n", {"content-type": "text/plain; charset=utf-8"}
+-                )
+-                return
+-            if not path.startswith("/subscription/"):
+-                self._respond(404, b"not found\n", {})
+-                return
+-            token = unquote(path.removeprefix("/subscription/"))
+-            if not token or "/" in token or len(token) > 512:
+-                self._respond(404, b"not found\n", {})
+-                return
+-            replica = journal.subscription_get(token)
+-            if replica is None:
+-                status = 410 if journal.subscription_gone(token) else 404
+-                self._respond(status, b"not found\n", {})
+-                return
+-            content, headers = replica
+-            self._respond(200, content.encode("utf-8"), headers)
+-
+-        def _respond(self, status: int, body: bytes, headers: dict[str, str]) -> None:
+-            self.send_response(status)
+-            for name, value in headers.items():
+-                self.send_header(name, value)
+-            self.send_header("Content-Length", str(len(body)))
+-            self.end_headers()
+-            self.wfile.write(body)
+-
+-        def log_message(self, format: str, *args: object) -> None:
+-            # Subscription URLs contain credentials; never log request paths.
+-            return
+-
+-    return SubscriptionHandler
+-
+-
+-def serve(journal: CommandJournal, host: str = "127.0.0.1", port: int = 2096) -> None:
+-    server = ThreadingHTTPServer((host, port), make_handler(journal))
+-    try:
+-        server.serve_forever()
+-    finally:
+-        server.server_close()

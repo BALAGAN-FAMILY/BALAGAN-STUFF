@@ -1,0 +1,101 @@
+{
+  "date": "2026-10-11",
+  "policy": "Archive tags retain all historical tips; only approved working features are merged. Old experiments are not automatically enabled.",
+  "branches": [
+    {
+      "branch": "ansible_nodes",
+      "commit": "320a03ba3ac4f766f20f330881616cbeeb02a2f6",
+      "archive_tag": "archive/2026-10-11/ansible_nodes"
+    },
+    {
+      "branch": "backup/pre-rewrite",
+      "commit": "c49568d6360ee1692a84e36c480c538803e06c34",
+      "archive_tag": "archive/2026-10-11/backup/pre-rewrite"
+    },
+    {
+      "branch": "codex/admin-refresh-jobs",
+      "commit": "e51a7aac80c5f17b6ddbc627ec1d97cb0628751b",
+      "archive_tag": "archive/2026-10-11/codex/admin-refresh-jobs"
+    },
+    {
+      "branch": "codex/cdn-subscription-urls",
+      "commit": "0cc111694445fcc55b6aa72df0283f247af59c4d",
+      "archive_tag": "archive/2026-10-11/codex/cdn-subscription-urls"
+    },
+    {
+      "branch": "codex/core-worker-nonblocking",
+      "commit": "f5c9fd87bc09d11aeb2fdb8864f9d413d44da2d3",
+      "archive_tag": "archive/2026-10-11/codex/core-worker-nonblocking"
+    },
+    {
+      "branch": "codex/family-owner-isolation",
+      "commit": "f80b62c10b50d0bdb3932e35cab76dfa1c5e38c2",
+      "archive_tag": "archive/2026-10-11/codex/family-owner-isolation"
+    },
+    {
+      "branch": "codex/fix-contracts-ci",
+      "commit": "4f9ed019f9e69fb92bca128c67b136d2c52d76d1",
+      "archive_tag": "archive/2026-10-11/codex/fix-contracts-ci"
+    },
+    {
+      "branch": "codex/github-actions-ci",
+      "commit": "894f347755dcfb40ec56563a0da54d8eb43d9dd4",
+      "archive_tag": "archive/2026-10-11/codex/github-actions-ci"
+    },
+    {
+      "branch": "codex/hwid-ready",
+      "commit": "572087215e44c26f4c185487ae483acc3807d9f9",
+      "archive_tag": "archive/2026-10-11/codex/hwid-ready"
+    },
+    {
+      "branch": "codex/larin-first-purchase-promo",
+      "commit": "b1d66da3b0f75d17bbe061a1b7511a74e9bc7f5a",
+      "archive_tag": "archive/2026-10-11/codex/larin-first-purchase-promo"
+    },
+    {
+      "branch": "codex/neth1-cdn-upgrade",
+      "commit": "64478abf342353e68595d75077e280b554d77f0e",
+      "archive_tag": "archive/2026-10-11/codex/neth1-cdn-upgrade"
+    },
+    {
+      "branch": "codex/partner-paying-users",
+      "commit": "cc4291e3d9005c88f09e87f0354e3a9b0fb1bcf0",
+      "archive_tag": "archive/2026-10-11/codex/partner-paying-users"
+    },
+    {
+      "branch": "codex/queue-reliability",
+      "commit": "24ac4f6f7fb3f7ed0d2d1a6f801250c166db5b2a",
+      "archive_tag": "archive/2026-10-11/codex/queue-reliability"
+    },
+    {
+      "branch": "codex/subscription-edge-replica",
+      "commit": "f0752a0f4b0504bd44112531671888377eddd260",
+      "archive_tag": "archive/2026-10-11/codex/subscription-edge-replica"
+    },
+    {
+      "branch": "codex/subscription-replica-sync",
+      "commit": "865791f8b06870761d1e2e5fffab2b4e6ee8da12",
+      "archive_tag": "archive/2026-10-11/codex/subscription-replica-sync"
+    },
+    {
+      "branch": "feat/hourly-finance-export",
+      "commit": "8136df77c7ed2f9ea1e1f2a8e270e05a4a384843",
+      "archive_tag": "archive/2026-10-11/feat/hourly-finance-export"
+    },
+    {
+      "branch": "fix/database-role-isolation",
+      "commit": "16342ea27ef89b63bec75f1c5fd17409e7530b0b",
+      "archive_tag": "archive/2026-10-11/fix/database-role-isolation"
+    },
+    {
+      "branch": "fix/monotonic-command-fencing",
+      "commit": "91711e21d28e82d7bd3fdde96a56dec8e60c8c27",
+      "archive_tag": "archive/2026-10-11/fix/monotonic-command-fencing"
+    },
+    {
+      "branch": "infra/1-container-skeleton",
+      "commit": "c49568d6360ee1692a84e36c480c538803e06c34",
+      "archive_tag": "archive/2026-10-11/infra/1-container-skeleton"
+    }
+  ]
+}

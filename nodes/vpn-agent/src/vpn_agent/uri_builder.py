@@ -80,6 +80,17 @@ def build_client_uri(uuid: str, agent_id: str, inbound: InboundConfig) -> str:
         _apply_encryption(params, inbound)
         _apply_reality_or_tls(params, inbound, security)
 
+    elif inbound.network == "ws":
+        if inbound.websocket is None:
+            raise UnsupportedNetworkError(
+                "network=ws, но inbound.websocket не задан"
+            )
+        params["host"] = inbound.websocket.host or inbound.public.host
+        params["path"] = inbound.websocket.path
+        params["security"] = security
+        _apply_encryption(params, inbound)
+        _apply_reality_or_tls(params, inbound, security)
+
     elif inbound.network == "grpc":
         if inbound.grpc is None:
             raise UnsupportedNetworkError("network=grpc, но inbound.grpc не задан")

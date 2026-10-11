@@ -1,0 +1,326 @@
+{
+  "base_commit": "16342ea27ef89b63bec75f1c5fd17409e7530b0b",
+  "scope": "Python application sources only; secrets/data/configuration excluded",
+  "hosts": {
+    "core": [
+      {
+        "container": "balagan-stuff-billing-1",
+        "image": "balagan-ops-billing:d0cf62b",
+        "package": "billing",
+        "hashes": {
+          "repair_redacted_subscriptions.py": "87f02e30369843af7417307aba4661e2635abaa552f190a2bd2366a6f3b131ec",
+          "backfill_core_subscription_links.py": "ef40229c29b56df10c6296c3ba22423196dbe82d7062c4fd18830f1596428392",
+          "service.py": "dc4e170b6f822d40bc687ce644e9d0e7175f8b9a7f8291fc9f5c3274300e8ef6",
+          "plans.py": "d59254f662a4387d52b9030c66dad72229b126ebec535507db7fc2216f4fc99b",
+          "core_client.py": "2621f6559bfc5cfbe97c9288d18163eacafe3671e1c0584aa027e273ae3dd334",
+          "database.py": "eff79d6bf59d04428e53369ce70b74d633758a0d137308ff9aa737af45e6d66c",
+          "app.py": "0c06d4fb170db36224d3addf8b832fd96277174b81d7a16d5d3968eda2af91aa",
+          "config.py": "495f4e4ac86de5119e040b649f7f204188d22143c8be6a554a8e1aca1bd880ef",
+          "schemas.py": "6ba271e6effe17c98f787b8cb8e2b8ac5827439ece4a2a4c16904340fc2e91eb",
+          "__init__.py": "d31c112aeca58d4adf654047f72531012294caeef3bbf8fc30590cfc60f554e7",
+          "provider.py": "b4a9e69fa3dc1ebe4a05fc7478708e4bfd0e6cd44fe4fd3335b8fa47f24e19b2",
+          "main.py": "07e8e941cf82e185de0f5047216a76639456fa2f1c5a4b88afa30d5827c495d0",
+          "models.py": "b7b08212c112bf6c72dcb840b464079c35929ef89b4c19c25e75a501f602c2f2"
+        },
+        "patch": null,
+        "structural_differences_from_base": []
+      },
+      {
+        "container": "balagan-stuff-core-1",
+        "image": "balagan-a02-core:20261011",
+        "package": "control_plane",
+        "hashes": {
+          "dispatcher.py": "0b9f97c17e2f207751ed6a38fd8aa9f3f0ca1aebdd1aae909038a8fd701f4a90",
+          "messages.py": "210482925328ea8fda7482ce8818929dcf4875aa8c57f40db7c8ea8537d1c97c",
+          "database.py": "ab19fcc00c16274f1a8dc1b6d237f7d7ff75a1330b24a7088bb92b991b794f61",
+          "app.py": "d3a8784fe405b7d0aa01e0ef96908083eea6f3806f7168195409913d3b212e05",
+          "config.py": "437d09eaa0f9652898f705ff060cd28b944ff53585a2206cdd31352fd9a899dc",
+          "schemas.py": "e49c9da6f3a38d287a27cd3f44e12c81d18fa56ce439e36518d30b2605e27591",
+          "services.py": "b815d80d97442f47e0a89627ff0c50a2e6daf49c99e0ee8d1061a73db4b342c8",
+          "__init__.py": "7cc8cc745eda691ac947d426c48df01a4eec6105ab20e1b4080c17ceba49c440",
+          "workers.py": "3e003493b56ac66cc630e3e60b82d395d26a0a8ba34a8c12a6063fa48994ab44",
+          "subscription_replica.py": "79c0fa02d726766b6d6190f01c57833830d88e2942a016b5ce9c6bb6b7b531c1",
+          "api.py": "d091e4c1fdab54f712d4eec1173c2ca3810a2b3b5f9dcf4a51c55b984a3e6de8",
+          "gateway.py": "28fbfaffe7f22593d4dc2467962d736fc5d0eb004da8a8412549c0b524ef2a94",
+          "subscription_presentation.py": "e95698c91ba0a0e7445aaf55c9283c50834058bfbd4557e8bbd3a6863ecf36ee",
+          "crypto.py": "0c9e0eed1c01f1e60d0067907c8a0867302086560efc503ccaf0814b30c79549",
+          "refresh_jobs.py": "1b56735996723c12f05ebbfda961ec6203a1ff66466525c024f7538e05481302",
+          "main.py": "3fcd74e398cdabc1c3d6a4234521d965d2b008fa6882f85de836d526014904d1",
+          "enrollment.py": "151c59a5092b9bf27603bb32c13d4ca1562ff91d6c4a263daf9e058f540b1153",
+          "models.py": "ce7f45a4c539e269431948fde93305e93f7cef9227b495538bf7b5677754a903",
+          "delivery.py": "ca4f8ce86c71904be396bd081e1b0d5415c5ae45eb6111643ae9118094a3e5f7"
+        },
+        "patch": null,
+        "structural_differences_from_base": []
+      },
+      {
+        "container": "balagan-stuff-family_bot-1",
+        "image": "balagan-family-bot:e278f7b",
+        "package": "family_bot",
+        "hashes": {
+          "core_client.py": "79da263be9a2d6e83d0a674df7fd90d061e12d3951f7969270599ec62a2d994b",
+          "config.py": "3fc2e217442bbce17c205a8f330a99a650ad6948094d56be34158f2502558331",
+          "__init__.py": "0935bdd031a5478acaf2d52a2316ba2787abd85e5cc858228793d7b311fc1215",
+          "chat_ui.py": "e4ed91902742741fc05ba856d1273e4ae2fc0bfd33be5423e0198eae987c94fd",
+          "main.py": "28007e8312cdf9561dc518f825505a3a9cf960bda7980b2ee0ffd45a4f25a9b7"
+        },
+        "patch": null,
+        "structural_differences_from_base": []
+      },
+      {
+        "container": "balagan-stuff-telegram_bot-1",
+        "image": "balagan-refresh-telegram-bot:ae8caef",
+        "package": "balagan_bot",
+        "hashes": {
+          "billing_client.py": "fb75e57ed632ec4a0d7ada47a3b102bc1c937443db85c9b8d2d818102edd60d1",
+          "config.py": "3e2af51983c090ddbf40e6a422c754d22a927e8cbee7c90422689c6f2eea070f",
+          "keyboards.py": "855831cf43b3e80470162bdcfa673eda7d08afcc946387e35b4699c760710e35",
+          "__init__.py": "337d123efc0e419e503b96cbaf1b914c9a2fc770a6da76e96bddfba3dd3ed076",
+          "texts.py": "a78c0cee9ccee8ccb0afc30b50c28dca0078079413a7b27e0e10b529f65247f8",
+          "dashboard.py": "88c9575c2365cdcbd23ffc45640ad0ac49c5153e952a2c65908d5f67f4c615d0",
+          "handlers.py": "decbb163873616dd8f7d419c8e5afb3d01fb3b3229a636f548dff72ec2628982",
+          "main.py": "1b7d5a27051f5efb7f81b0fe95aa5fcb2fbb93e645857c2c808f9c2d5620c304"
+        },
+        "patch": null,
+        "structural_differences_from_base": []
+      }
+    ],
+    "nl": [
+      {
+        "container": "node-node_agent-1",
+        "image": "balagan-a02-node:20261011-v2",
+        "package": "node_agent",
+        "hashes": {
+          "descriptors.py": "f3ffea33cd1232f195aad36fd7d5312bcc4b7da73f085d40048e698fd6d8e362",
+          "identity.py": "d2dc781546add7fa0d982533cbf126307dc094b90a51e4fdf35cbce09257397a",
+          "service.py": "dfd897277350bd1027d1a0d56da3921dde1ec4fcabcdf26a7ecd57ef773737c6",
+          "messages.py": "3eff919de08d634ec75c168f027c7cfa204a37f26f881279b39b416f2b155295",
+          "watcher.py": "6241a100d325bf31326a907215931356f1bd9e9a607755c7459a6fc922ab7470",
+          "adapters.py": "07490eed8b7d6d0ab4d18b5f3c6fe77e0ada9ccdf0f72edd3130438a5e19fb07",
+          "config.py": "6b2ead518c2881a1fdec23ea648f7431b944fd2d9fcc48c94d7ed3e77bb396bb",
+          "__init__.py": "e967a3fb189f81be7a83f5669e16bca5b350abe288adb684afd552f64b01d464",
+          "control.py": "5955a664b594f29a8f9454a2e6e9820851db79775090bdb29dfc0857e6e5106e",
+          "enrollment.py": "5a939912316cba94d20fed0c0ab74301b94b9f14b7bba0689ecc1bb8584fb18e",
+          "journal.py": "b72d63a8b4b9058cb5cce46799a9d8acfee07c5e41e05ced55ef446a987f52f1",
+          "cli.py": "b1a38da8f3a79aaf010e463e6d1b49fe09398eaf0d545b56951e6117265813e7",
+          "schemas/__init__.py": "32d5ed0687dbfcdf63d65a40c88f919e194db9aa3db2c37d9fe2a2aee0a0a467"
+        },
+        "patch": "nl-node-node_agent-1-node_agent.patch",
+        "structural_differences_from_base": [
+          "cli.py",
+          "control.py",
+          "journal.py",
+          "service.py",
+          "subscription_edge.py"
+        ]
+      },
+      {
+        "container": "node-vpn_agent_xhttp_cdn-1",
+        "image": "balagan-vpn-agent:local",
+        "package": "vpn_agent",
+        "hashes": {
+          "auth.py": "8d6c10578dcc4ef4350098cd9fe8c09f888c45889f435a096ad8e2c0526808b1",
+          "config.py": "962203e47aba42ec9eb71b4b76a82dd0f42e35efd3ed24f3c14217b6c0794e22",
+          "uri_builder.py": "4936b12100a1669390350db83ba05a486ec40625bbc12edb6a2f40216ed8546c",
+          "__init__.py": "91447944015cec709e8aa7655f7e9d64e1e4508e7023a57fe3746911c0fc6fed",
+          "backend_client.py": "5f7bca09e7ba340f6bc4eebef8784193d01443dc13596d5cffcc11d6bb4761f6",
+          "api.py": "1c9b9b4b663730633eebd562fbbc12fc508d864cbf8da4c867309ca6a40de3de",
+          "xui_client.py": "8cbd443bf8ef0dbc69856dbfa5a401116b336db3fa414661758f30c09df90805",
+          "cli.py": "88ddc88ff012d3cf6073a1181d3511fdaaf0303656cad6a6610ecfab8a3e5f23"
+        },
+        "patch": null,
+        "structural_differences_from_base": []
+      },
+      {
+        "container": "node-vpn_agent_vless_tcp-1",
+        "image": "b1d67cbd3053",
+        "package": "vpn_agent",
+        "hashes": {
+          "auth.py": "8d6c10578dcc4ef4350098cd9fe8c09f888c45889f435a096ad8e2c0526808b1",
+          "config.py": "962203e47aba42ec9eb71b4b76a82dd0f42e35efd3ed24f3c14217b6c0794e22",
+          "uri_builder.py": "4936b12100a1669390350db83ba05a486ec40625bbc12edb6a2f40216ed8546c",
+          "__init__.py": "91447944015cec709e8aa7655f7e9d64e1e4508e7023a57fe3746911c0fc6fed",
+          "backend_client.py": "5f7bca09e7ba340f6bc4eebef8784193d01443dc13596d5cffcc11d6bb4761f6",
+          "api.py": "1c9b9b4b663730633eebd562fbbc12fc508d864cbf8da4c867309ca6a40de3de",
+          "xui_client.py": "3dc79700fe95b11c19492ca3b946d102ef9d529b1c7f2ccbec7917870bc83401",
+          "cli.py": "88ddc88ff012d3cf6073a1181d3511fdaaf0303656cad6a6610ecfab8a3e5f23"
+        },
+        "patch": "nl-node-vpn_agent_vless_tcp-1-vpn_agent.patch",
+        "structural_differences_from_base": [
+          "xui_client.py"
+        ]
+      },
+      {
+        "container": "node-vpn_agent_xhttp_direct-1",
+        "image": "b1d67cbd3053",
+        "package": "vpn_agent",
+        "hashes": {
+          "auth.py": "8d6c10578dcc4ef4350098cd9fe8c09f888c45889f435a096ad8e2c0526808b1",
+          "config.py": "962203e47aba42ec9eb71b4b76a82dd0f42e35efd3ed24f3c14217b6c0794e22",
+          "uri_builder.py": "4936b12100a1669390350db83ba05a486ec40625bbc12edb6a2f40216ed8546c",
+          "__init__.py": "91447944015cec709e8aa7655f7e9d64e1e4508e7023a57fe3746911c0fc6fed",
+          "backend_client.py": "5f7bca09e7ba340f6bc4eebef8784193d01443dc13596d5cffcc11d6bb4761f6",
+          "api.py": "1c9b9b4b663730633eebd562fbbc12fc508d864cbf8da4c867309ca6a40de3de",
+          "xui_client.py": "3dc79700fe95b11c19492ca3b946d102ef9d529b1c7f2ccbec7917870bc83401",
+          "cli.py": "88ddc88ff012d3cf6073a1181d3511fdaaf0303656cad6a6610ecfab8a3e5f23"
+        },
+        "patch": "nl-node-vpn_agent_xhttp_direct-1-vpn_agent.patch",
+        "structural_differences_from_base": [
+          "xui_client.py"
+        ]
+      },
+      {
+        "container": "node-vpn_agent_hysteria2-1",
+        "image": "b1d67cbd3053",
+        "package": "vpn_agent",
+        "hashes": {
+          "auth.py": "8d6c10578dcc4ef4350098cd9fe8c09f888c45889f435a096ad8e2c0526808b1",
+          "config.py": "962203e47aba42ec9eb71b4b76a82dd0f42e35efd3ed24f3c14217b6c0794e22",
+          "uri_builder.py": "4936b12100a1669390350db83ba05a486ec40625bbc12edb6a2f40216ed8546c",
+          "__init__.py": "91447944015cec709e8aa7655f7e9d64e1e4508e7023a57fe3746911c0fc6fed",
+          "backend_client.py": "5f7bca09e7ba340f6bc4eebef8784193d01443dc13596d5cffcc11d6bb4761f6",
+          "api.py": "1c9b9b4b663730633eebd562fbbc12fc508d864cbf8da4c867309ca6a40de3de",
+          "xui_client.py": "3dc79700fe95b11c19492ca3b946d102ef9d529b1c7f2ccbec7917870bc83401",
+          "cli.py": "88ddc88ff012d3cf6073a1181d3511fdaaf0303656cad6a6610ecfab8a3e5f23"
+        },
+        "patch": "nl-node-vpn_agent_hysteria2-1-vpn_agent.patch",
+        "structural_differences_from_base": [
+          "xui_client.py"
+        ]
+      },
+      {
+        "container": "node-vpn_agent_trojan_grpc-1",
+        "image": "b1d67cbd3053",
+        "package": "vpn_agent",
+        "hashes": {
+          "auth.py": "8d6c10578dcc4ef4350098cd9fe8c09f888c45889f435a096ad8e2c0526808b1",
+          "config.py": "962203e47aba42ec9eb71b4b76a82dd0f42e35efd3ed24f3c14217b6c0794e22",
+          "uri_builder.py": "4936b12100a1669390350db83ba05a486ec40625bbc12edb6a2f40216ed8546c",
+          "__init__.py": "91447944015cec709e8aa7655f7e9d64e1e4508e7023a57fe3746911c0fc6fed",
+          "backend_client.py": "5f7bca09e7ba340f6bc4eebef8784193d01443dc13596d5cffcc11d6bb4761f6",
+          "api.py": "1c9b9b4b663730633eebd562fbbc12fc508d864cbf8da4c867309ca6a40de3de",
+          "xui_client.py": "3dc79700fe95b11c19492ca3b946d102ef9d529b1c7f2ccbec7917870bc83401",
+          "cli.py": "88ddc88ff012d3cf6073a1181d3511fdaaf0303656cad6a6610ecfab8a3e5f23"
+        },
+        "patch": "nl-node-vpn_agent_trojan_grpc-1-vpn_agent.patch",
+        "structural_differences_from_base": [
+          "xui_client.py"
+        ]
+      },
+      {
+        "container": "node-vpn_agent_grpc-1",
+        "image": "b1d67cbd3053",
+        "package": "vpn_agent",
+        "hashes": {
+          "auth.py": "8d6c10578dcc4ef4350098cd9fe8c09f888c45889f435a096ad8e2c0526808b1",
+          "config.py": "962203e47aba42ec9eb71b4b76a82dd0f42e35efd3ed24f3c14217b6c0794e22",
+          "uri_builder.py": "4936b12100a1669390350db83ba05a486ec40625bbc12edb6a2f40216ed8546c",
+          "__init__.py": "91447944015cec709e8aa7655f7e9d64e1e4508e7023a57fe3746911c0fc6fed",
+          "backend_client.py": "5f7bca09e7ba340f6bc4eebef8784193d01443dc13596d5cffcc11d6bb4761f6",
+          "api.py": "1c9b9b4b663730633eebd562fbbc12fc508d864cbf8da4c867309ca6a40de3de",
+          "xui_client.py": "3dc79700fe95b11c19492ca3b946d102ef9d529b1c7f2ccbec7917870bc83401",
+          "cli.py": "88ddc88ff012d3cf6073a1181d3511fdaaf0303656cad6a6610ecfab8a3e5f23"
+        },
+        "patch": "nl-node-vpn_agent_grpc-1-vpn_agent.patch",
+        "structural_differences_from_base": [
+          "xui_client.py"
+        ]
+      }
+    ],
+    "uk": [
+      {
+        "container": "node-node_agent-1",
+        "image": "balagan-a02-node:20261011-v2",
+        "package": "node_agent",
+        "hashes": {
+          "journal.py": "2c3edd4ef9738c06c22c899368ca12b78b3024b8998cb50fb971214be4a92bcf",
+          "config.py": "6b2ead518c2881a1fdec23ea648f7431b944fd2d9fcc48c94d7ed3e77bb396bb",
+          "control.py": "5955a664b594f29a8f9454a2e6e9820851db79775090bdb29dfc0857e6e5106e",
+          "adapters.py": "07490eed8b7d6d0ab4d18b5f3c6fe77e0ada9ccdf0f72edd3130438a5e19fb07",
+          "messages.py": "3eff919de08d634ec75c168f027c7cfa204a37f26f881279b39b416f2b155295",
+          "enrollment.py": "5a939912316cba94d20fed0c0ab74301b94b9f14b7bba0689ecc1bb8584fb18e",
+          "descriptors.py": "f3ffea33cd1232f195aad36fd7d5312bcc4b7da73f085d40048e698fd6d8e362",
+          "watcher.py": "6241a100d325bf31326a907215931356f1bd9e9a607755c7459a6fc922ab7470",
+          "identity.py": "d2dc781546add7fa0d982533cbf126307dc094b90a51e4fdf35cbce09257397a",
+          "service.py": "2da7c3207c7c05627d4c26fa391582447b47c2996d6f3401d9d51fca812f09eb",
+          "__init__.py": "e967a3fb189f81be7a83f5669e16bca5b350abe288adb684afd552f64b01d464",
+          "cli.py": "b1a38da8f3a79aaf010e463e6d1b49fe09398eaf0d545b56951e6117265813e7",
+          "schemas/__init__.py": "32d5ed0687dbfcdf63d65a40c88f919e194db9aa3db2c37d9fe2a2aee0a0a467"
+        },
+        "patch": "uk-node-node_agent-1-node_agent.patch",
+        "structural_differences_from_base": [
+          "cli.py",
+          "control.py",
+          "journal.py",
+          "service.py",
+          "subscription_edge.py"
+        ]
+      },
+      {
+        "container": "node-vpn_agent_xhttp_cdn-1",
+        "image": "balagan-vpn-agent:local",
+        "package": "vpn_agent",
+        "hashes": {
+          "config.py": "90f4455b9ccd71ed72f9d15950a0362492061dc49a16c64f1ff368e58f24582c",
+          "backend_client.py": "5f7bca09e7ba340f6bc4eebef8784193d01443dc13596d5cffcc11d6bb4761f6",
+          "xui_client.py": "8cbd443bf8ef0dbc69856dbfa5a401116b336db3fa414661758f30c09df90805",
+          "auth.py": "8d6c10578dcc4ef4350098cd9fe8c09f888c45889f435a096ad8e2c0526808b1",
+          "uri_builder.py": "c63b7a3725ece5ffdec4724f8dfffa3e195dde7959ff71cb10a8d0c99195eeb7",
+          "api.py": "1c9b9b4b663730633eebd562fbbc12fc508d864cbf8da4c867309ca6a40de3de",
+          "__init__.py": "91447944015cec709e8aa7655f7e9d64e1e4508e7023a57fe3746911c0fc6fed",
+          "cli.py": "88ddc88ff012d3cf6073a1181d3511fdaaf0303656cad6a6610ecfab8a3e5f23"
+        },
+        "patch": "uk-node-vpn_agent_xhttp_cdn-1-vpn_agent.patch",
+        "structural_differences_from_base": [
+          "config.py",
+          "uri_builder.py"
+        ]
+      },
+      {
+        "container": "node-vpn_agent_websocket_cdn-1",
+        "image": "dff4810ec935",
+        "package": "vpn_agent",
+        "hashes": {
+          "config.py": "90f4455b9ccd71ed72f9d15950a0362492061dc49a16c64f1ff368e58f24582c",
+          "backend_client.py": "5f7bca09e7ba340f6bc4eebef8784193d01443dc13596d5cffcc11d6bb4761f6",
+          "xui_client.py": "8cbd443bf8ef0dbc69856dbfa5a401116b336db3fa414661758f30c09df90805",
+          "auth.py": "8d6c10578dcc4ef4350098cd9fe8c09f888c45889f435a096ad8e2c0526808b1",
+          "uri_builder.py": "c63b7a3725ece5ffdec4724f8dfffa3e195dde7959ff71cb10a8d0c99195eeb7",
+          "api.py": "1c9b9b4b663730633eebd562fbbc12fc508d864cbf8da4c867309ca6a40de3de",
+          "__init__.py": "91447944015cec709e8aa7655f7e9d64e1e4508e7023a57fe3746911c0fc6fed",
+          "cli.py": "88ddc88ff012d3cf6073a1181d3511fdaaf0303656cad6a6610ecfab8a3e5f23"
+        },
+        "patch": "uk-node-vpn_agent_websocket_cdn-1-vpn_agent.patch",
+        "structural_differences_from_base": [
+          "config.py",
+          "uri_builder.py"
+        ]
+      }
+    ],
+    "msk": [
+      {
+        "container": "node-node_agent-1",
+        "image": "balagan-a02-node:20261011-v2",
+        "package": "node_agent",
+        "hashes": {
+          "subscription_edge.py": "d59d9a2daeab2c1de755f6aa0ef7980f739d07a0686bcbe7d0237e89719c371d",
+          "watcher.py": "6241a100d325bf31326a907215931356f1bd9e9a607755c7459a6fc922ab7470",
+          "config.py": "6b2ead518c2881a1fdec23ea648f7431b944fd2d9fcc48c94d7ed3e77bb396bb",
+          "__init__.py": "e967a3fb189f81be7a83f5669e16bca5b350abe288adb684afd552f64b01d464",
+          "identity.py": "d2dc781546add7fa0d982533cbf126307dc094b90a51e4fdf35cbce09257397a",
+          "adapters.py": "07490eed8b7d6d0ab4d18b5f3c6fe77e0ada9ccdf0f72edd3130438a5e19fb07",
+          "control.py": "d14587893cac8708cee3ae6b4de53ca5bbd843b615f2b57cb353cd2c60198f2d",
+          "journal.py": "ef83f4700f92940a2660e660e5e9bdaafcd2ca2c0692fd64cd26b7c55d1a7677",
+          "descriptors.py": "f3ffea33cd1232f195aad36fd7d5312bcc4b7da73f085d40048e698fd6d8e362",
+          "service.py": "e8a64dc3dc78bfa32152cc24e7681fa1d3296f86ad6e6f0d933db8bc43d8599d",
+          "cli.py": "6ad7918fd810dfa2586f924402fc68d635071eb16c68f030c55c0e46b05cb653",
+          "enrollment.py": "5a939912316cba94d20fed0c0ab74301b94b9f14b7bba0689ecc1bb8584fb18e",
+          "messages.py": "3eff919de08d634ec75c168f027c7cfa204a37f26f881279b39b416f2b155295",
+          "schemas/__init__.py": "32d5ed0687dbfcdf63d65a40c88f919e194db9aa3db2c37d9fe2a2aee0a0a467"
+        },
+        "patch": "msk-node-node_agent-1-node_agent.patch",
+        "structural_differences_from_base": []
+      }
+    ]
+  }
+}

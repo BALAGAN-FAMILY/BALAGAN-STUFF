@@ -5,6 +5,7 @@ Revises: 0005
 """
 
 from collections.abc import Sequence
+from pathlib import Path
 
 import sqlalchemy as sa
 from alembic import op
@@ -20,13 +21,25 @@ def upgrade() -> None:
     tables = set(sa.inspect(bind).get_table_names())
     for table in tables.intersection(
         {
-            "users", "subscriptions", "idempotency_records", "nodes",
-            "node_credentials", "enrollment_tokens", "inbound_instances",
-            "user_assignments", "client_configs", "commands", "command_outbox",
-            "node_reports", "traffic_counters", "audit_log",
+            "users",
+            "subscriptions",
+            "idempotency_records",
+            "nodes",
+            "node_credentials",
+            "enrollment_tokens",
+            "inbound_instances",
+            "user_assignments",
+            "client_configs",
+            "commands",
+            "command_outbox",
+            "node_reports",
+            "traffic_counters",
+            "audit_log",
         }
     ):
-        if bind.execute(sa.text(f"SELECT 1 FROM {table} LIMIT 1")).first():
+        if bind.execute(
+            sa.select(sa.literal(1)).select_from(sa.table(table)).limit(1)
+        ).first():
             raise RuntimeError(
                 f"0006 requires an empty {table} table to rebuild UUID ids"
             )
@@ -45,10 +58,8 @@ def upgrade() -> None:
         op.drop_table("audit_log")
         op.drop_table("nodes")
         op.drop_table("users")
-    from control_plane import models  # noqa: F401
-    from control_plane.database import Base
-
-    Base.metadata.create_all(bind=bind)
+    snapshot = Path(__file__).parents[1] / "snapshots" / "core_0006.sql"
+    op.execute(sa.text(snapshot.read_text(encoding="utf-8")))
 
 
 def downgrade() -> None:

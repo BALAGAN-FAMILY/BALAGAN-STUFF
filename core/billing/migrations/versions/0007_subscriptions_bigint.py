@@ -5,6 +5,7 @@ Revises: billing_0006
 """
 
 from collections.abc import Sequence
+from pathlib import Path
 
 import sqlalchemy as sa
 from alembic import op
@@ -24,7 +25,9 @@ def upgrade() -> None:
             "subscriptions",
             sa.Column("id", sa.BigInteger(), primary_key=True, autoincrement=True),
             sa.Column("telegram_id", sa.BigInteger(), nullable=False),
-            sa.Column("status", sa.String(16), nullable=False, server_default="pending"),
+            sa.Column(
+                "status", sa.String(16), nullable=False, server_default="pending"
+            ),
             sa.Column("plan_code", sa.String(16), nullable=False),
             sa.Column("subscription_url", sa.Text()),
             sa.Column("issued_at", sa.DateTime(timezone=True)),
@@ -34,22 +37,42 @@ def upgrade() -> None:
             sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
             sa.ForeignKeyConstraint(["plan_code"], ["plans.code"], ondelete="RESTRICT"),
         )
-        op.create_index("ix_subscriptions_telegram_id", "subscriptions", ["telegram_id"])
+        op.create_index(
+            "ix_subscriptions_telegram_id", "subscriptions", ["telegram_id"]
+        )
+        tables.add("subscriptions")
 
     # Existing UUID rows cannot be converted without a user-approved data mapping.
     # Refuse that unsafe migration; local development can recreate the empty volume.
     for table in (
-        "customers", "orders", "payment_events", "notifications", "partners",
-        "plans", "provision_jobs", "subscriptions",
+        "customers",
+        "orders",
+        "payment_events",
+        "notifications",
+        "partners",
+        "plans",
+        "provision_jobs",
+        "subscriptions",
     ):
-        if table in tables and bind.execute(sa.text(f"SELECT 1 FROM {table} LIMIT 1")).first():
+        if (
+            table in tables
+            and bind.execute(
+                sa.select(sa.literal(1)).select_from(sa.table(table)).limit(1)
+            ).first()
+        ):
             raise RuntimeError(
                 f"billing_0007 requires an empty {table} table to rebuild UUID ids"
             )
 
     for table in (
-        "notifications", "payment_events", "provision_jobs", "orders",
-        "subscriptions", "customers", "partners", "plans",
+        "notifications",
+        "payment_events",
+        "provision_jobs",
+        "orders",
+        "subscriptions",
+        "customers",
+        "partners",
+        "plans",
     ):
         if table not in tables:
             continue
@@ -57,10 +80,8 @@ def upgrade() -> None:
     if "admin_actions" in tables:
         op.drop_table("admin_actions")
 
-    from billing import models  # noqa: F401
-    from billing.database import Base
-
-    Base.metadata.create_all(bind=bind)
+    snapshot = Path(__file__).parents[1] / "snapshots" / "billing_0007.sql"
+    op.execute(sa.text(snapshot.read_text(encoding="utf-8")))
 
 
 def downgrade() -> None:

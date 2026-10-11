@@ -11,6 +11,8 @@
 *.dump
 *.sql
 !infra/postgres/init.sql
+!core/control-plane/migrations/snapshots/*.sql
+!core/billing/migrations/snapshots/*.sql
 
 # === Python ===
 __pycache__/

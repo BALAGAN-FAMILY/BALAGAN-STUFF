@@ -10,11 +10,46 @@ from vpn_agent.config import (
     InboundConfig,
     RealityParams,
     TlsParams,
+    WebSocketParams,
     XHttpParams,
 )
 from vpn_agent.uri_builder import UnsupportedNetworkError, build_client_uri
 
 UUID = "550e8400-e29b-41d4-a716-446655440000"
+
+
+def test_websocket_tls_uri_preserves_uk_runtime_support():
+    inbound = InboundConfig(
+        id=6,
+        protocol="vless",
+        listen=Endpoint(host="127.0.0.1", port=8004),
+        public=Endpoint(host="cdn.example", port=443),
+        network="ws",
+        security="tls",
+        websocket=WebSocketParams(path="/vpn stream", host="origin.example"),
+        tls=TlsParams(sni="cdn.example"),
+    )
+    parsed = urlparse(build_client_uri(UUID, "uk-ws", inbound))
+    query = parse_qs(parsed.query)
+    assert parsed.hostname == "cdn.example"
+    assert query["type"] == ["ws"]
+    assert query["host"] == ["origin.example"]
+    assert query["path"] == ["/vpn stream"]
+    assert query["security"] == ["tls"]
+    assert query["sni"] == ["cdn.example"]
+
+
+def test_websocket_requires_parameters():
+    inbound = InboundConfig(
+        id=6,
+        protocol="vless",
+        listen=Endpoint(host="127.0.0.1", port=8004),
+        public=Endpoint(host="cdn.example", port=443),
+        network="ws",
+        security="tls",
+    )
+    with pytest.raises(UnsupportedNetworkError):
+        build_client_uri(UUID, "uk-ws", inbound)
 
 
 def test_reality_uri():

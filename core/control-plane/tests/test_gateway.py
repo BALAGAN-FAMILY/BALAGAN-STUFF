@@ -85,6 +85,21 @@ def test_node_initiated_stream_negotiates_and_persists_capabilities(
 
     monkeypatch.setattr(CoreService, "update_capabilities", record_capabilities)
     app = create_app(settings, engine=engine)
+    closing = threading.Event()
+    disconnected = threading.Event()
+    session_class = app.state.session_factory.class_
+    original_commit = session_class.commit
+
+    def record_disconnect_commit(session):
+        is_disconnect = closing.is_set() and any(
+            isinstance(value, Node) and value.connected is False
+            for value in session.identity_map.values()
+        )
+        original_commit(session)
+        if is_disconnect:
+            disconnected.set()
+
+    monkeypatch.setattr(session_class, "commit", record_disconnect_commit)
     with TestClient(app) as client:
         response = client.post(
             "/api/v1/nodes",
@@ -120,6 +135,11 @@ def test_node_initiated_stream_negotiates_and_persists_capabilities(
                 )
             )
             assert completed.wait(timeout=2)
+            # Keep the TestClient portal alive until the async disconnect's
+            # database commit finishes; context exit otherwise cancels it.
+            closing.set()
+            websocket.close()
+            assert disconnected.wait(timeout=2)
 
     with app.state.session_factory() as session:
         stored_node = session.get(Node, node["id"])

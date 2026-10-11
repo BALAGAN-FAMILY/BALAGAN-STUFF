@@ -192,6 +192,12 @@ class XHttpParams:
 
 
 @dataclass(frozen=True)
+class WebSocketParams:
+    path: str
+    host: str | None = None
+
+
+@dataclass(frozen=True)
 class GrpcParams:
     service_name: str
     multi_mode: bool = False
@@ -234,6 +240,7 @@ class InboundConfig:
     security: str
     reality: RealityParams | None = None
     xhttp: XHttpParams | None = None
+    websocket: WebSocketParams | None = None
     grpc: GrpcParams | None = None
     hysteria: HysteriaParams | None = None
     tls: TlsParams | None = None
@@ -326,6 +333,14 @@ class InboundConfig:
                 ),
             )
 
+        websocket = None
+        if "websocket" in inbound:
+            ws = inbound["websocket"]
+            websocket = WebSocketParams(
+                path=_require_str(ws, "path", path, prefix="inbound.websocket."),
+                host=_optional_str(ws, "host", path, prefix="inbound.websocket."),
+            )
+
         grpc = None
         if "grpc" in inbound:
             g = inbound["grpc"]
@@ -398,6 +413,10 @@ class InboundConfig:
 
         if network == "xhttp" and xhttp is None:
             raise ConfigError(f"{path}: network=xhttp требует секцию inbound.xhttp")
+        if network == "ws" and websocket is None:
+            raise ConfigError(
+                f"{path}: network=ws требует секцию inbound.websocket"
+            )
         if network == "grpc" and grpc is None:
             raise ConfigError(f"{path}: network=grpc требует секцию inbound.grpc")
         if network == "hysteria" and hysteria is None:
@@ -416,6 +435,7 @@ class InboundConfig:
             security=security,
             reality=reality,
             xhttp=xhttp,
+            websocket=websocket,
             grpc=grpc,
             hysteria=hysteria,
             tls=tls,
