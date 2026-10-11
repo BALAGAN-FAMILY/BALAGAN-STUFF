@@ -1,1 +1,1 @@
-release/runtime-variants/**/*.patch -whitespace
+release/runtime-variants/**/*.patch text eol=lf -whitespace
