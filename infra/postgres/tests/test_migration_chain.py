@@ -81,6 +81,12 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                     )
                 else:
                     conn.execute(
+                        "INSERT INTO plans (code, display_name, access_tier, "
+                        "duration_days, price_rubles, sort_order, active) VALUES "
+                        "('reg_m1', 'Legacy regions', 'regions', 30, 300, 1, true) "
+                        "ON CONFLICT (code) DO NOTHING"
+                    )
+                    conn.execute(
                         "INSERT INTO subscriptions "
                         "(telegram_id, status, plan_code, issued_by, "
                         "created_at, updated_at) VALUES "
