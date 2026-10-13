@@ -3,8 +3,10 @@
 ## Допуск устройств в актуальном Core control-plane
 
 Публичные `GET /subscription/{token}` и `/subscriptions/{token}` требуют
-`X-HWID`. Core атомарно допускает первые три различных HWID одной подписки;
-четвёртый ставит постоянный `device_blocked_at` и команды `user.disable`.
+`X-HWID`. Core атомарно допускает столько различных HWID, сколько записано в
+`subscriptions.device_limit` (2/5/10 для новой покупки, 5 для старой, 3 для
+family). Первый сверх лимита ставит постоянный `device_blocked_at` и команды
+`user.disable`.
 На msk1 тот же допуск запрашивается Node Agent по mTLS WSS перед выдачей
 локальной реплики. Без Core/WSS ответ `503`, без HWID — `428`.
 `POST /api/v1/subscriptions/{id}/unblock-devices` с `X-Admin-Key` и
@@ -12,6 +14,15 @@
 HWID очищается. `GET /api/v1/subscriptions/{id}` показывает
 `device_blocked_at` и `device_count` без самих идентификаторов. Обычное
 включение, продление и refresh блок не снимают.
+
+Billing отдаёт 18 новых планов с `device_limit` и привязывает платное продление
+к конкретному `subscription_id`: `POST /api/v1/orders/renewal` и
+`GET /api/v1/customers/{telegram_id}/subscriptions/{subscription_id}/renewal-plans`.
+Старый тариф продлевается по прежней цене только для помеченной
+`legacy_pricing` подписки, всегда с лимитом 5. Новые подписки сохраняют при
+продлении выбранные 2/5/10 устройств. Список подписок Billing дополняется
+`device_count` и `device_blocked` из пакетного защищённого Core API
+`POST /api/v1/subscriptions/device-usage`; при сбое Core счётчик неизвестен.
 
 
 ## Административный refresh актуального Core

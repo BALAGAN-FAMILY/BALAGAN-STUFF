@@ -18,6 +18,7 @@ class Plan:
     duration_days: int
     price_rubles: int
     access_tier: str = "regions"
+    device_limit: int = 5
     discounted_price_rubles: int | None = None
     discount_percent: int | None = None
 
@@ -169,6 +170,32 @@ class BillingClient:
             "/api/v1/orders",
             json={
                 "telegram_id": telegram_id,
+                "plan_code": plan_code,
+                "idempotency_key": idempotency_key,
+            },
+        )
+
+    async def renewal_plans(self, telegram_id: int, subscription_id: int) -> list[Plan]:
+        data = await self._request(
+            "GET",
+            f"/api/v1/customers/{telegram_id}/subscriptions/"
+            f"{subscription_id}/renewal-plans",
+        )
+        return [Plan(**item) for item in data]
+
+    async def create_renewal_order(
+        self,
+        telegram_id: int,
+        subscription_id: int,
+        plan_code: str,
+        idempotency_key: str,
+    ) -> dict:
+        return await self._request(
+            "POST",
+            "/api/v1/orders/renewal",
+            json={
+                "telegram_id": telegram_id,
+                "subscription_id": subscription_id,
                 "plan_code": plan_code,
                 "idempotency_key": idempotency_key,
             },

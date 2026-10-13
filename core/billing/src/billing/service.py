@@ -181,7 +181,7 @@ class BillingService:
         if previous is not None:
             return previous, self._checkout(previous)
         plan = self.session.scalar(select(Plan).where(Plan.code == plan_code))
-        if plan is None or not plan.active:
+        if plan is None or not plan.active or plan.renewal_only:
             raise BillingError("plan not found")
         self._ensure_tier_can_be_purchased(customer, plan.access_tier)
         base_amount = plan.price_rubles
@@ -213,6 +213,7 @@ class BillingService:
             plan_code=plan.code,
             access_tier=plan.access_tier,
             duration_days=plan.duration_days,
+            device_limit=plan.device_limit,
             amount_rubles=amount,
             base_amount_rubles=base_amount,
             discount_amount_rubles=discount_amount,
@@ -239,7 +240,9 @@ class BillingService:
     def list_plan_prices(self, telegram_id: int | None = None) -> list[dict]:
         plans = list(
             self.session.scalars(
-                select(Plan).where(Plan.active.is_(True)).order_by(Plan.sort_order)
+                select(Plan)
+                .where(Plan.active.is_(True), Plan.renewal_only.is_(False))
+                .order_by(Plan.sort_order)
             )
         )
         customer = None
@@ -265,6 +268,7 @@ class BillingService:
                 "access_tier": plan.access_tier,
                 "duration_days": plan.duration_days,
                 "price_rubles": plan.price_rubles,
+                "device_limit": plan.device_limit,
                 "discounted_price_rubles": None,
                 "discount_percent": None,
             }
@@ -275,6 +279,47 @@ class BillingService:
                 item["discount_percent"] = discount.discount_percent
             result.append(item)
         return result
+
+    def list_renewal_plans(self, telegram_id: int, subscription_id: int) -> list[dict]:
+        subscription = self.session.scalar(
+            select(Subscription).where(
+                Subscription.id == subscription_id,
+                Subscription.telegram_id == telegram_id,
+            )
+        )
+        if subscription is None:
+            raise BillingError("subscription not found")
+        if subscription.status not in {"active", "expired"}:
+            raise BillingError("subscription cannot be renewed")
+        current_plan = self.session.scalar(
+            select(Plan).where(Plan.code == subscription.plan_code)
+        )
+        if current_plan is None:
+            raise BillingError("subscription plan not found")
+        plans = self.session.scalars(
+            select(Plan)
+            .where(
+                Plan.active.is_(True),
+                Plan.access_tier == current_plan.access_tier,
+                Plan.device_limit == subscription.device_limit,
+                Plan.renewal_only.is_(subscription.legacy_pricing),
+                Plan.duration_days.in_([30, 90, 180]),
+            )
+            .order_by(Plan.duration_days)
+        )
+        return [
+            {
+                "code": plan.code,
+                "display_name": plan.display_name,
+                "access_tier": plan.access_tier,
+                "duration_days": plan.duration_days,
+                "price_rubles": plan.price_rubles,
+                "device_limit": plan.device_limit,
+                "discounted_price_rubles": None,
+                "discount_percent": None,
+            }
+            for plan in plans
+        ]
 
     def _checkout(self, order: Order) -> str | None:
         if order.status != "pending":
@@ -412,7 +457,7 @@ class BillingService:
         if previous is not None:
             return previous
         plan = self.session.scalar(select(Plan).where(Plan.code == plan_code))
-        if plan is None or not plan.active:
+        if plan is None or not plan.active or plan.renewal_only:
             raise BillingError("plan not found")
         self._ensure_tier_can_be_purchased(customer, plan.access_tier)
         order = Order(
@@ -421,6 +466,7 @@ class BillingService:
             plan_code=plan.code,
             access_tier=plan.access_tier,
             duration_days=plan.duration_days,
+            device_limit=plan.device_limit,
             amount_rubles=plan.price_rubles,
             base_amount_rubles=plan.price_rubles,
             discount_amount_rubles=0,
@@ -436,12 +482,37 @@ class BillingService:
         )
         return order
 
+    def create_customer_renewal_order(
+        self,
+        telegram_id: int,
+        subscription_id: int,
+        plan_code: str,
+        idempotency_key: str,
+    ) -> tuple[Order, str | None]:
+        order = self._create_renewal_order(
+            telegram_id, subscription_id, plan_code, idempotency_key, admin=False
+        )
+        return order, self._checkout(order)
+
     def create_admin_renewal_order(
         self,
         telegram_id: int,
         subscription_id: int,
         plan_code: str,
         idempotency_key: str,
+    ) -> Order:
+        return self._create_renewal_order(
+            telegram_id, subscription_id, plan_code, idempotency_key, admin=True
+        )
+
+    def _create_renewal_order(
+        self,
+        telegram_id: int,
+        subscription_id: int,
+        plan_code: str,
+        idempotency_key: str,
+        *,
+        admin: bool,
     ) -> Order:
         customer = self.session.scalar(
             select(Customer).where(Customer.telegram_id == telegram_id)
@@ -455,6 +526,11 @@ class BillingService:
             )
         )
         if previous is not None:
+            if (
+                previous.operation != "renew"
+                or previous.subscription_id != subscription_id
+            ):
+                raise BillingError("idempotency key belongs to another operation")
             return previous
         subscription = self.session.scalar(
             select(Subscription)
@@ -481,6 +557,11 @@ class BillingService:
         )
         if current_plan is None or current_plan.access_tier != plan.access_tier:
             raise BillingError("renewal cannot change access tier")
+        if subscription.legacy_pricing:
+            if not plan.renewal_only or plan.device_limit != 5:
+                raise BillingError("legacy renewal requires the old five-device price")
+        elif plan.renewal_only or plan.device_limit != subscription.device_limit:
+            raise BillingError("renewal cannot change device limit")
         reserved_expiries = [
             _aware(value)
             for value in self.session.scalars(
@@ -504,20 +585,24 @@ class BillingService:
             plan_code=plan.code,
             access_tier=plan.access_tier,
             duration_days=plan.duration_days,
+            device_limit=subscription.device_limit,
             amount_rubles=plan.price_rubles,
             base_amount_rubles=plan.price_rubles,
             discount_amount_rubles=0,
-            provider="admin",
+            provider="admin" if admin else self.provider.name,
             provider_payment_id=None,
             target_expires_at=base + timedelta(days=plan.duration_days),
         )
         self.session.add(order)
         self.session.flush()
-        self._mark_paid(
-            order,
-            provider_event_id=f"admin:{order.id}:renewed",
-            event_type="admin.renewed",
-        )
+        if admin:
+            self._mark_paid(
+                order,
+                provider_event_id=f"admin:{order.id}:renewed",
+                event_type="admin.renewed",
+            )
+        else:
+            self.session.commit()
         return order
 
     def _mark_paid(
@@ -553,6 +638,8 @@ class BillingService:
                 telegram_id=customer.telegram_id,
                 status="pending",
                 plan_code=order.plan_code,
+                device_limit=order.device_limit,
+                legacy_pricing=False,
                 issued_by="admin" if order.provider == "admin" else order.provider,
                 expires_at=order.target_expires_at,
             )
@@ -999,11 +1086,14 @@ def process_one_job(session_factory: sessionmaker[Session], core: CoreClient) ->
                     telegram_id=customer.telegram_id,
                     expires_at=effective_target,
                     access_tier=order.access_tier,
+                    device_limit=order.device_limit,
                 )
                 subscription_url = core_user.subscription_url
             if not subscription_url or "<stable-token-redacted>" in subscription_url:
                 raise BillingError("customer subscription URL is unavailable")
             if core_user is not None:
+                if core_user.device_limit != subscription.device_limit:
+                    raise BillingError("Core and Billing device limits differ")
                 subscription.core_subscription_id = core_user.subscription_id
             subscription.expires_at = effective_target
             subscription.subscription_url = subscription_url

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import select
@@ -36,6 +37,36 @@ def test_device_admission_messages_match_control_contract() -> None:
             payload={"decision": "allowed"},
         )
     )
+
+
+@pytest.mark.parametrize("limit", [2, 5, 10])
+def test_purchased_limit_blocks_on_first_excess_hwid(
+    limit, session_factory, settings, engine
+) -> None:
+    service, _, session = seeded_service(session_factory, "test-xhttp")
+    user, token = service.create_user(device_limit=limit)
+    settings = settings.model_copy(
+        update={"subscription_replica_node_name": "test-node"}
+    )
+    assert reconcile_subscriptions(session, service, settings) == 1
+    with TestClient(create_app(settings, engine=engine)) as client:
+        path = f"/subscription/{token}"
+        for index in range(limit):
+            assert (
+                client.get(path, headers={"X-HWID": f"device-{index}"}).status_code
+                == 200
+            )
+        usage = client.post(
+            "/api/v1/subscriptions/device-usage",
+            headers={"X-Admin-Key": "synthetic-admin-key"},
+            json={"subscription_ids": [user.id]},
+        )
+        assert usage.status_code == 200
+        assert usage.json()[0]["device_count"] == limit
+        assert usage.json()[0]["device_limit"] == limit
+        assert client.get(path, headers={"X-HWID": "excess"}).status_code == 423
+        assert client.get(path, headers={"X-HWID": "device-0"}).status_code == 423
+    session.close()
 
 
 def test_fourth_hwid_blocks_every_route_and_survives_renewal(
@@ -242,9 +273,7 @@ def test_replica_node_can_request_admission_over_control_wss(
         assert node.role == "subscription_edge"
         core.update_capabilities(str(node.id), capability_payload("edge-grpc"))
         vpn_node = core.register_node("vpn-node")
-        core.update_capabilities(
-            str(vpn_node.id), capability_payload("vpn-grpc")
-        )
+        core.update_capabilities(str(vpn_node.id), capability_payload("vpn-grpc"))
         user, raw_token = core.create_user()
         node_id = node.id
         user_id = user.id
@@ -292,10 +321,13 @@ def test_replica_node_can_request_admission_over_control_wss(
     with session_factory() as session:
         assert session.get(Subscription, user_id).device_blocked_at is not None
         assert session.scalar(select(Command).where(Command.node_id == node_id)) is None
-        assert session.scalar(
-            select(Command).where(
-                Command.node_id == vpn_node_id,
-                Command.subscription_id == user_id,
-                Command.command_type == "user.disable",
+        assert (
+            session.scalar(
+                select(Command).where(
+                    Command.node_id == vpn_node_id,
+                    Command.subscription_id == user_id,
+                    Command.command_type == "user.disable",
+                )
             )
-        ) is not None
+            is not None
+        )

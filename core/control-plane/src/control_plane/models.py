@@ -80,6 +80,9 @@ class Subscription(TimestampMixin, Base):
             "AND expires_at IS NULL AND access_tier = 'regions')",
             name="ck_subscriptions_family_policy",
         ),
+        CheckConstraint(
+            "device_limit BETWEEN 1 AND 10", name="ck_subscriptions_device_limit"
+        ),
     )
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
@@ -99,6 +102,9 @@ class Subscription(TimestampMixin, Base):
     deletion_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     device_blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    device_limit: Mapped[int] = mapped_column(
+        Integer, default=3, server_default="3", nullable=False
+    )
 
     user: Mapped[User] = relationship(back_populates="subscriptions")
     token: Mapped[SubscriptionToken] = relationship(

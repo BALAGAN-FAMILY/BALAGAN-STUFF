@@ -74,7 +74,7 @@ class CoreService:
         self.device_hmac_key = device_hmac_key
 
     def authorize_device(self, token_digest: str, hwid: str | None) -> str:
-        """Atomically register one device or permanently block on a fourth."""
+        """Atomically register one device or block on the first excess HWID."""
         if (
             not hwid
             or not hwid.strip()
@@ -102,10 +102,7 @@ class CoreService:
             return "gone"
         # Revocation may have committed while we waited for the subscription lock.
         self.session.refresh(token)
-        if (
-            token.revoked_at is not None
-            or user.status in {"deleting", "deleted"}
-        ):
+        if token.revoked_at is not None or user.status in {"deleting", "deleted"}:
             return "gone"
         if user.device_blocked_at is not None:
             return "blocked"
@@ -136,7 +133,7 @@ class CoreService:
             )
             or 0
         )
-        if count < 3:
+        if count < user.device_limit:
             self.session.add(
                 SubscriptionDevice(subscription_id=user.id, hwid_digest=digest)
             )
@@ -167,6 +164,38 @@ class CoreService:
         )
         self.session.commit()
         return "blocked"
+
+    def device_usage(self, subscription_ids: list[int]) -> list[dict[str, Any]]:
+        ids = set(subscription_ids)
+        if not ids or len(ids) > 100 or any(value <= 0 for value in ids):
+            raise InvalidTransition("invalid subscription IDs")
+        rows = self.session.execute(
+            select(
+                Subscription.id,
+                Subscription.device_limit,
+                Subscription.device_blocked_at,
+                func.count(SubscriptionDevice.id),
+            )
+            .outerjoin(
+                SubscriptionDevice,
+                SubscriptionDevice.subscription_id == Subscription.id,
+            )
+            .where(Subscription.id.in_(ids))
+            .group_by(
+                Subscription.id,
+                Subscription.device_limit,
+                Subscription.device_blocked_at,
+            )
+        )
+        return [
+            {
+                "subscription_id": subscription_id,
+                "device_count": count,
+                "device_limit": limit,
+                "device_blocked": blocked_at is not None,
+            }
+            for subscription_id, limit, blocked_at, count in rows
+        ]
 
     def unblock_devices(self, user_id: int, *, reset_devices: bool) -> Subscription:
         user = self.session.scalar(
@@ -236,6 +265,7 @@ class CoreService:
         telegram_id: int | None = None,
         expires_at: datetime | None = None,
         access_tier: str = "regions",
+        device_limit: int = 3,
         labels: dict[str, str] | None = None,
         idempotency_key: str | None = None,
         kind: str = "regular",
@@ -250,10 +280,13 @@ class CoreService:
                 expires_at is not None,
                 access_tier != "regions",
                 telegram_id is not None,
+                device_limit != 3,
             )
         )
         if (
             kind not in {"regular", "family"}
+            or type(device_limit) is not int
+            or not 1 <= device_limit <= 10
             or (
                 kind == "regular"
                 and (family_label is not None or family_owner_telegram_id is not None)
@@ -289,6 +322,7 @@ class CoreService:
             expires_at=normalized_expiry,
             access_tier=normalized_tier,
             kind=kind,
+            device_limit=device_limit,
             family_label=family_label,
             family_owner_telegram_id=family_owner_telegram_id,
         )
@@ -703,11 +737,7 @@ class CoreService:
             expires_at = user.expires_at
             if expires_at is not None and expires_at.tzinfo is None:
                 expires_at = expires_at.replace(tzinfo=UTC)
-            if (
-                user.status != "active"
-                or expires_at is None
-                or expires_at > moment
-            ):
+            if user.status != "active" or expires_at is None or expires_at > moment:
                 continue
             self.suspend_user(user.id, now=moment)
             suspended += 1

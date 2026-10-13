@@ -11,6 +11,7 @@ class CoreUser:
     expires_at: datetime | None
     subscription_url: str
     access_tier: str = "regions"
+    device_limit: int = 3
 
 
 class CoreClient:
@@ -35,6 +36,7 @@ class CoreClient:
         telegram_id: int,
         expires_at: datetime,
         access_tier: str,
+        device_limit: int,
     ) -> CoreUser:
         response = self.http.post(
             "/api/v1/subscriptions",
@@ -43,6 +45,7 @@ class CoreClient:
                 "expires_at": expires_at.isoformat(),
                 "telegram_id": telegram_id,
                 "access_tier": access_tier,
+                "device_limit": device_limit,
                 "labels": {"telegram_id": str(telegram_id), "order_id": str(order_id)},
             },
         )
@@ -80,6 +83,17 @@ class CoreClient:
         response.raise_for_status()
         return response.json().get("ready") is True
 
+    def device_usage(self, subscription_ids: list[int]) -> dict[int, dict]:
+        if not subscription_ids:
+            return {}
+        response = self.http.post(
+            "/api/v1/subscriptions/device-usage",
+            json={"subscription_ids": subscription_ids},
+            timeout=2,
+        )
+        response.raise_for_status()
+        return {int(item["subscription_id"]): item for item in response.json()}
+
     def create_refresh_job(
         self, *, scope: str, actor_telegram_id: int, admin_telegram_ids: list[int]
     ) -> dict:
@@ -113,4 +127,5 @@ def _user(data: dict) -> CoreUser:
         else None,
         subscription_url=data["subscription_url"],
         access_tier=data.get("access_tier", "regions"),
+        device_limit=int(data.get("device_limit", 3)),
     )

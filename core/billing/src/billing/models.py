@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -36,6 +37,9 @@ class Timestamps:
 
 class Plan(Base):
     __tablename__ = "plans"
+    __table_args__ = (
+        CheckConstraint("device_limit BETWEEN 1 AND 10", name="ck_plans_device_limit"),
+    )
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
     code: Mapped[str] = mapped_column(String(16), unique=True, nullable=False)
@@ -43,6 +47,12 @@ class Plan(Base):
     access_tier: Mapped[str] = mapped_column(String(16), nullable=False)
     duration_days: Mapped[int] = mapped_column(Integer, nullable=False)
     price_rubles: Mapped[int] = mapped_column(Integer, nullable=False)
+    device_limit: Mapped[int] = mapped_column(
+        Integer, default=5, server_default="5", nullable=False
+    )
+    renewal_only: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
     active: Mapped[bool] = mapped_column(default=True, nullable=False)
 
@@ -69,7 +79,10 @@ class Customer(Timestamps, Base):
 
 class Order(Timestamps, Base):
     __tablename__ = "orders"
-    __table_args__ = (UniqueConstraint("customer_id", "idempotency_key"),)
+    __table_args__ = (
+        UniqueConstraint("customer_id", "idempotency_key"),
+        CheckConstraint("device_limit BETWEEN 1 AND 10", name="ck_orders_device_limit"),
+    )
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
     customer_id: Mapped[int] = mapped_column(
@@ -85,6 +98,9 @@ class Order(Timestamps, Base):
     plan_code: Mapped[str] = mapped_column(String(16), nullable=False)
     access_tier: Mapped[str] = mapped_column(String(16), nullable=False)
     duration_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    device_limit: Mapped[int] = mapped_column(
+        Integer, default=5, server_default="5", nullable=False
+    )
     amount_rubles: Mapped[int] = mapped_column(Integer, nullable=False)
     base_amount_rubles: Mapped[int] = mapped_column(Integer, nullable=False)
     discount_amount_rubles: Mapped[int] = mapped_column(
@@ -157,6 +173,11 @@ class Notification(Timestamps, Base):
 
 class Subscription(Timestamps, Base):
     __tablename__ = "subscriptions"
+    __table_args__ = (
+        CheckConstraint(
+            "device_limit BETWEEN 1 AND 10", name="ck_subscriptions_device_limit"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
     core_subscription_id: Mapped[int | None] = mapped_column(BigInteger)
@@ -164,6 +185,12 @@ class Subscription(Timestamps, Base):
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
     plan_code: Mapped[str] = mapped_column(
         ForeignKey("plans.code", ondelete="RESTRICT"), nullable=False
+    )
+    device_limit: Mapped[int] = mapped_column(
+        Integer, default=5, server_default="5", nullable=False
+    )
+    legacy_pricing: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
     )
     subscription_url: Mapped[str | None] = mapped_column(Text)
     issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

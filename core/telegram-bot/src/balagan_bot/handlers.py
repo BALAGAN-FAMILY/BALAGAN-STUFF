@@ -3,6 +3,7 @@ from __future__ import annotations
 import html
 import uuid
 from datetime import datetime
+from pathlib import Path
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
@@ -16,6 +17,7 @@ from .config import Settings
 from .dashboard import Dashboard
 
 router = Router()
+PRICING_BANNER = Path(__file__).resolve().parent / "assets" / "pricing.png"
 
 
 class AdminStates(StatesGroup):
@@ -309,8 +311,8 @@ async def plans(
     assert user is not None
     await state.clear()
     await dashboard.delete_user_message(message)
-    await dashboard.show_from_message(
-        message, user.id, texts.choose_plan(), keyboards.tier_buttons()
+    await dashboard.show_photo_from_message(
+        message, user.id, texts.choose_plan(), PRICING_BANNER, keyboards.tier_buttons()
     )
 
 
@@ -359,6 +361,7 @@ async def subscriptions_message(
 
 
 @router.callback_query(F.data == "goto:subscriptions")
+@router.callback_query(F.data.startswith("renew:"))
 async def callback_subscriptions(
     call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
 ) -> None:
@@ -375,6 +378,63 @@ async def callback_subscriptions(
     await call.answer()
 
 
+@router.callback_query(F.data.startswith("sub:"))
+async def callback_subscription_detail(
+    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    try:
+        subscription_id = int((call.data or "").split(":", 1)[1])
+        items = await billing.subscriptions(call.from_user.id)
+        item = next(
+            (entry for entry in items if entry["subscription_id"] == subscription_id),
+            None,
+        )
+    except (ValueError, BillingError):
+        await call.answer(texts.error_unavailable(), show_alert=True)
+        return
+    if item is None:
+        await call.answer("Подписка не найдена", show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.subscription_detail(item),
+        keyboards.subscription_detail(item),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("renewsub:"))
+async def callback_renewal_plans(
+    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    try:
+        subscription_id = int((call.data or "").split(":", 1)[1])
+        items = await billing.subscriptions(call.from_user.id)
+        item = next(
+            (entry for entry in items if entry["subscription_id"] == subscription_id),
+            None,
+        )
+        if item is None:
+            await call.answer("Подписка не найдена", show_alert=True)
+            return
+        plans = await billing.renewal_plans(call.from_user.id, subscription_id)
+    except (ValueError, BillingError):
+        await call.answer("Продление недоступно", show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.renewal_options(item),
+        keyboards.renewal_plan_buttons(subscription_id, plans),
+    )
+    await call.answer()
+
+
 @router.callback_query(F.data == "goto:buy")
 async def callback_plans(
     call: CallbackQuery,
@@ -383,17 +443,17 @@ async def callback_plans(
 ) -> None:
     if not isinstance(call.message, Message):
         return
-    await dashboard.show_from_callback(
+    await dashboard.show_photo_from_callback(
         call.message,
         call.from_user.id,
         texts.choose_plan(),
+        PRICING_BANNER,
         keyboards.tier_buttons(),
     )
     await call.answer()
 
 
 @router.callback_query(F.data.startswith("tier:"))
-@router.callback_query(F.data.startswith("renew:"))
 async def callback_tier_plans(
     call: CallbackQuery,
     billing: BillingClient,
@@ -403,7 +463,6 @@ async def callback_tier_plans(
         return
     callback_data = call.data or ""
     access_tier = callback_data.split(":", 1)[1]
-    is_renewal = callback_data.startswith("renew:")
     if access_tier not in {"standard", "regions"}:
         await call.answer("Тариф не найден", show_alert=True)
         return
@@ -415,14 +474,14 @@ async def callback_tier_plans(
     if not any(item.access_tier == access_tier for item in items):
         await call.answer("Тариф временно недоступен", show_alert=True)
         return
-    await dashboard.show_from_callback(
+    await dashboard.show_photo_from_callback(
         call.message,
         call.from_user.id,
         texts.choose_duration(access_tier),
+        PRICING_BANNER,
         keyboards.plan_buttons(
             items,
             access_tier=access_tier,
-            back_to_subscriptions=is_renewal,
         ),
     )
     await call.answer()
@@ -467,6 +526,47 @@ async def buy(
     await call.answer()
 
 
+@router.callback_query(F.data.startswith("renewbuy:"))
+async def buy_renewal(
+    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    parts = (call.data or "").split(":")
+    if len(parts) != 3:
+        await call.answer("Некорректная подписка", show_alert=True)
+        return
+    try:
+        subscription_id = int(parts[1])
+        plans = await billing.renewal_plans(call.from_user.id, subscription_id)
+        plan = next((item for item in plans if item.code == parts[2]), None)
+        if plan is None:
+            await call.answer("Тариф продления не найден", show_alert=True)
+            return
+        order = await billing.create_renewal_order(
+            call.from_user.id,
+            subscription_id,
+            plan.code,
+            f"telegram-renew:{call.from_user.id}:{uuid.uuid4()}",
+        )
+    except (ValueError, BillingError):
+        await call.answer("Не удалось создать продление", show_alert=True)
+        return
+    checkout_url = order.get("checkout_url")
+    if not checkout_url:
+        await call.answer("Платёжная ссылка не получена", show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.payment(plan, order),
+        keyboards.payment(
+            order["order_id"], checkout_url, subscription_id=subscription_id
+        ),
+    )
+    await call.answer()
+
+
 @router.callback_query(F.data.startswith("paycheck:"))
 async def check_payment(
     call: CallbackQuery,
@@ -485,7 +585,14 @@ async def check_payment(
     checkout_url = order.get("checkout_url")
     markup = keyboards.main_only()
     if status == "pending" and checkout_url:
-        markup = keyboards.payment(order_id, checkout_url, order.get("access_tier"))
+        markup = keyboards.payment(
+            order_id,
+            checkout_url,
+            order.get("access_tier"),
+            subscription_id=order.get("subscription_id")
+            if order.get("operation") == "renew"
+            else None,
+        )
     await dashboard.show_from_callback(
         call.message,
         call.from_user.id,
@@ -1039,8 +1146,7 @@ async def admin_renew_to(
     subscriptions = [
         item
         for item in (customer or {}).get("subscriptions", [])
-        if item.get("status") in {"active", "expired"}
-        and item.get("subscription_url")
+        if item.get("status") in {"active", "expired"} and item.get("subscription_url")
     ]
     if not subscriptions:
         await call.answer("Нет подписки, которую можно продлить", show_alert=True)
@@ -1081,7 +1187,7 @@ async def admin_renew_subscription(
         await call.answer("Некорректная подписка", show_alert=True)
         return
     try:
-        items = await billing.plans()
+        items = await billing.renewal_plans(telegram_id, subscription_id)
     except BillingError:
         await call.answer(texts.error_unavailable(), show_alert=True)
         return

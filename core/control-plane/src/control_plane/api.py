@@ -37,6 +37,7 @@ from .schemas import (
     CreateNodeRequest,
     CreateRefreshJobRequest,
     CreateUserRequest,
+    DeviceUsageRequest,
     EnrollmentRequest,
     EnrollmentTokenRequest,
     EnrollmentTokenResponse,
@@ -288,10 +289,20 @@ def build_router(
             telegram_id=request.telegram_id,
             expires_at=request.expires_at,
             access_tier=request.access_tier,
+            device_limit=request.device_limit,
             labels=request.labels,
             idempotency_key=idempotency_key,
         )
         return _user_response(settings, user, raw_token)
+
+    @admin.post("/subscriptions/device-usage")
+    def device_usage(
+        request: DeviceUsageRequest, session: Session = Depends(get_session)
+    ) -> list[dict[str, Any]]:
+        try:
+            return service(session).device_usage(request.subscription_ids)
+        except InvalidTransition as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @admin.get("/users/by-telegram-id/{telegram_id}", response_model=UserResponse)
     def get_user_by_telegram_id(
@@ -712,6 +723,7 @@ def _user_response(
         expires_at=user.expires_at,
         device_blocked_at=user.device_blocked_at,
         device_count=len(user.devices),
+        device_limit=user.device_limit,
         subscription_url=(
             f"{settings.subscription_public_url.rstrip('/')}/subscription/{token_fragment}"
             if settings.subscription_public_url

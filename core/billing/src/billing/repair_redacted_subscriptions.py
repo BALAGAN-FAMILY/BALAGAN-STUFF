@@ -36,6 +36,7 @@ def repair_redacted_subscriptions(
                 telegram_id=customer.telegram_id,
                 expires_at=order.target_expires_at,
                 access_tier=order.access_tier,
+                device_limit=subscription.device_limit,
             )
             if "<stable-token-redacted>" in core_subscription.subscription_url:
                 continue

@@ -79,6 +79,18 @@ class FakeDashboard:
         self.messages.append(("callback", text))
         self.markups.append(reply_markup)
 
+    async def show_photo_from_message(
+        self, message, user_id, text, photo, reply_markup=None
+    ):
+        _ = photo
+        await self.show_from_message(message, user_id, text, reply_markup)
+
+    async def show_photo_from_callback(
+        self, message, user_id, text, photo, reply_markup=None
+    ):
+        _ = photo
+        await self.show_from_callback(message, user_id, text, reply_markup)
+
 
 class FakeBilling:
     def __init__(self) -> None:
@@ -130,6 +142,7 @@ class FakeBilling:
         _ = telegram_id
         return [
             {
+                "subscription_id": 1,
                 "status": "active",
                 "subscription_url": self.customer_data["subscription_url"],
                 "expires_at": self.customer_data["entitlement_expires_at"],
@@ -350,9 +363,9 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
     assert len(tier_call.answers) == 1
     tier_keyboard = dashboard.markups[2]
     assert [row[0].text for row in tier_keyboard.inline_keyboard[:3]] == [
-        "1 месяц · 300 ₽",
-        "3 месяца · 810 ₽ · −10%",
-        "6 месяцев · 1440 ₽ · −20%",
+        "1 м | 5 уст.",
+        "3 м | 5 уст.",
+        "6 м | 5 уст.",
     ]
 
     legacy_my = FakeCall(_callback_message(), "goto:my")

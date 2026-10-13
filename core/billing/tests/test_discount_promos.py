@@ -16,7 +16,7 @@ def _service() -> tuple[Session, BillingService, TestProvider]:
     session = Session(engine, expire_on_commit=False)
     session.add(
         Plan(
-            code="reg_m1",
+            code="reg_d5_m1",
             display_name="Regions",
             access_tier="regions",
             duration_days=30,
@@ -64,7 +64,7 @@ def test_selected_discount_is_snapshotted_and_reserved_on_order() -> None:
     service.upsert_customer(200, None, None)
     service.apply_promo_code(200, promo.code)
 
-    order, _ = service.create_order(200, "reg_m1", "discount-order-1")
+    order, _ = service.create_order(200, "reg_d5_m1", "discount-order-1")
 
     assert order.base_amount_rubles == 300
     assert order.discount_amount_rubles == 60
@@ -93,7 +93,7 @@ def test_plan_prices_preview_selected_discount_and_reset_after_order() -> None:
     assert discounted["discounted_price_rubles"] == 240
     assert discounted["discount_percent"] == 20
 
-    service.create_order(200, "reg_m1", "discount-preview-order")
+    service.create_order(200, "reg_d5_m1", "discount-preview-order")
 
     ordinary = service.list_plan_prices(200)[0]
     assert ordinary["price_rubles"] == 300
@@ -107,7 +107,7 @@ def test_plan_prices_preview_selected_discount_and_reset_after_order() -> None:
     unavailable = service.list_plan_prices(201)[0]
     assert unavailable["discounted_price_rubles"] is None
     ordinary_order, _ = service.create_order(
-        201, "reg_m1", "unavailable-discount-order"
+        201, "reg_d5_m1", "unavailable-discount-order"
     )
     assert ordinary_order.amount_rubles == 300
     assert ordinary_order.discount_promo_id is None
@@ -119,7 +119,7 @@ def test_discount_is_single_use_per_customer_and_consumed_on_payment() -> None:
     promo = _promo(service)
     service.upsert_customer(200, None, None)
     service.apply_promo_code(200, promo.code)
-    order, _ = service.create_order(200, "reg_m1", "discount-order-2")
+    order, _ = service.create_order(200, "reg_d5_m1", "discount-order-2")
 
     service.confirm_test_payment(order.id, provider.token(order.id))
 
@@ -135,7 +135,7 @@ def test_canceled_payment_releases_limit_for_another_customer() -> None:
     promo = _promo(service, max_redemptions=1)
     service.upsert_customer(200, None, None)
     service.apply_promo_code(200, promo.code)
-    order, _ = service.create_order(200, "reg_m1", "discount-order-3")
+    order, _ = service.create_order(200, "reg_d5_m1", "discount-order-3")
 
     service._apply_payment(
         order,

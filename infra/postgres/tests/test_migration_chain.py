@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[3]
 @pytest.mark.parametrize(
     "directory,key,head",
     [
-        ("control-plane", "BALAGAN_CORE_DATABASE_URL", "0018"),
-        ("billing", "BALAGAN_BILLING_DATABASE_URL", "billing_0015"),
+        ("control-plane", "BALAGAN_CORE_DATABASE_URL", "0019"),
+        ("billing", "BALAGAN_BILLING_DATABASE_URL", "billing_0016"),
     ],
 )
 def test_full_migration_chain_and_repeat(directory, key, head):
@@ -81,6 +81,11 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                         "WHERE table_schema='public' AND table_name='subscriptions' "
                         "AND column_name='device_blocked_at'"
                     ).fetchone() == ("device_blocked_at",)
+                    assert conn.execute(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema='public' AND table_name='subscriptions' "
+                        "AND column_name='device_limit'"
+                    ).fetchone() == ("device_limit",)
                 else:
                     assert conn.execute("SELECT count(*) FROM orders").fetchone() == (
                         0,
@@ -88,6 +93,14 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                     assert conn.execute(
                         "SELECT count(*) FROM promo_redemptions"
                     ).fetchone() == (0,)
+                    columns = {
+                        row[0]
+                        for row in conn.execute(
+                            "SELECT column_name FROM information_schema.columns "
+                            "WHERE table_schema='public' AND table_name='subscriptions'"
+                        )
+                    }
+                    assert {"device_limit", "legacy_pricing"} <= columns
         finally:
             cluster.execute(
                 sql.SQL("DROP DATABASE {} WITH (FORCE)").format(
