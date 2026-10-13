@@ -49,6 +49,43 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                 "BALAGAN_BILLING_CORE_ADMIN_KEY": "synthetic-test-key",
                 "BALAGAN_BILLING_TEST_SIGNING_KEY": "synthetic-test-key",
             }
+            previous = "0018" if directory == "control-plane" else "billing_0015"
+            result = subprocess.run(
+                ["alembic", "upgrade", previous],
+                cwd=ROOT / "core" / directory,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert result.returncode == 0, result.stderr
+            with psycopg.connect(**(admin | {"dbname": database})) as conn:
+                if directory == "control-plane":
+                    user_id = conn.execute(
+                        "INSERT INTO users (created_at, updated_at) "
+                        "VALUES (now(), now()) RETURNING id"
+                    ).fetchone()[0]
+                    conn.execute(
+                        "INSERT INTO subscriptions "
+                        "(user_id, status, generation, access_tier, kind, "
+                        "created_at, updated_at) VALUES "
+                        "(%s, 'active', 1, 'regions', 'regular', now(), now())",
+                        (user_id,),
+                    )
+                    conn.execute(
+                        "INSERT INTO subscriptions "
+                        "(user_id, status, generation, access_tier, kind, "
+                        "family_label, created_at, updated_at) VALUES "
+                        "(%s, 'active', 1, 'regions', 'family', 'test', now(), now())",
+                        (user_id,),
+                    )
+                else:
+                    conn.execute(
+                        "INSERT INTO subscriptions "
+                        "(telegram_id, status, plan_code, issued_by, "
+                        "created_at, updated_at) VALUES "
+                        "(123456789, 'active', 'reg_m1', 'test', now(), now())"
+                    )
             for _ in range(2):
                 result = subprocess.run(
                     ["alembic", "upgrade", "head"],
@@ -71,8 +108,8 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                         r[0] for r in columns
                     }
                     assert conn.execute(
-                        "SELECT count(*) FROM subscriptions"
-                    ).fetchone() == (0,)
+                        "SELECT kind, device_limit FROM subscriptions ORDER BY kind"
+                    ).fetchall() == [("family", 3), ("regular", 5)]
                     assert conn.execute(
                         "SELECT count(*) FROM subscription_devices"
                     ).fetchone() == (0,)
@@ -101,6 +138,9 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                         )
                     }
                     assert {"device_limit", "legacy_pricing"} <= columns
+                    assert conn.execute(
+                        "SELECT device_limit, legacy_pricing FROM subscriptions"
+                    ).fetchone() == (5, True)
         finally:
             cluster.execute(
                 sql.SQL("DROP DATABASE {} WITH (FORCE)").format(
