@@ -1,4 +1,4 @@
-"""Schema smoke for migration 0017 on a disposable SQLite connection."""
+"""Schema smoke for migration 0018 on a disposable SQLite connection."""
 
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ from sqlalchemy.exc import IntegrityError
 
 def test_device_migration_adds_block_and_unique_devices(monkeypatch) -> None:
     migration_path = (
-        Path(__file__).resolve().parents[1] / "migrations/versions/0017_hwid_devices.py"
+        Path(__file__).resolve().parents[1] / "migrations/versions/0018_hwid_devices.py"
     )
     spec = importlib.util.spec_from_file_location(
-        "device_migration_0017", migration_path
+        "device_migration_0018", migration_path
     )
     assert spec is not None and spec.loader is not None
     migration = importlib.util.module_from_spec(spec)

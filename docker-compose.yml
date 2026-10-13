@@ -1,5 +1,6 @@
 services:
   postgres:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: infra/postgres/Dockerfile
@@ -24,7 +25,7 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
     environment:
-      BALAGAN_CORE_DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@postgres:5432/balagan
+      BALAGAN_CORE_DATABASE_URL: ${BALAGAN_CORE_DATABASE_URL:?Restricted Core runtime URL is required (docs/database-role-isolation.md)}
       BALAGAN_CORE_PUBLIC_URL: ${BALAGAN_CORE_PUBLIC_URL:-http://localhost:8080}
       BALAGAN_CORE_SUBSCRIPTION_NODE_COUNTRIES: ${BALAGAN_CORE_SUBSCRIPTION_NODE_COUNTRIES:-{}}
       BALAGAN_CORE_ADMIN_API_KEY: ${BALAGAN_CORE_ADMIN_API_KEY:?BALAGAN_CORE_ADMIN_API_KEY is required}
@@ -33,7 +34,7 @@ services:
       BALAGAN_CORE_SUBSCRIPTION_REPLICA_NODE_NAME: ${BALAGAN_CORE_SUBSCRIPTION_REPLICA_NODE_NAME:-msk1}
       BALAGAN_CORE_CA_CERTIFICATE_PATH: /etc/balagan/core/ca.pem
       BALAGAN_CORE_CA_PRIVATE_KEY_PATH: /etc/balagan/core/ca.key
-    command: ["sh", "-c", "alembic upgrade head && uvicorn control_plane.main:app --host 0.0.0.0 --port 8080 --no-access-log"]
+    command: ["uvicorn", "control_plane.main:app", "--host", "0.0.0.0", "--port", "8080", "--ws-ping-interval", "30", "--ws-ping-timeout", "60", "--no-access-log"]
     volumes:
       - /etc/balagan/core:/etc/balagan/core:ro
     ports: ["127.0.0.1:8080:8080"]
@@ -47,7 +48,7 @@ services:
       core: {condition: service_started}
     environment:
       BALAGAN_BILLING_APP_ENV: ${BALAGAN_BILLING_APP_ENV:-test}
-      BALAGAN_BILLING_DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@postgres:5432/balagan_billing
+      BALAGAN_BILLING_DATABASE_URL: ${BALAGAN_BILLING_DATABASE_URL:?Restricted Billing runtime URL is required (docs/database-role-isolation.md)}
       BALAGAN_BILLING_PUBLIC_URL: ${BALAGAN_BILLING_PUBLIC_URL:-http://localhost:8090}
       BALAGAN_BILLING_SERVICE_API_KEY: ${BALAGAN_BILLING_SERVICE_API_KEY:?BALAGAN_BILLING_SERVICE_API_KEY is required}
       BALAGAN_BILLING_PROVIDER: ${BALAGAN_BILLING_PROVIDER:-test}
@@ -55,6 +56,7 @@ services:
       BALAGAN_BILLING_TEST_PAYER_IDS: ${BALAGAN_BILLING_TEST_PAYER_IDS:-[123456789]}
       BALAGAN_BILLING_CORE_URL: http://core:8080
       BALAGAN_BILLING_CORE_ADMIN_KEY: ${BALAGAN_CORE_ADMIN_API_KEY:?BALAGAN_CORE_ADMIN_API_KEY is required}
+    command: ["uvicorn", "billing.main:app", "--host", "0.0.0.0", "--port", "8090"]
     ports: ["127.0.0.1:8090:8090"]
     networks: [balagan_net]
 

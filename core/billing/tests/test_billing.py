@@ -39,6 +39,10 @@ class FakeCore:
         self.user: CoreUser | None = None
         self.create_url: str | None = None
         self.refresh_requests: list[dict] = []
+        self.ready = True
+
+    def is_subscription_ready(self, subscription_id: int) -> bool:
+        return self.ready
 
     def get_user_by_telegram_id(self, telegram_id: int) -> CoreUser | None:
         _ = telegram_id
@@ -243,6 +247,31 @@ def test_payment_is_idempotent_and_provisions_automatically() -> None:
         assert len(subscriptions) == 1
         assert subscriptions[0].subscription_url is not None
         assert len(notifications) == 1
+    engine.dispose()
+
+
+def test_issue_waits_for_edge_without_repeating_create() -> None:
+    engine, sessions, provider = setup_billing()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        service.upsert_customer(123456789, "test", "Test User")
+        order = service.create_admin_grant_order(123456789, "reg_m1", "wait-edge-001")
+    core = FakeCore()
+    core.ready = False
+    assert process_one_job(sessions, core)
+    with sessions() as session:
+        assert session.get(Order, order.id).status == "provisioning"
+        assert list(session.scalars(select(Notification))) == []
+        job = session.get(ProvisionJob, order.id)
+        assert job.attempt_count == 0
+        job.available_at = now_utc() - timedelta(seconds=1)
+        session.commit()
+    core.ready = True
+    assert process_one_job(sessions, core)
+    assert len(core.creates) == 1
+    with sessions() as session:
+        assert session.get(Order, order.id).status == "active"
+        assert len(list(session.scalars(select(Notification)))) == 1
     engine.dispose()
 
 

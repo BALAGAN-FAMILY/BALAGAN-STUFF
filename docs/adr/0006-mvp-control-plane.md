@@ -78,5 +78,7 @@ Polling ухудшает задержку и reconnect semantics. Прямой �
   но управление выполняется через node-initiated control channel.
 - Команды могут доставляться повторно, поэтому все реализации обязаны проходить
   replay/dedup compatibility tests.
+- Порядок пользовательских эффектов дополнительно защищается per-inbound
+  revision fencing, описанным в [ADR 0026](0026-monotonic-command-fencing.md).
 - Реальный импорт синтетических URI в Happ пока не подтверждён и остаётся
   production blocker `HAPP_IMPORT_NOT_VERIFIED`.

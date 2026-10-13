@@ -1,0 +1,77 @@
+--- a/nodes/vpn-agent/src/vpn_agent/config.py
++++ b/nodes/vpn-agent/src/vpn_agent/config.py
+@@ -192,6 +192,12 @@
+ 
+ 
+ @dataclass(frozen=True)
++class WebSocketParams:
++    path: str
++    host: str | None = None
++
++
++@dataclass(frozen=True)
+ class GrpcParams:
+     service_name: str
+     multi_mode: bool = False
+@@ -234,6 +240,7 @@
+     security: str
+     reality: RealityParams | None = None
+     xhttp: XHttpParams | None = None
++    websocket: WebSocketParams | None = None
+     grpc: GrpcParams | None = None
+     hysteria: HysteriaParams | None = None
+     tls: TlsParams | None = None
+@@ -324,6 +331,14 @@
+                 uplink_chunk_size=_optional_int(
+                     x, "uplinkChunkSize", path, prefix="inbound.xhttp."
+                 ),
++            )
++
++        websocket = None
++        if "websocket" in inbound:
++            ws = inbound["websocket"]
++            websocket = WebSocketParams(
++                path=_require_str(ws, "path", path, prefix="inbound.websocket."),
++                host=_optional_str(ws, "host", path, prefix="inbound.websocket."),
+             )
+ 
+         grpc = None
+@@ -398,6 +413,10 @@
+ 
+         if network == "xhttp" and xhttp is None:
+             raise ConfigError(f"{path}: network=xhttp требует секцию inbound.xhttp")
++        if network == "ws" and websocket is None:
++            raise ConfigError(
++                f"{path}: network=ws требует секцию inbound.websocket"
++            )
+         if network == "grpc" and grpc is None:
+             raise ConfigError(f"{path}: network=grpc требует секцию inbound.grpc")
+         if network == "hysteria" and hysteria is None:
+@@ -416,6 +435,7 @@
+             security=security,
+             reality=reality,
+             xhttp=xhttp,
++            websocket=websocket,
+             grpc=grpc,
+             hysteria=hysteria,
+             tls=tls,
+--- a/nodes/vpn-agent/src/vpn_agent/uri_builder.py
++++ b/nodes/vpn-agent/src/vpn_agent/uri_builder.py
+@@ -80,6 +80,17 @@
+         _apply_encryption(params, inbound)
+         _apply_reality_or_tls(params, inbound, security)
+ 
++    elif inbound.network == "ws":
++        if inbound.websocket is None:
++            raise UnsupportedNetworkError(
++                "network=ws, но inbound.websocket не задан"
++            )
++        params["host"] = inbound.websocket.host or inbound.public.host
++        params["path"] = inbound.websocket.path
++        params["security"] = security
++        _apply_encryption(params, inbound)
++        _apply_reality_or_tls(params, inbound, security)
++
+     elif inbound.network == "grpc":
+         if inbound.grpc is None:
+             raise UnsupportedNetworkError("network=grpc, но inbound.grpc не задан")

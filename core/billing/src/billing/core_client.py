@@ -73,6 +73,13 @@ class CoreClient:
         response.raise_for_status()
         return _user(response.json())
 
+    def is_subscription_ready(self, subscription_id: int) -> bool:
+        response = self.http.post(
+            f"/api/v1/subscriptions/{subscription_id}/delivery-check"
+        )
+        response.raise_for_status()
+        return response.json().get("ready") is True
+
     def create_refresh_job(
         self, *, scope: str, actor_telegram_id: int, admin_telegram_ids: list[int]
     ) -> dict:

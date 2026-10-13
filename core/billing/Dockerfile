@@ -10,4 +10,4 @@ COPY migrations /app/migrations
 RUN python -m pip install --no-cache-dir .
 USER balaganshik
 EXPOSE 8090
-CMD ["sh", "-c", "alembic upgrade head && uvicorn billing.main:app --host 0.0.0.0 --port 8090"]
+CMD ["uvicorn", "billing.main:app", "--host", "0.0.0.0", "--port", "8090"]

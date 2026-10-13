@@ -206,9 +206,7 @@ def test_happ_routing_profile_directs_only_requested_ru_categories() -> None:
     assert "geoip:ru" not in profile["DirectIp"]
     assert "geosite:category-ru" not in profile["DirectSites"]
     assert profile["ProxySites"] == []
-    assert profile["RemoteDNSDomain"] == (
-        "https://cloudflare-dns.com/dns-query"
-    )
+    assert profile["RemoteDNSDomain"] == ("https://cloudflare-dns.com/dns-query")
     assert profile["DomesticDNSDomain"] == (
         "https://common.dot.dns.yandex.net/dns-query"
     )
@@ -234,9 +232,7 @@ def test_subscription_endpoint_returns_happ_card_and_friendly_names(
     assert grpc_inbound is not None
     grpc_inbound.profile = "grpc"
     tcp_inbound = session.scalar(
-        select(InboundInstance).where(
-            InboundInstance.instance_id == "nl-vless-tcp"
-        )
+        select(InboundInstance).where(InboundInstance.instance_id == "nl-vless-tcp")
     )
     assert tcp_inbound is not None
     tcp_inbound.profile = "vless-tcp"
@@ -278,7 +274,9 @@ def test_subscription_endpoint_returns_happ_card_and_friendly_names(
 
     app = create_app(settings, engine=engine)
     with TestClient(app) as client:
-        response = client.get(f"/subscriptions/{raw_token}", headers={"X-HWID": "test-device"})
+        response = client.get(
+            f"/subscriptions/{raw_token}", headers={"X-HWID": "test-device"}
+        )
 
     assert response.status_code == 200
     assert response.headers["profile-title"] == "BALAGAN VPN"
@@ -297,13 +295,11 @@ def test_subscription_endpoint_returns_happ_card_and_friendly_names(
         "geosite:wildberries",
         "domain:twinby.com",
     ]
-    assert f"expire={int(expiry.timestamp())}" in response.headers[
-        "subscription-userinfo"
-    ]
+    assert (
+        f"expire={int(expiry.timestamp())}" in response.headers["subscription-userinfo"]
+    )
     labels = [
-        unquote(line.rpartition("#")[2])
-        for line in response.text.splitlines()
-        if line
+        unquote(line.rpartition("#")[2]) for line in response.text.splitlines() if line
     ]
     assert labels == [
         "🇳🇱 Нидерланды-1 · gRPC",

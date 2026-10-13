@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .gateway import NodeGateway
@@ -16,27 +18,57 @@ class CommandDispatcher:
         self.session_factory = session_factory
         self.gateway = gateway
 
-    async def dispatch_node(self, node_id: int | str, limit: int = 100) -> int:
+    async def dispatch_node(self, node_id: int | str, limit: int = 5) -> int:
         connection_node_id = str(node_id)
         if not self.gateway.is_connected(connection_node_id):
             return 0
-        database_node_id = int(node_id)
-        now = utcnow()
+        messages = await asyncio.to_thread(self._claim_node, int(node_id), limit)
         sent = 0
+        for message in messages:
+            if not self.gateway.is_connected(connection_node_id):
+                break
+            if not await self.gateway.send(connection_node_id, message):
+                break
+            sent += 1
+        return sent
+
+    def _claim_node(self, database_node_id: int, limit: int) -> list[dict[str, Any]]:
+        now = utcnow()
+        messages: list[dict[str, Any]] = []
         with self.session_factory() as session:
-            rows = session.execute(
+            retry_reserve = min(5, limit // 5)
+            pending = session.execute(
                 select(CommandOutbox, Command)
                 .join(Command, CommandOutbox.command_id == Command.id)
                 .where(
                     Command.node_id == database_node_id,
-                    CommandOutbox.status.in_(["pending", "delivered"]),
+                    CommandOutbox.status == "pending",
                     CommandOutbox.available_at <= now,
                     Command.status.not_in(["succeeded", "failed", "expired"]),
                 )
-                .order_by(Command.created_at, Command.id)
-                .limit(limit)
+                .order_by(
+                    case((Command.command_type.like("user.%"), 0), else_=1),
+                    Command.created_at,
+                    Command.id,
+                )
+                .limit(limit - retry_reserve)
+                .with_for_update(of=CommandOutbox, skip_locked=True)
             ).all()
-            for outbox, command in rows:
+            retry_limit = min(5, max(0, limit - len(pending)))
+            retries = session.execute(
+                select(CommandOutbox, Command)
+                .join(Command, CommandOutbox.command_id == Command.id)
+                .where(
+                    Command.node_id == database_node_id,
+                    CommandOutbox.status == "delivered",
+                    CommandOutbox.available_at <= now,
+                    Command.status.not_in(["succeeded", "failed", "expired"]),
+                )
+                .order_by(CommandOutbox.available_at, CommandOutbox.id)
+                .limit(retry_limit)
+                .with_for_update(of=CommandOutbox, skip_locked=True)
+            ).all()
+            for outbox, command in [*pending, *retries]:
                 deadline = command.deadline
                 if deadline.tzinfo is None:
                     deadline = deadline.replace(tzinfo=now.tzinfo)
@@ -44,17 +76,16 @@ class CommandDispatcher:
                     command.status = "expired"
                     outbox.status = "completed"
                     continue
-                if not await self.gateway.send(connection_node_id, command.payload):
-                    break
                 command.status = "delivered"
                 command.attempt_count += 1
                 outbox.status = "delivered"
                 outbox.attempt_count += 1
                 outbox.delivered_at = now
-                outbox.available_at = now + timedelta(seconds=5)
-                sent += 1
+                retry_seconds = min(300, 30 * 2 ** min(outbox.attempt_count - 1, 4))
+                outbox.available_at = now + timedelta(seconds=retry_seconds)
+                messages.append(command.payload)
             session.commit()
-        return sent
+        return messages
 
     async def dispatch_connected(self) -> int:
         sent = 0

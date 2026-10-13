@@ -13,7 +13,12 @@ from control_plane.models import Command, Subscription, SubscriptionDevice
 from control_plane.services import CoreService, token_hash
 from control_plane.subscription_replica import reconcile_subscriptions
 
-from .helpers import TEST_FERNET_KEY, seeded_service, validate_control_message
+from .helpers import (
+    TEST_FERNET_KEY,
+    capability_payload,
+    seeded_service,
+    validate_control_message,
+)
 
 
 def test_device_admission_messages_match_control_contract() -> None:
@@ -233,10 +238,17 @@ def test_replica_node_can_request_admission_over_control_wss(
             public_url=settings.public_url,
             config_cipher=ConfigCipher(TEST_FERNET_KEY),
         )
-        node = core.register_node("msk1")
+        node = core.register_node("msk1", pool="subscription-edge")
+        assert node.role == "subscription_edge"
+        core.update_capabilities(str(node.id), capability_payload("edge-grpc"))
+        vpn_node = core.register_node("vpn-node")
+        core.update_capabilities(
+            str(vpn_node.id), capability_payload("vpn-grpc")
+        )
         user, raw_token = core.create_user()
         node_id = node.id
         user_id = user.id
+        vpn_node_id = vpn_node.id
     with TestClient(create_app(settings, engine=engine)) as client:
         with client.websocket_connect(
             "/control/v1/stream", headers={"x-balagan-node-id": str(node_id)}
@@ -279,3 +291,11 @@ def test_replica_node_can_request_admission_over_control_wss(
         )
     with session_factory() as session:
         assert session.get(Subscription, user_id).device_blocked_at is not None
+        assert session.scalar(select(Command).where(Command.node_id == node_id)) is None
+        assert session.scalar(
+            select(Command).where(
+                Command.node_id == vpn_node_id,
+                Command.subscription_id == user_id,
+                Command.command_type == "user.disable",
+            )
+        ) is not None

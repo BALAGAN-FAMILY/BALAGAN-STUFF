@@ -1,0 +1,11 @@
+services:
+  core:
+    image: balagan-ops-core:${BALAGAN_OPS_CORE_TAG:?required}
+    environment:
+      BALAGAN_CORE_SUBSCRIPTION_OPTIONAL_NODE_NAMES: ${BALAGAN_CORE_SUBSCRIPTION_OPTIONAL_NODE_NAMES:-[]}
+  billing:
+    image: balagan-ops-billing:${BALAGAN_OPS_BILLING_TAG:?required}
+    environment:
+      BALAGAN_BILLING_YOOKASSA_SHOP_ID: ${BALAGAN_BILLING_YOOKASSA_SHOP_ID:?required}
+      BALAGAN_BILLING_YOOKASSA_SECRET_KEY: ${BALAGAN_BILLING_YOOKASSA_SECRET_KEY:?required}
+      BALAGAN_BILLING_YOOKASSA_RETURN_URL: ${BALAGAN_BILLING_YOOKASSA_RETURN_URL:-https://t.me/balagan_vpn_bot}

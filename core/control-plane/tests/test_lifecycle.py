@@ -336,7 +336,9 @@ def test_retention_delete_revokes_subscription_with_410(
 
     app = create_app(settings, engine=engine)
     with TestClient(app) as client:
-        response = client.get(f"/subscriptions/{raw_token}", headers={"X-HWID": "test-device"})
+        response = client.get(
+            f"/subscriptions/{raw_token}", headers={"X-HWID": "test-device"}
+        )
     assert response.status_code == 410
 
 

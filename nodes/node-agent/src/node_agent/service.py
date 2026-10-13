@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import uuid
@@ -70,6 +71,8 @@ class NodeAgentService:
         }
         self.node_agent_version = node_agent_version
         self._capability_hash = ""
+        self._execution_lock = asyncio.Lock()
+        self.journal.initialize_revision_fences(sorted(self.descriptors))
 
     def accept_command(self, message: Mapping[str, Any]) -> AcceptedCommand:
         payload = message.get("payload")
@@ -126,7 +129,9 @@ class NodeAgentService:
                 f"base_revision {base_revision} does not match applied_revision {self.journal.applied_revision()}",
             )
         try:
-            acceptance = self.journal.accept(message)
+            acceptance = self.journal.accept(
+                message, default_targets=sorted(self.descriptors)
+            )
         except ReplayConflict as exc:
             return self._rejected_ack(
                 command_id, correlation_id, "COMMAND_REPLAY_CONFLICT", str(exc)
@@ -157,6 +162,12 @@ class NodeAgentService:
     async def execute_command(
         self, message: Mapping[str, Any], acceptance: CommandAcceptance
     ) -> dict[str, Any]:
+        async with self._execution_lock:
+            return await self._execute_command(message, acceptance)
+
+    async def _execute_command(
+        self, message: Mapping[str, Any], acceptance: CommandAcceptance
+    ) -> dict[str, Any]:
         if acceptance.result is not None and acceptance.status in {
             "succeeded",
             "failed",
@@ -181,6 +192,16 @@ class NodeAgentService:
         has_retryable = False
         has_permanent = False
         for instance_id in targets:
+            if self.journal.target_superseded(payload, instance_id):
+                effects.append(
+                    {
+                        "inbound_instance_id": instance_id,
+                        "status": "noop",
+                        "superseded": True,
+                        "error": None,
+                    }
+                )
+                continue
             adapter = self.adapters.get(instance_id)
             if adapter is None:
                 has_permanent = True
@@ -236,7 +257,11 @@ class NodeAgentService:
         else:
             status = "succeeded"
         desired_revision = payload["desired_revision"]
-        applied_revision = desired_revision if status == "succeeded" else None
+        applied_revision = (
+            desired_revision
+            if status == "succeeded" and not any(e.get("superseded") for e in effects)
+            else None
+        )
         result_error = None
         if status != "succeeded":
             result_error = {
@@ -405,6 +430,7 @@ class NodeAgentService:
                     "commands.v1",
                     "desired_state.full",
                     "traffic.absolute.v1",
+                    "result_ack.v1",
                 ],
                 "last_applied_revision": self.journal.applied_revision(),
                 "last_capability_sequence": int(

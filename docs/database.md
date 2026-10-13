@@ -1,11 +1,24 @@
 # База данных BALAGAN
 
-Миграция Core `0017` добавляет `subscriptions.device_blocked_at` (отдельно от
+С 11 октября 2026 Core/Billing используют отдельные runtime-роли без владения
+объектами и суперправ. Миграции выполняются отдельными ролями; прикладная схема
+и данные при A03 не менялись. Права финансовой выгрузки сохранены.
+Подробности: [database-role-isolation.md](database-role-isolation.md),
+[ADR 0027](adr/0027-database-role-isolation.md).
+
+Миграция Core `0017` добавляет индекс
+`ix_command_outbox_ready(status, available_at, command_id)` для ограниченной
+выборки новых команд и повторов. В PostgreSQL индекс создаётся конкурентно,
+без длительной блокировки записи в очередь. Существующие команды и результаты
+миграция не удаляет.
+
+Миграция Core `0018` добавляет `subscriptions.device_blocked_at` (отдельно от
 платёжного `status`) и `subscription_devices`: `subscription_id`,
-`hwid_digest CHAR(64)`, временные метки и уникальность пары
-`(subscription_id, hwid_digest)`. В БД нет сырого HWID; digest — HMAC-SHA-256
-с доменным разделителем, ID подписки и ключом Core. Блокировка строки `subscriptions`
-сериализует конкурентную регистрацию трёх устройств в PostgreSQL.
+`hwid_digest VARCHAR(64)`, временные метки и уникальность пары
+`(subscription_id, hwid_digest)`. Сырой HWID не хранится; digest — HMAC-SHA-256
+с доменным разделителем, ID подписки и ключом Core. Блокировка строки
+`subscriptions` сериализует конкурентную регистрацию трёх устройств в
+PostgreSQL. Миграцию выполняет миграционная роль, а не Core runtime.
 
 Миграция Core `0016` создаёт `refresh_jobs`: область действия (`admins` или
 `all`), Telegram ID оператора, снимок ID активных подписок, текущий индекс,

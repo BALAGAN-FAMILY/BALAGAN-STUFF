@@ -1,0 +1,15 @@
+--- a/nodes/node-agent/src/node_agent/journal.py
++++ b/nodes/node-agent/src/node_agent/journal.py
+@@ -591,10 +591,8 @@
+         parameters: list[Any] = []
+         if retry_after_seconds is not None:
+             cutoff = (
+-                (datetime.now(UTC) - timedelta(seconds=retry_after_seconds))
+-                .isoformat()
+-                .replace("+00:00", "Z")
+-            )
++                datetime.now(UTC) - timedelta(seconds=retry_after_seconds)
++            ).isoformat().replace("+00:00", "Z")
+             query += " AND (last_attempt_at IS NULL OR last_attempt_at <= ?)"
+             parameters.append(cutoff)
+         query += (

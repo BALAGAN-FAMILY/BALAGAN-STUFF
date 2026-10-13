@@ -5,6 +5,24 @@ BALAGAN — VPN-сервис на базе VLESS + Reality. Telegram-бот, а�
 
 Проект строится с нуля. Рабочий язык документации — русский.
 
+Стабильная ветка — `main`. Проверенные изменения из рабочих веток объединяются
+в неё с сохранением истории; новые задачи начинаются от актуальной `main`.
+GitHub Actions проверяет код и сборку образов, но обновление `main` само по себе
+не развёртывает изменения на серверах. Эксплуатационное состояние и отдельные
+deployment overrides описаны в [docs/current-state.md](docs/current-state.md).
+
+Консолидация `main`, архив старых веток и границы восстановления описаны в
+[Git и восстановление](docs/git-and-recovery.md). Развёртывание всего проекта
+с нуля отдельно не проверялось; Git не содержит эксплуатационные секреты и БД.
+
+Повторная доставка команд защищена per-user/per-inbound revision fencing:
+устаревшая команда не отменяет более новое состояние, а её поздний результат
+не перезаписывает assignments и configs в Core. См. [ADR 0026](docs/adr/0026-monotonic-command-fencing.md).
+
+Core и Billing используют раздельные ограниченные роли PostgreSQL. Перед стартом
+релиза миграции выполняются отдельными maintenance jobs, не внутри HTTP runtime.
+Подготовка секретов, права и откат: [A03](docs/database-role-isolation.md).
+
 > **Текущий MVP baseline:** control plane переводится на один Node Agent на
 > каждой ноде, node-initiated WSS и PostgreSQL transactional outbox. Существующий
 > direct-to-3x-ui Provisioner является legacy-материалом для миграции. См.
@@ -18,6 +36,11 @@ Family-бот работает отдельным контейнером. В т�
 [ADR 0022](docs/adr/0022-family-owner-isolation.md).
 
 ---
+
+Отдельная финансовая выгрузка `core/finance-exporter` установлена на ядре:
+Billing и ЮKassa → Google Sheets. Она не изменяет данные Billing и работает
+независимо от продажи и выдачи подписок.
+См. [финансовую выгрузку](docs/finance-export.md) и ADR 0026.
 
 ## Архитектура
 

@@ -54,7 +54,9 @@ def test_family_creation_headers_replication_and_revocation(
         assert item["label"] == "mama"
         assert item["subscription_url"].startswith("https://msk1.example/subscription/")
         raw_token = item["subscription_url"].rsplit("/", 1)[1]
-        public = client.get(f"/subscriptions/{raw_token}", headers={"X-HWID": "test-device"})
+        public = client.get(
+            f"/subscriptions/{raw_token}", headers={"X-HWID": "test-device"}
+        )
         assert public.status_code == 200
         assert public.headers["profile-title"] == "VPN"
         assert public.headers["profile-update-interval"] == "1"
@@ -106,7 +108,12 @@ def test_family_creation_headers_replication_and_revocation(
         )
         assert revoked.status_code == 200
         assert revoked.json()["subscription_url"] is None
-        assert client.get(f"/subscriptions/{raw_token}", headers={"X-HWID": "test-device"}).status_code == 410
+        assert (
+            client.get(
+                f"/subscriptions/{raw_token}", headers={"X-HWID": "test-device"}
+            ).status_code
+            == 410
+        )
         with session_factory() as session:
             core = CoreService(
                 session,
@@ -186,8 +193,18 @@ def test_each_relative_has_independent_link(settings, engine) -> None:
             f"/api/v1/family/subscriptions/{mama['subscription_id']}/revoke",
             headers=headers,
         )
-        assert client.get(f"/subscription/{mama_token}", headers={"X-HWID": "test-device"}).status_code == 410
-        assert client.get(f"/subscription/{papa_token}", headers={"X-HWID": "test-device"}).status_code == 200
+        assert (
+            client.get(
+                f"/subscription/{mama_token}", headers={"X-HWID": "test-device"}
+            ).status_code
+            == 410
+        )
+        assert (
+            client.get(
+                f"/subscription/{papa_token}", headers={"X-HWID": "test-device"}
+            ).status_code
+            == 200
+        )
 
 
 def test_family_key_must_differ_from_admin_key(settings, engine) -> None:
@@ -242,13 +259,28 @@ def test_family_owners_are_isolated(settings, engine, session_factory) -> None:
         assert client.get(path, headers=first).json() == [a]
         a_token = a["subscription_url"].rsplit("/", 1)[1]
         b_token = b["subscription_url"].rsplit("/", 1)[1]
-        assert client.get(f"/subscription/{a_token}", headers={"X-HWID": "test-device"}).status_code == 200
+        assert (
+            client.get(
+                f"/subscription/{a_token}", headers={"X-HWID": "test-device"}
+            ).status_code
+            == 200
+        )
         assert client.post(revoke_a, headers=first).status_code == 200
         assert client.post(revoke_a, headers=first).status_code == 200
         # Even a revoked subscription must not be disclosed through another owner.
         assert client.post(revoke_a, headers=second).status_code == 404
-        assert client.get(f"/subscription/{a_token}", headers={"X-HWID": "test-device"}).status_code == 410
-        assert client.get(f"/subscription/{b_token}", headers={"X-HWID": "test-device"}).status_code == 200
+        assert (
+            client.get(
+                f"/subscription/{a_token}", headers={"X-HWID": "test-device"}
+            ).status_code
+            == 410
+        )
+        assert (
+            client.get(
+                f"/subscription/{b_token}", headers={"X-HWID": "test-device"}
+            ).status_code
+            == 200
+        )
         assert client.get(path, headers=second).json() == [b]
 
 
@@ -323,4 +355,9 @@ def test_unowned_family_is_hidden_and_cannot_be_revoked(
             ).status_code
             == 404
         )
-        assert client.get(f"/subscription/{token}", headers={"X-HWID": "test-device"}).status_code == 200
+        assert (
+            client.get(
+                f"/subscription/{token}", headers={"X-HWID": "test-device"}
+            ).status_code
+            == 200
+        )

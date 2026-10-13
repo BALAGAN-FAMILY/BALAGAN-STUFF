@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .config import Settings
 from .crypto import ConfigCipher
+from .delivery import delivery_status
 from .dispatcher import CommandDispatcher
 from .enrollment import EnrollmentAuthority
 from .gateway import NodeGateway
@@ -311,6 +312,13 @@ def build_router(
             raise HTTPException(status_code=404, detail="user not found")
         return _user_response(settings, user)
 
+    @admin.post("/subscriptions/{user_id}/delivery-check")
+    def check_delivery(user_id: int, session: Session = Depends(get_session)) -> dict:
+        user = session.get(Subscription, user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="subscription not found")
+        return delivery_status(session, service(session), settings, user)
+
     @admin.post("/users/{user_id}/suspend", response_model=UserResponse)
     @admin.post("/subscriptions/{user_id}/suspend", response_model=UserResponse)
     def suspend_user(
@@ -469,7 +477,10 @@ def build_router(
         )
 
     def process_node_message(
-        node_id: str, message: dict[str, Any], payload: dict[str, Any]
+        node_id: str,
+        message: dict[str, Any],
+        payload: dict[str, Any],
+        result_ack_enabled: bool = False,
     ) -> dict[str, Any] | None:
         message_type = message.get("type")
         with session_factory() as session:
@@ -483,7 +494,17 @@ def build_router(
             elif message_type == "command_ack":
                 core.accept_command_ack(node_id, payload)
             elif message_type == "command_result":
-                core.apply_command_result(node_id, payload)
+                command = core.apply_command_result(node_id, payload)
+                if result_ack_enabled:
+                    return envelope(
+                        node_id=int(node_id),
+                        message_type="result_ack",
+                        correlation_id=str(message.get("message_id")),
+                        payload={
+                            "result_message_id": str(message.get("message_id")),
+                            "command_id": command.id,
+                        },
+                    )
             elif message_type == "resync_request":
                 snapshot = core.desired_state(node_id)
                 canonical = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
@@ -550,6 +571,9 @@ def build_router(
             if "1.0" not in supported:
                 await websocket.close(code=1002, reason="incompatible control API")
                 return
+            result_ack_enabled = "result_ack.v1" in hello.get("payload", {}).get(
+                "features", []
+            )
             desired_revision = await asyncio.to_thread(
                 set_node_connection, node_id, True
             )
@@ -571,7 +595,8 @@ def build_router(
                             "commands.v1",
                             "desired_state.full",
                             "traffic.absolute.v1",
-                        ],
+                        ]
+                        + (["result_ack.v1"] if result_ack_enabled else []),
                         "heartbeat_interval_seconds": (
                             settings.heartbeat_interval_seconds
                         ),
@@ -600,6 +625,7 @@ def build_router(
                         node_id,
                         ordered_message,
                         ordered_payload,
+                        result_ack_enabled,
                     )
                     if response is not None:
                         await websocket.send_json(response)
@@ -627,7 +653,11 @@ def build_router(
                 if message_type == "subscription.access_request":
                     try:
                         response = await asyncio.to_thread(
-                            process_node_message, node_id, message, payload
+                            process_node_message,
+                            node_id,
+                            message,
+                            payload,
+                            result_ack_enabled,
                         )
                         if response is not None:
                             await websocket.send_json(response)
@@ -651,14 +681,17 @@ def build_router(
                     )
         except WebSocketDisconnect:
             pass
+        except RuntimeError as exc:
+            if exc.__class__.__name__ != "WebSocketDisconnected":
+                raise
         finally:
             if previous_work is not None:
                 try:
                     await previous_work
                 except Exception:
                     logger.exception("node message processing failed for %s", node_id)
-            await gateway.disconnect(node_id, websocket)
-            await asyncio.to_thread(set_node_connection, node_id, False)
+            if await gateway.disconnect(node_id, websocket):
+                await asyncio.to_thread(set_node_connection, node_id, False)
 
     router.include_router(admin)
     router.include_router(family)
