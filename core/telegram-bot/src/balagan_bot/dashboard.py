@@ -39,29 +39,7 @@ class Dashboard:
         current_markup: InlineKeyboardMarkup | None = None,
     ) -> None:
         async with self._lock:
-            stored = self._get(message.chat.id)
-            if stored is not None:
-                if stored.welcome_message_id != stored.current_message_id:
-                    await self._delete_bot_message(
-                        message.bot, message.chat.id, stored.welcome_message_id
-                    )
-                self._save(
-                    MessagePair(
-                        chat_id=stored.chat_id,
-                        user_id=user_id,
-                        welcome_message_id=stored.current_message_id,
-                        current_message_id=stored.current_message_id,
-                    )
-                )
-                await self._show_locked(
-                    message.bot,
-                    message.chat.id,
-                    user_id,
-                    current_text,
-                    current_markup,
-                )
-                return
-            await self._send_single(
+            await self._replace_locked(
                 message.bot,
                 message.chat.id,
                 user_id,
@@ -76,7 +54,10 @@ class Dashboard:
         text: str,
         reply_markup: InlineKeyboardMarkup | None = None,
     ) -> None:
-        await self.show(message.bot, message.chat.id, user_id, text, reply_markup)
+        async with self._lock:
+            await self._replace_locked(
+                message.bot, message.chat.id, user_id, text, reply_markup
+            )
 
     async def show_from_callback(
         self,
@@ -171,6 +152,27 @@ class Dashboard:
                 current_message_id=current.message_id,
             )
         )
+
+    async def _replace_locked(
+        self,
+        bot: Bot,
+        chat_id: int,
+        user_id: int,
+        text: str,
+        reply_markup: InlineKeyboardMarkup | None,
+    ) -> None:
+        # A locally cleared history may leave the old message editable by Bot
+        # API but invisible to the user. Incoming messages require a fresh reply.
+        previous = self._get(chat_id)
+        await self._send_single(bot, chat_id, user_id, text, reply_markup)
+        current = self._get(chat_id)
+        if previous is not None and current is not None:
+            for message_id in {
+                previous.welcome_message_id,
+                previous.current_message_id,
+            }:
+                if message_id != current.current_message_id:
+                    await self._delete_bot_message(bot, chat_id, message_id)
 
     async def _delete_bot_message(
         self, bot: Bot, chat_id: int, message_id: int

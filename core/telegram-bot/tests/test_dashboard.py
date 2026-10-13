@@ -84,19 +84,20 @@ async def test_dashboard_keeps_one_message_across_restart(tmp_path: Path) -> Non
 
     restarted = Dashboard(str(path))
     await restarted.show_from_message(incoming, 123, "Мой VPN")
-    assert len(bot.sent) == 1
-    assert bot.edited[-1] == (123, first.current_message_id, "Мой VPN")
+    assert len(bot.sent) == 2
+    assert bot.edited == []
+    assert bot.deleted == [(123, first.current_message_id)]
 
     await restarted.reset(
         incoming,
         123,
         current_text="Главное меню снова",
     )
-    assert bot.deleted == []
-    assert len(bot.sent) == 1
+    assert bot.deleted == [(123, 1), (123, 2)]
+    assert len(bot.sent) == 3
     second = restarted.get(123)
     assert second is not None
-    assert second == first
+    assert second.current_message_id != first.current_message_id
     assert second.welcome_message_id == second.current_message_id
 
 
@@ -130,11 +131,32 @@ async def test_reset_migrates_old_pair_to_single_current_message(
 
     await dashboard.reset(incoming, 789, current_text="Главное меню")
 
-    assert bot.deleted == [(789, 10)]
-    assert bot.edited[-1] == (789, 11, "Главное меню")
+    assert set(bot.deleted) == {(789, 10), (789, 11)}
+    assert bot.edited == []
+    assert bot.sent[-1][2] == "Главное меню"
     stored = dashboard.get(789)
     assert stored is not None
-    assert stored.welcome_message_id == stored.current_message_id == 11
+    assert stored.welcome_message_id == stored.current_message_id == 1
+
+
+async def test_locally_hidden_but_editable_menu_gets_fresh_reply(tmp_path: Path):
+    bot = FakeBot()
+    dashboard = Dashboard(str(tmp_path / "ui-state.sqlite3"))
+    dashboard._save(MessagePair(123, 123, 50, 50))
+    # FakeBot accepts edits of any ID, just like an old message hidden locally.
+    await dashboard.show_from_message(FakeSentMessage(bot, 123, 100), 123, "Меню")
+    assert bot.edited == []
+    assert bot.sent == [(123, 1, "Меню")]
+    assert dashboard.get(123).current_message_id == 1
+
+
+async def test_callback_still_edits_visible_dashboard(tmp_path: Path):
+    bot = FakeBot()
+    dashboard = Dashboard(str(tmp_path / "ui-state.sqlite3"))
+    dashboard._save(MessagePair(123, 123, 50, 50))
+    await dashboard.show_from_callback(FakeSentMessage(bot, 123, 50), 123, "Тарифы")
+    assert bot.sent == []
+    assert bot.edited == [(123, 50, "Тарифы")]
 
 
 async def test_profile_description_is_synchronized() -> None:
