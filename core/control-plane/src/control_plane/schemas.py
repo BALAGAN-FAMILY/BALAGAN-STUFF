@@ -46,7 +46,6 @@ class UserResponse(BaseModel):
     device_blocked_at: datetime | None = None
     device_count: int = 0
     device_limit: int = 3
-    device_limit_exceeded_at: datetime | None = None
 
 
 class DeviceUsageRequest(BaseModel):

@@ -181,4 +181,4 @@ def test_only_out_of_band_notifications_send_parallel_bot_messages() -> None:
     handlers = (package / "handlers.py").read_text()
     main = (package / "main.py").read_text()
     assert "message.answer(" not in handlers
-    assert main.count("bot.send_message(") == 2
+    assert main.count("bot.send_message(") == 1

@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[3]
 @pytest.mark.parametrize(
     "directory,key,head",
     [
-        ("control-plane", "BALAGAN_CORE_DATABASE_URL", "0020"),
-        ("billing", "BALAGAN_BILLING_DATABASE_URL", "billing_0017"),
+        ("control-plane", "BALAGAN_CORE_DATABASE_URL", "0019"),
+        ("billing", "BALAGAN_BILLING_DATABASE_URL", "billing_0016"),
     ],
 )
 def test_full_migration_chain_and_repeat(directory, key, head):
@@ -123,7 +123,7 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                             "WHERE table_schema='public' AND table_name='subscriptions'"
                         )
                     }
-                    assert "device_limit_exceeded_at" in columns
+                    assert "device_limit_exceeded_at" not in columns
                     assert "replacement_subscription_id" not in columns
                     assert "replacement_retire_at" not in columns
                     assert conn.execute(
@@ -164,7 +164,7 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                         "SELECT column_name FROM information_schema.columns "
                         "WHERE table_schema='public' AND table_name='notifications' "
                         "AND column_name='dedup_key'"
-                    ).fetchone() == ("dedup_key",)
+                    ).fetchone() is None
         finally:
             cluster.execute(
                 sql.SQL("DROP DATABASE {} WITH (FORCE)").format(

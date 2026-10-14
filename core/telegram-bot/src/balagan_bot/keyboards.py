@@ -177,11 +177,6 @@ def admin_panel() -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton(
-                    text="⚠️ Нарушители", callback_data="admin:overages"
-                ),
-            ],
-            [
-                InlineKeyboardButton(
                     text="🔄 Refresh подписок у админов",
                     callback_data="admin:refresh:admins",
                 )

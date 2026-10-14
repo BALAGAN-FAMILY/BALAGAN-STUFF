@@ -102,9 +102,6 @@ class Subscription(TimestampMixin, Base):
     deletion_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     device_blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    device_limit_exceeded_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
     device_limit: Mapped[int] = mapped_column(
         Integer, default=3, server_default="3", nullable=False
     )

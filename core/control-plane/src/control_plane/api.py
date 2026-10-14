@@ -304,12 +304,6 @@ def build_router(
         except InvalidTransition as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    @admin.get("/subscriptions/device-overages")
-    def device_overages(
-        session: Session = Depends(get_session),
-    ) -> list[dict[str, Any]]:
-        return service(session).device_overages()
-
     @admin.post("/subscriptions/{subscription_id}/devices/reset")
     def reset_subscription_devices(
         subscription_id: int, session: Session = Depends(get_session)
@@ -740,7 +734,6 @@ def _user_response(
         device_blocked_at=user.device_blocked_at,
         device_count=len(user.devices),
         device_limit=user.device_limit,
-        device_limit_exceeded_at=user.device_limit_exceeded_at,
         subscription_url=(
             f"{settings.subscription_public_url.rstrip('/')}/subscription/{token_fragment}"
             if settings.subscription_public_url

@@ -101,11 +101,6 @@ class CoreClient:
         response.raise_for_status()
         return response.json()
 
-    def device_overages(self) -> list[dict]:
-        response = self.http.get("/api/v1/subscriptions/device-overages")
-        response.raise_for_status()
-        return response.json()
-
     def create_refresh_job(
         self, *, scope: str, actor_telegram_id: int, admin_telegram_ids: list[int]
     ) -> dict:

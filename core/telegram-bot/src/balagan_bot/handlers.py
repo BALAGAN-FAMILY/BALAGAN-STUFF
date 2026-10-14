@@ -1743,29 +1743,6 @@ async def _show_admin_plans(
     )
 
 
-@router.callback_query(F.data == "admin:overages")
-async def admin_device_overages(
-    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
-) -> None:
-    if not isinstance(call.message, Message) or not await _is_admin(
-        billing, call.from_user.id
-    ):
-        await call.answer("Недостаточно прав", show_alert=True)
-        return
-    try:
-        items = await billing.admin_device_overages(call.from_user.id)
-    except BillingError:
-        await call.answer(texts.error_unavailable(), show_alert=True)
-        return
-    await dashboard.show_from_callback(
-        call.message,
-        call.from_user.id,
-        texts.admin_device_overages(items),
-        keyboards.admin_panel(),
-    )
-    await call.answer()
-
-
 @router.message()
 async def fallback(
     message: Message,

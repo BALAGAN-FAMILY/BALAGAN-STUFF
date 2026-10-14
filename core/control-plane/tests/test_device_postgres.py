@@ -63,7 +63,6 @@ def test_four_simultaneous_devices_admit_only_three(
     with postgres_factory() as session:
         subscription = session.get(Subscription, user_id)
         assert subscription is not None and subscription.device_blocked_at is None
-        assert subscription.device_limit_exceeded_at is None
         assert session.scalar(
             select(func.count(SubscriptionDevice.id)).where(
                 SubscriptionDevice.subscription_id == user_id

@@ -160,7 +160,6 @@ class CoreService:
                 SubscriptionDevice.subscription_id == user.id
             )
         )
-        user.device_limit_exceeded_at = None
         self._audit(
             "api",
             "subscription.devices_reset",
@@ -185,7 +184,6 @@ class CoreService:
                 Subscription.id,
                 Subscription.device_limit,
                 Subscription.device_blocked_at,
-                Subscription.device_limit_exceeded_at,
                 func.count(SubscriptionDevice.id),
             )
             .outerjoin(
@@ -197,7 +195,6 @@ class CoreService:
                 Subscription.id,
                 Subscription.device_limit,
                 Subscription.device_blocked_at,
-                Subscription.device_limit_exceeded_at,
             )
         )
         return [
@@ -206,68 +203,9 @@ class CoreService:
                 "device_count": count,
                 "device_limit": limit,
                 "device_blocked": blocked_at is not None,
-                "device_limit_exceeded": count > limit,
-                "device_limit_exceeded_at": exceeded_at,
             }
-            for subscription_id, limit, blocked_at, exceeded_at, count in rows
+            for subscription_id, limit, blocked_at, count in rows
         ]
-
-    def device_overages(self) -> list[dict[str, Any]]:
-        """Return active violations without exposing raw HWIDs or tokens."""
-        moment = utcnow()
-        rows = self.session.execute(
-            select(
-                Subscription.id,
-                User.telegram_id,
-                Subscription.family_owner_telegram_id,
-                Subscription.kind,
-                Subscription.device_limit,
-                Subscription.device_limit_exceeded_at,
-                func.count(SubscriptionDevice.id),
-            )
-            .join(User, User.id == Subscription.user_id)
-            .join(
-                SubscriptionDevice,
-                SubscriptionDevice.subscription_id == Subscription.id,
-            )
-            .where(
-                Subscription.status == "active",
-                or_(
-                    Subscription.expires_at.is_(None), Subscription.expires_at > moment
-                ),
-            )
-            .group_by(
-                Subscription.id,
-                User.telegram_id,
-                Subscription.family_owner_telegram_id,
-                Subscription.kind,
-                Subscription.device_limit,
-                Subscription.device_limit_exceeded_at,
-            )
-            .having(func.count(SubscriptionDevice.id) > Subscription.device_limit)
-            .order_by(Subscription.id)
-        )
-        result = []
-        for (
-            subscription_id,
-            telegram_id,
-            family_owner,
-            kind,
-            limit,
-            exceeded_at,
-            count,
-        ) in rows:
-            result.append(
-                {
-                    "subscription_id": subscription_id,
-                    "telegram_id": telegram_id or family_owner,
-                    "kind": kind,
-                    "device_count": count,
-                    "device_limit": limit,
-                    "device_limit_exceeded_at": exceeded_at,
-                }
-            )
-        return result
 
     def unblock_devices(self, user_id: int, *, reset_devices: bool) -> Subscription:
         user = self.session.scalar(

@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 from .config import Settings, get_settings
 from .core_client import CoreClient
 from .database import Base, create_database_engine, create_session_factory
-from .device_overages import enriched_overages, schedule_device_overage_alerts
 from .models import (
     Customer,
     DiscountPromo,
@@ -69,7 +68,6 @@ async def _run_worker(
 ) -> None:
     consecutive_failures = 0
     next_reminder_scan = 0.0
-    next_overage_scan = 0.0
     while not stop.is_set():
         iteration_failed = False
         try:
@@ -96,14 +94,6 @@ async def _run_worker(
             except Exception:
                 iteration_failed = True
                 logger.exception("expiry reminder scheduling iteration failed")
-        if clock >= next_overage_scan:
-            next_overage_scan = clock + 5
-            try:
-                await asyncio.to_thread(schedule_device_overage_alerts, sessions, core)
-            except Exception:
-                iteration_failed = True
-                logger.exception("device overage scheduling iteration failed")
-
         if iteration_failed:
             consecutive_failures += 1
         else:
@@ -627,16 +617,6 @@ def create_app(
             raise HTTPException(status_code=502, detail="Core unavailable") from exc
 
     @app.get(
-        "/internal/v1/admin/device-overages",
-        dependencies=[Depends(auth), Depends(require_admin_actor)],
-    )
-    def admin_device_overages(db: Session = Depends(session)) -> list[dict]:
-        try:
-            return enriched_overages(db, core)
-        except (httpx.HTTPError, ValueError, KeyError) as exc:
-            raise HTTPException(status_code=502, detail="Core unavailable") from exc
-
-    @app.get(
         "/internal/v1/admin/customers",
         dependencies=[Depends(auth), Depends(require_admin_actor)],
     )
@@ -892,7 +872,6 @@ def _subscription(item: Subscription, usage: dict | None = None) -> dict:
         "device_limit": item.device_limit,
         "device_count": usage.get("device_count") if usage else None,
         "device_blocked": usage.get("device_blocked") if usage else None,
-        "device_limit_exceeded": usage.get("device_limit_exceeded") if usage else None,
         "legacy_pricing": item.legacy_pricing,
         "subscription_url": item.subscription_url,
         "issued_at": item.issued_at,

@@ -153,7 +153,6 @@ class Notification(Timestamps, Base):
         UniqueConstraint(
             "subscription_id", "kind", name="uq_notifications_subscription_kind"
         ),
-        UniqueConstraint("dedup_key", name="uq_notifications_dedup_key"),
         Index("ix_notifications_delivery", "status", "available_at"),
     )
 
@@ -163,7 +162,6 @@ class Notification(Timestamps, Base):
     )
     telegram_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
-    dedup_key: Mapped[str | None] = mapped_column(String(128))
     payload: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
     available_at: Mapped[datetime] = mapped_column(

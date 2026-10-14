@@ -105,7 +105,7 @@ async def test_expiry_reminder_is_sent_as_separate_message() -> None:
     assert billing.acknowledged == [42]
 
 
-async def test_overage_notifications_are_sent_and_acknowledged() -> None:
+async def test_unknown_notifications_are_rejected_without_acknowledgement() -> None:
     class Bot:
         def __init__(self) -> None:
             self.messages = []
@@ -121,26 +121,6 @@ async def test_overage_notifications_are_sent_and_acknowledged() -> None:
             self.ids.append(notification_id)
 
     bot, billing = Bot(), Billing()
-    for notification in [
-        {
-            "notification_id": 1,
-            "telegram_id": 202,
-            "kind": "device.overage",
-            "payload": {
-                "telegram_id": 101,
-                "username": "buyer",
-                "subscription_id": 91,
-                "device_count": 6,
-                "device_limit": 5,
-            },
-        },
-    ]:
-        await deliver_notification(
-            bot, billing, FakeDashboard(), SimpleNamespace(), notification
-        )
-    assert billing.ids == [1]
-    assert "6/5" in bot.messages[0][1]
-
     with pytest.raises(ValueError):
         await deliver_notification(
             bot,
@@ -154,4 +134,4 @@ async def test_overage_notifications_are_sent_and_acknowledged() -> None:
                 "payload": {},
             },
         )
-    assert billing.ids == [1]
+    assert billing.ids == []

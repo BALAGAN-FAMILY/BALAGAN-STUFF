@@ -263,27 +263,6 @@ def admin_menu() -> str:
     return "🛠 <b>Админ-панель</b>\n\nВыберите действие."
 
 
-def admin_device_overages(items: list[dict]) -> str:
-    if not items:
-        return "✅ <b>Нарушители</b>\n\nАктивных превышений лимита нет."
-    lines = ["⚠️ <b>Нарушители</b>", ""]
-    for item in items[:30]:
-        username = item.get("username")
-        person = (
-            f"@{html.escape(str(username).lstrip('@'))}"
-            if username
-            else str(item.get("telegram_id") or "неизвестен")
-        )
-        lines.append(
-            f"{person} · Telegram ID <code>{item.get('telegram_id') or '—'}</code> · "
-            f"Core #{item['subscription_id']} · "
-            f"<b>{item['device_count']}/{item['device_limit']}</b>"
-        )
-    if len(items) > 30:
-        lines.append(f"Показаны первые 30 из {len(items)}.")
-    return "\n".join(lines)
-
-
 def admin_refresh_confirmation(scope: str) -> str:
     audience = (
         "активные личные подписки всех администраторов"

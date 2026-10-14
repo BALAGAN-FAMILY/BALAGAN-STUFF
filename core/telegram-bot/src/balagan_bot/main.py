@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from html import escape
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -90,22 +89,6 @@ async def deliver_notification(
         await bot.send_message(
             item["telegram_id"],
             expiry_reminder(int(payload["hours_left"])),
-        )
-    elif item["kind"] == "device.overage":
-        username = payload.get("username")
-        identity = (
-            f"@{escape(str(username).lstrip('@'))}"
-            if username
-            else str(payload.get("telegram_id") or "неизвестен")
-        )
-        await bot.send_message(
-            item["telegram_id"],
-            "⚠️ <b>Превышен лимит устройств</b>\n\n"
-            f"Пользователь: {identity}\n"
-            f"Telegram ID: <code>{payload.get('telegram_id') or '—'}</code>\n"
-            f"Core подписка: <code>{payload['subscription_id']}</code>\n"
-            f"Устройств: <b>{payload['device_count']}/{payload['device_limit']}</b>\n\n"
-            "Подписка продолжает работать. Проверьте раздел «Нарушители».",
         )
     else:
         raise ValueError(f"unsupported notification kind: {item['kind']}")
