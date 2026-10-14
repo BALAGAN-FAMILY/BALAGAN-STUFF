@@ -106,27 +106,6 @@ class CoreClient:
         response.raise_for_status()
         return response.json()
 
-    def prepare_paid_reissue(self, subscription_id: int) -> dict:
-        response = self.http.post(
-            f"/api/v1/subscriptions/{subscription_id}/reissue/prepare"
-        )
-        response.raise_for_status()
-        return response.json()
-
-    def activate_paid_reissue(self, subscription_id: int) -> dict:
-        response = self.http.post(
-            f"/api/v1/subscriptions/{subscription_id}/reissue/activate"
-        )
-        response.raise_for_status()
-        return response.json()
-
-    def cancel_paid_reissue(self, subscription_id: int) -> dict:
-        response = self.http.post(
-            f"/api/v1/subscriptions/{subscription_id}/reissue/cancel"
-        )
-        response.raise_for_status()
-        return response.json()
-
     def create_refresh_job(
         self, *, scope: str, actor_telegram_id: int, admin_telegram_ids: list[int]
     ) -> dict:

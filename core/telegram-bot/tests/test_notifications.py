@@ -105,7 +105,7 @@ async def test_expiry_reminder_is_sent_as_separate_message() -> None:
     assert billing.acknowledged == [42]
 
 
-async def test_reissue_and_overage_notifications_are_sent_and_acknowledged() -> None:
+async def test_overage_notifications_are_sent_and_acknowledged() -> None:
     class Bot:
         def __init__(self) -> None:
             self.messages = []
@@ -134,26 +134,12 @@ async def test_reissue_and_overage_notifications_are_sent_and_acknowledged() -> 
                 "device_limit": 5,
             },
         },
-        {
-            "notification_id": 2,
-            "telegram_id": 101,
-            "kind": "subscription.reissued",
-            "payload": {
-                "old_subscription_id": 3,
-                "new_subscription_id": 4,
-                "subscription_url": "https://edge.example/subscription/new-token",
-                "retire_at": "2026-10-14T20:00:00+00:00",
-            },
-        },
     ]:
         await deliver_notification(
             bot, billing, FakeDashboard(), SimpleNamespace(), notification
         )
-    assert billing.ids == [1, 2]
+    assert billing.ids == [1]
     assert "6/5" in bot.messages[0][1]
-    assert "new-token" in bot.messages[1][1]
-    copy_button = bot.messages[1][2]["reply_markup"].inline_keyboard[0][0]
-    assert copy_button.copy_text.text.endswith("/new-token")
 
     with pytest.raises(ValueError):
         await deliver_notification(
@@ -168,4 +154,4 @@ async def test_reissue_and_overage_notifications_are_sent_and_acknowledged() -> 
                 "payload": {},
             },
         )
-    assert billing.ids == [1, 2]
+    assert billing.ids == [1]

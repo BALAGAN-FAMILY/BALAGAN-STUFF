@@ -104,12 +104,6 @@ class CoreService:
         self.session.refresh(token)
         if token.revoked_at is not None or user.status in {"deleting", "deleted"}:
             return "gone"
-        retire_at = user.replacement_retire_at
-        if (
-            retire_at is not None
-            and retire_at.replace(tzinfo=retire_at.tzinfo or UTC) <= utcnow()
-        ):
-            return "gone"
         if user.device_blocked_at is not None:
             return "blocked"
         if user.status not in {"active", "suspended"}:
@@ -241,7 +235,6 @@ class CoreService:
                 or_(
                     Subscription.expires_at.is_(None), Subscription.expires_at > moment
                 ),
-                Subscription.replacement_retire_at.is_(None),
             )
             .group_by(
                 Subscription.id,
@@ -448,167 +441,6 @@ class CoreService:
         self.session.commit()
         return user, raw_token
 
-    def prepare_paid_reissue(
-        self, subscription_id: int
-    ) -> tuple[Subscription, Subscription, str]:
-        """Create a replacement once, retaining the paid entitlement and old token."""
-        old = self._user(subscription_id, for_update=True)
-        if old.kind != "regular" or old.status != "active":
-            raise InvalidTransition("only active paid subscriptions can be reissued")
-        if old.replacement_subscription_id is not None:
-            replacement = self._user(old.replacement_subscription_id)
-            if replacement.token.encrypted_token is None:
-                raise InvalidTransition("replacement token cannot be recovered")
-            return (
-                old,
-                replacement,
-                self.config_cipher.decrypt(replacement.token.encrypted_token),
-            )
-        expiry = old.expires_at
-        if expiry is None or expiry.replace(
-            tzinfo=expiry.tzinfo or UTC
-        ) <= utcnow() + timedelta(minutes=5):
-            raise InvalidTransition("at least five minutes must remain")
-        replacement = Subscription(
-            user_id=old.user_id,
-            status="active",
-            generation=1,
-            access_tier=old.access_tier,
-            kind="regular",
-            expires_at=expiry,
-            device_limit=old.device_limit,
-        )
-        raw_token = secrets.token_urlsafe(32)
-        replacement.token = SubscriptionToken(
-            token_hash=token_hash(raw_token),
-            encrypted_token=self.config_cipher.encrypt(raw_token),
-            status="active",
-        )
-        self.session.add(replacement)
-        self.session.flush()
-        old.replacement_subscription_id = replacement.id
-        self._fanout(
-            replacement,
-            command_type="user.upsert",
-            desired_status="active",
-            user_payload={
-                "user_id": replacement.id,
-                "user_generation": replacement.generation,
-                "enabled": True,
-                "expires_at": timestamp(expiry),
-                "labels": {},
-            },
-            eligibility=True,
-        )
-        self._audit(
-            "admin",
-            "subscription.reissue.prepare",
-            "subscription",
-            old.id,
-            None,
-            {"replacement_subscription_id": replacement.id},
-        )
-        self.session.commit()
-        return old, replacement, raw_token
-
-    def activate_paid_reissue(self, subscription_id: int) -> Subscription:
-        """Start the five-minute grace after the replacement is fully published."""
-        old = self._user(subscription_id, for_update=True)
-        if old.replacement_subscription_id is None:
-            raise InvalidTransition("replacement has not been prepared")
-        if old.replacement_retire_at is not None:
-            return old
-        if old.status != "active":
-            raise InvalidTransition("old subscription is no longer active")
-        replacement = self._user(old.replacement_subscription_id)
-        expiry = replacement.expires_at
-        if expiry is None or expiry.replace(
-            tzinfo=expiry.tzinfo or UTC
-        ) <= utcnow() + timedelta(minutes=5):
-            raise InvalidTransition("not enough paid time remains for grace")
-        old.replacement_retire_at = utcnow() + timedelta(minutes=5)
-        old.expires_at = old.replacement_retire_at
-        self._audit(
-            "admin",
-            "subscription.reissue.activate",
-            "subscription",
-            old.id,
-            None,
-            {
-                "replacement_subscription_id": old.replacement_subscription_id,
-                "retire_at": old.replacement_retire_at.isoformat(),
-            },
-        )
-        self.session.commit()
-        return old
-
-    def cancel_paid_reissue(self, subscription_id: int) -> Subscription:
-        old = self._user(subscription_id, for_update=True)
-        if old.replacement_subscription_id is None:
-            return old
-        if old.replacement_retire_at is not None:
-            raise InvalidTransition("activated replacement cannot be cancelled")
-        replacement = self._user(old.replacement_subscription_id, for_update=True)
-        replacement.status = "deleting"
-        replacement.token.status = "revoked"
-        replacement.token.revoked_at = utcnow()
-        self._fanout(
-            replacement,
-            command_type="user.delete",
-            desired_status="deleted",
-            existing_only=True,
-            tombstone_generation=True,
-        )
-        self._finalize_deleted_if_complete(replacement)
-        self._audit(
-            "reissue",
-            "subscription.reissue.cancel",
-            "subscription",
-            old.id,
-            None,
-            {"replacement_subscription_id": replacement.id},
-        )
-        old.replacement_subscription_id = None
-        self.session.commit()
-        return old
-
-    def retire_replaced_subscriptions(self, now: datetime | None = None) -> int:
-        moment = now or utcnow()
-        candidates = self.session.scalars(
-            select(Subscription.id).where(
-                Subscription.replacement_retire_at.is_not(None),
-                Subscription.replacement_retire_at <= moment,
-            )
-        ).all()
-        retired = 0
-        for subscription_id in candidates:
-            old = self._user(subscription_id, for_update=True)
-            if old.token.revoked_at is not None:
-                continue
-            if old.status == "active":
-                old.status = "suspended"
-                old.suspended_at = moment
-                old.deletion_due_at = moment + timedelta(days=30)
-                self._fanout(
-                    old,
-                    command_type="user.disable",
-                    desired_status="suspended",
-                    existing_only=True,
-                )
-            old.token.status = "revoked"
-            old.token.revoked_at = moment
-            self._audit(
-                "reissue",
-                "subscription.reissue.retire",
-                "subscription",
-                old.id,
-                None,
-                {"replacement_subscription_id": old.replacement_subscription_id},
-            )
-            retired += 1
-        self.session.commit()
-        return retired
-
     @staticmethod
     def _family_actor(actor_telegram_id: int | None) -> int:
         if type(actor_telegram_id) is not int or not 0 < actor_telegram_id <= 2**63 - 1:
@@ -735,8 +567,6 @@ class CoreService:
         user = self._user(user_id, for_update=True)
         if user.kind == "family":
             raise InvalidTransition("family subscriptions have no paid entitlement")
-        if user.replacement_subscription_id is not None:
-            raise InvalidTransition("replaced subscription cannot be renewed")
         if user.status in {"deleting", "deleted"}:
             raise InvalidTransition(f"cannot renew user in {user.status}")
         normalized_expiry = self._future_expiry(expires_at)

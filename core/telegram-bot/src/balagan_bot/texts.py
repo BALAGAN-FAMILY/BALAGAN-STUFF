@@ -284,24 +284,6 @@ def admin_device_overages(items: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def admin_reissue_status(data: dict) -> str:
-    status = data.get("status")
-    if status == "done":
-        return (
-            "✅ <b>Перевыпуск завершён</b>\n\n"
-            f"Новая подписка #{data['replacement_subscription_id']}. "
-            "Клиенту отправлена новая ссылка. Старая перестанет работать "
-            f"после {_format_datetime(data.get('retire_at'))}."
-        )
-    if status == "failed":
-        return "⚠️ <b>Перевыпуск не выполнен</b>. Старая подписка не затронута."
-    return (
-        "♻️ <b>Перевыпуск выполняется</b>\n\n"
-        "Ждём применения новой подписки на нодах и публикации на edge. "
-        "Пятиминутный срок старой ссылки ещё не начался."
-    )
-
-
 def admin_refresh_confirmation(scope: str) -> str:
     audience = (
         "активные личные подписки всех администраторов"
@@ -560,7 +542,6 @@ def admin_prompt(action: str) -> str:
         "search": "🔎 Отправьте @username или Telegram ID пользователя.",
         "grant": "🎫 Отправьте @username или Telegram ID получателя.",
         "suspend": "⛔ Отправьте @username или Telegram ID пользователя.",
-        "reissue": "♻️ Отправьте @username или Telegram ID пользователя.",
     }
     return labels[action]
 

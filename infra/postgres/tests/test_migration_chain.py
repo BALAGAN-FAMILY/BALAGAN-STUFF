@@ -123,11 +123,9 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                             "WHERE table_schema='public' AND table_name='subscriptions'"
                         )
                     }
-                    assert {
-                        "device_limit_exceeded_at",
-                        "replacement_subscription_id",
-                        "replacement_retire_at",
-                    } <= columns
+                    assert "device_limit_exceeded_at" in columns
+                    assert "replacement_subscription_id" not in columns
+                    assert "replacement_retire_at" not in columns
                     assert conn.execute(
                         "SELECT count(*) FROM subscription_devices"
                     ).fetchone() == (0,)
@@ -161,7 +159,7 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                     ).fetchone() == (5, True)
                     assert conn.execute(
                         "SELECT to_regclass('public.subscription_reissues')"
-                    ).fetchone() == ("subscription_reissues",)
+                    ).fetchone() == (None,)
                     assert conn.execute(
                         "SELECT column_name FROM information_schema.columns "
                         "WHERE table_schema='public' AND table_name='notifications' "

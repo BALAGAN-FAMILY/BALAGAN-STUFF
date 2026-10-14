@@ -95,11 +95,6 @@ class AdminRefreshRequest(BaseModel):
     scope: Literal["admins", "all"]
 
 
-class AdminReissueRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    telegram_id: int = Field(gt=0)
-
-
 class PlanResponse(BaseModel):
     code: str
     display_name: str

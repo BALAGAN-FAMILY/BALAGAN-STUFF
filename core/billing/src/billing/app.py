@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from .config import Settings, get_settings
 from .core_client import CoreClient
 from .database import Base, create_database_engine, create_session_factory
+from .device_overages import enriched_overages, schedule_device_overage_alerts
 from .models import (
     Customer,
     DiscountPromo,
@@ -28,18 +29,10 @@ from .models import (
 )
 from .plans import seed_plans
 from .provider import PaymentProvider, TestProvider, YooKassaProvider
-from .reissues import (
-    enriched_overages,
-    process_one_reissue,
-    reissue_status,
-    schedule_device_overage_alerts,
-    start_reissue,
-)
 from .schemas import (
     AckRequest,
     AdminGrantRequest,
     AdminRefreshRequest,
-    AdminReissueRequest,
     AdminRenewRequest,
     AdminSuspendRequest,
     CustomerRequest,
@@ -94,11 +87,6 @@ async def _run_worker(
         except Exception:
             iteration_failed = True
             logger.exception("provisioning iteration failed")
-        try:
-            await asyncio.to_thread(process_one_reissue, sessions, core)
-        except Exception:
-            iteration_failed = True
-            logger.exception("subscription reissue iteration failed")
         clock = asyncio.get_running_loop().time()
         if clock >= next_reminder_scan:
             next_reminder_scan = clock + 60
@@ -290,7 +278,6 @@ def create_app(
                 select(Subscription)
                 .where(
                     Subscription.telegram_id == telegram_id,
-                    Subscription.status != "replaced",
                 )
                 .order_by(Subscription.created_at.desc())
             )
@@ -649,40 +636,6 @@ def create_app(
         except (httpx.HTTPError, ValueError, KeyError) as exc:
             raise HTTPException(status_code=502, detail="Core unavailable") from exc
 
-    @app.post(
-        "/internal/v1/admin/subscriptions/{subscription_id}/reissue",
-        dependencies=[Depends(auth)],
-        status_code=202,
-    )
-    def admin_start_reissue(
-        subscription_id: int,
-        request: AdminReissueRequest,
-        db: Session = Depends(session),
-        actor_telegram_id: int = Depends(require_admin_actor),
-    ) -> dict:
-        try:
-            start_reissue(
-                db,
-                subscription_id=subscription_id,
-                telegram_id=request.telegram_id,
-                actor_telegram_id=actor_telegram_id,
-            )
-            return reissue_status(db, subscription_id)
-        except BillingError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    @app.get(
-        "/internal/v1/admin/subscriptions/{subscription_id}/reissue",
-        dependencies=[Depends(auth), Depends(require_admin_actor)],
-    )
-    def admin_reissue_status(
-        subscription_id: int, db: Session = Depends(session)
-    ) -> dict:
-        try:
-            return reissue_status(db, subscription_id)
-        except BillingError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-
     @app.get(
         "/internal/v1/admin/customers",
         dependencies=[Depends(auth), Depends(require_admin_actor)],
@@ -925,7 +878,6 @@ def _attach_subscriptions(db: Session, customer: Customer) -> None:
         db.scalars(
             select(Subscription).where(
                 Subscription.telegram_id == customer.telegram_id,
-                Subscription.status != "replaced",
             )
         )
     )

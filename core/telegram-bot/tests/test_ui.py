@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 from balagan_bot.billing_client import Plan
-from balagan_bot.handlers import _admin, _date
+from balagan_bot.handlers import _admin
 from balagan_bot.keyboards import (
     admin_customer,
     admin_panel,
@@ -19,6 +19,7 @@ from balagan_bot.keyboards import test_payment as payment_test_keyboard
 from balagan_bot.texts import (
     INSTRUCTIONS,
     PRE_START_DESCRIPTION,
+    _format_date,
     active_subscription_url,
     choose_duration,
     choose_plan,
@@ -146,7 +147,7 @@ def test_main_menu_and_expiry_format() -> None:
     assert "📱 Инструкция" in labels
     assert "❔ FAQ" not in labels
     expiry = datetime(2026, 12, 1, tzinfo=UTC).isoformat()
-    assert _date(expiry) == "01.12.2026"
+    assert _format_date(expiry) == "01.12.2026"
 
 
 def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
@@ -173,7 +174,6 @@ def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
         "admin:refresh:admins",
         "admin:refresh:all",
         "admin:overages",
-        "admin:reissue",
         "goto:main",
     }
 

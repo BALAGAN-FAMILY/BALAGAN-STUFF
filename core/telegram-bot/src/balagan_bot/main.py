@@ -3,9 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import UTC, datetime
 from html import escape
-from zoneinfo import ZoneInfo
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -108,26 +106,6 @@ async def deliver_notification(
             f"Core подписка: <code>{payload['subscription_id']}</code>\n"
             f"Устройств: <b>{payload['device_count']}/{payload['device_limit']}</b>\n\n"
             "Подписка продолжает работать. Проверьте раздел «Нарушители».",
-        )
-    elif item["kind"] == "subscription.reissued":
-        url = payload["subscription_url"]
-        retire_at = datetime.fromisoformat(payload["retire_at"].replace("Z", "+00:00"))
-        retire_moscow = retire_at.astimezone(ZoneInfo("Europe/Moscow"))
-        old_link_status = (
-            "Старая ссылка и старые конфиги уже не работают."
-            if retire_at <= datetime.now(UTC)
-            else "Старая ссылка и старые конфиги перестанут работать "
-            f"в {retire_moscow.strftime('%H:%M %d.%m.%Y')} МСК."
-        )
-        await bot.send_message(
-            item["telegram_id"],
-            "♻️ <b>Ваша подписка перевыпущена</b>\n\n"
-            f"Подписка #{payload['old_subscription_id']} заменена на "
-            f"#{payload['new_subscription_id']}.\n"
-            "Скопируйте новую ссылку и замените старую в VPN-приложении. "
-            f"{old_link_status}\n\n"
-            f"<code>{escape(url)}</code>",
-            reply_markup=subscription_button(url),
         )
     else:
         raise ValueError(f"unsupported notification kind: {item['kind']}")

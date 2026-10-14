@@ -108,13 +108,6 @@ class Subscription(TimestampMixin, Base):
     device_limit: Mapped[int] = mapped_column(
         Integer, default=3, server_default="3", nullable=False
     )
-    replacement_subscription_id: Mapped[int | None] = mapped_column(
-        ForeignKey("subscriptions.id", ondelete="SET NULL"), unique=True
-    )
-    replacement_retire_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), index=True
-    )
-
     user: Mapped[User] = relationship(back_populates="subscriptions")
     token: Mapped[SubscriptionToken] = relationship(
         back_populates="subscription", uselist=False, cascade="all, delete-orphan"

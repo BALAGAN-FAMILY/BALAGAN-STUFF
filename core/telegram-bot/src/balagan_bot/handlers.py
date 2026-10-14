@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import html
 import uuid
-from datetime import datetime
 from pathlib import Path
 
 from aiogram import F, Router
@@ -24,7 +23,6 @@ class AdminStates(StatesGroup):
     waiting_search = State()
     waiting_grant_target = State()
     waiting_suspend_target = State()
-    waiting_reissue_target = State()
     waiting_discount_promo_create = State()
     waiting_discount_promo_edit = State()
 
@@ -1768,178 +1766,6 @@ async def admin_device_overages(
     await call.answer()
 
 
-@router.callback_query(F.data == "admin:reissue")
-async def admin_reissue_start(
-    call: CallbackQuery,
-    billing: BillingClient,
-    settings: Settings,
-    dashboard: Dashboard,
-    state: FSMContext,
-) -> None:
-    await _start_admin_input(
-        call,
-        billing,
-        settings,
-        dashboard,
-        state,
-        "reissue",
-        AdminStates.waiting_reissue_target,
-    )
-
-
-@router.message(AdminStates.waiting_reissue_target)
-async def admin_reissue_target(
-    message: Message,
-    billing: BillingClient,
-    dashboard: Dashboard,
-    state: FSMContext,
-) -> None:
-    if not _private(message):
-        return
-    actor = message.from_user.id
-    query = message.text or ""
-    await dashboard.delete_user_message(message)
-    await state.clear()
-    if not await _is_admin(billing, actor):
-        await dashboard.show_from_message(
-            message, actor, "⛔ Доступ запрещён.", keyboards.main_only()
-        )
-        return
-    try:
-        customer = await billing.admin_customer(actor, query)
-        items = (
-            await billing.subscriptions(int(customer["telegram_id"]))
-            if customer
-            else []
-        )
-    except BillingError:
-        await dashboard.show_from_message(
-            message, actor, texts.error_unavailable(), keyboards.admin_panel()
-        )
-        return
-    active = [item for item in items if item.get("status") == "active"]
-    if not active:
-        await dashboard.show_from_message(
-            message,
-            actor,
-            "Активных платных подписок не найдено.",
-            keyboards.admin_panel(),
-        )
-        return
-    label = html.escape(str(customer.get("username") or customer["telegram_id"]))
-    await dashboard.show_from_message(
-        message,
-        actor,
-        f"♻️ <b>Активные подписки {label}</b>\n\n"
-        "Выберите одну подписку. Колонка на кнопке — занятые устройства / лимит.",
-        keyboards.admin_reissue_subscriptions(int(customer["telegram_id"]), active),
-    )
-
-
-@router.callback_query(F.data.startswith("admin:reissue_pick:"))
-async def admin_reissue_pick(
-    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
-) -> None:
-    if not isinstance(call.message, Message) or not await _is_admin(
-        billing, call.from_user.id
-    ):
-        await call.answer("Недостаточно прав", show_alert=True)
-        return
-    try:
-        _, _, telegram_raw, subscription_raw = (call.data or "").split(":")
-        telegram_id, subscription_id = int(telegram_raw), int(subscription_raw)
-        items = await billing.subscriptions(telegram_id)
-    except (ValueError, BillingError):
-        await call.answer(texts.error_unavailable(), show_alert=True)
-        return
-    item = next(
-        (
-            entry
-            for entry in items
-            if entry["subscription_id"] == subscription_id
-            and entry["status"] == "active"
-        ),
-        None,
-    )
-    if item is None:
-        await call.answer("Подписка уже не активна", show_alert=True)
-        return
-    count = item.get("device_count")
-    usage = f"{count}/{item['device_limit']}" if count is not None else "недоступно"
-    overage = (
-        "да"
-        if item.get("device_limit_exceeded")
-        else ("нет" if item.get("device_limit_exceeded") is False else "неизвестно")
-    )
-    await dashboard.show_from_callback(
-        call.message,
-        call.from_user.id,
-        f"♻️ <b>Подтвердите перевыпуск</b>\n\n"
-        f"Telegram ID: <code>{telegram_id}</code>\n"
-        f"Подписка: <code>#{subscription_id}</code> · "
-        f"{html.escape(str(item['plan_code']))}\n"
-        f"Статус: активна · Устройств: {usage} · Превышение: {overage}\n"
-        f"Оплачена до: {_date(item.get('expires_at'))}\n\n"
-        "Новая ссылка будет отправлена клиенту после публикации конфигов. "
-        "Старая ссылка затем проработает ещё 5 минут.",
-        keyboards.admin_reissue_confirmation(telegram_id, subscription_id),
-    )
-    await call.answer()
-
-
-@router.callback_query(F.data.startswith("admin:reissue_confirm:"))
-async def admin_reissue_confirm(
-    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
-) -> None:
-    if not isinstance(call.message, Message) or not await _is_admin(
-        billing, call.from_user.id
-    ):
-        await call.answer("Недостаточно прав", show_alert=True)
-        return
-    try:
-        _, _, telegram_raw, subscription_raw = (call.data or "").split(":")
-        subscription_id = int(subscription_raw)
-        result = await billing.admin_start_reissue(
-            call.from_user.id, int(telegram_raw), subscription_id
-        )
-    except (ValueError, BillingError):
-        await call.answer(
-            "Не удалось начать перевыпуск; проверьте подписку", show_alert=True
-        )
-        return
-    await dashboard.show_from_callback(
-        call.message,
-        call.from_user.id,
-        texts.admin_reissue_status(result),
-        keyboards.admin_reissue_status(subscription_id),
-    )
-    await call.answer("Перевыпуск принят")
-
-
-@router.callback_query(F.data.startswith("admin:reissue_status:"))
-async def admin_reissue_check(
-    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
-) -> None:
-    if not isinstance(call.message, Message) or not await _is_admin(
-        billing, call.from_user.id
-    ):
-        await call.answer("Недостаточно прав", show_alert=True)
-        return
-    try:
-        subscription_id = int((call.data or "").rsplit(":", 1)[1])
-        result = await billing.admin_reissue_status(call.from_user.id, subscription_id)
-    except (ValueError, BillingError):
-        await call.answer(texts.error_unavailable(), show_alert=True)
-        return
-    await dashboard.show_from_callback(
-        call.message,
-        call.from_user.id,
-        texts.admin_reissue_status(result),
-        keyboards.admin_reissue_status(subscription_id),
-    )
-    await call.answer()
-
-
 @router.message()
 async def fallback(
     message: Message,
@@ -1961,12 +1787,6 @@ async def fallback(
         texts.main_menu(customer),
         _main_keyboard(customer),
     )
-
-
-def _date(raw: str | None) -> str:
-    if not raw:
-        return "—"
-    return datetime.fromisoformat(raw.replace("Z", "+00:00")).strftime("%d.%m.%Y")
 
 
 def _telegram_id(raw: str) -> int | None:

@@ -198,28 +198,6 @@ class Subscription(Timestamps, Base):
     issued_by: Mapped[str] = mapped_column(String(16), nullable=False)
 
 
-class SubscriptionReissue(Timestamps, Base):
-    __tablename__ = "subscription_reissues"
-    __table_args__ = (Index("ix_subscription_reissues_work", "status", "available_at"),)
-
-    old_subscription_id: Mapped[int] = mapped_column(
-        ForeignKey("subscriptions.id", ondelete="CASCADE"), primary_key=True
-    )
-    actor_telegram_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
-    replacement_core_subscription_id: Mapped[int | None] = mapped_column(BigInteger)
-    replacement_subscription_id: Mapped[int | None] = mapped_column(
-        ForeignKey("subscriptions.id", ondelete="SET NULL")
-    )
-    replacement_url: Mapped[str | None] = mapped_column(Text)
-    retire_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    available_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=now_utc, nullable=False
-    )
-    last_error: Mapped[str | None] = mapped_column(Text)
-
-
 class Partner(Timestamps, Base):
     __tablename__ = "partners"
 
