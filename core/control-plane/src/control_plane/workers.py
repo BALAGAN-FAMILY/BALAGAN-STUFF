@@ -159,6 +159,7 @@ def _run_maintenance(
                 now=now, offline_after_seconds=offline_after_seconds
             )
         elif stage == "entitlement":
+            service.retire_replaced_subscriptions(now)
             service.suspend_expired_users(now)
         elif stage == "reconcile":
             service.mark_due_users_deleting(now)

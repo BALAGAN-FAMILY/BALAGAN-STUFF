@@ -304,6 +304,70 @@ def build_router(
         except InvalidTransition as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    @admin.get("/subscriptions/device-overages")
+    def device_overages(
+        session: Session = Depends(get_session),
+    ) -> list[dict[str, Any]]:
+        return service(session).device_overages()
+
+    @admin.post("/subscriptions/{subscription_id}/reissue/prepare")
+    def prepare_paid_reissue(
+        subscription_id: int, session: Session = Depends(get_session)
+    ) -> dict[str, Any]:
+        try:
+            old, replacement, raw_token = service(session).prepare_paid_reissue(
+                subscription_id
+            )
+        except Exception as exc:
+            _raise_domain(exc)
+        return {
+            "old_subscription_id": old.id,
+            "replacement_subscription_id": replacement.id,
+            "replacement_url": _user_response(
+                settings, replacement, raw_token
+            ).subscription_url,
+            "retire_at": old.replacement_retire_at,
+            "expires_at": replacement.expires_at,
+            "device_limit": replacement.device_limit,
+            "access_tier": replacement.access_tier,
+        }
+
+    @admin.post("/subscriptions/{subscription_id}/reissue/activate")
+    def activate_paid_reissue(
+        subscription_id: int, session: Session = Depends(get_session)
+    ) -> dict[str, Any]:
+        current = session.get(Subscription, subscription_id)
+        if current is None or current.replacement_subscription_id is None:
+            raise HTTPException(status_code=404, detail="replacement not found")
+        if current.replacement_retire_at is None:
+            replacement = session.get(Subscription, current.replacement_subscription_id)
+            if (
+                replacement is None
+                or not delivery_status(
+                    session, service(session), settings, replacement
+                )["ready"]
+            ):
+                raise HTTPException(status_code=409, detail="replacement not ready")
+        try:
+            old = service(session).activate_paid_reissue(subscription_id)
+        except Exception as exc:
+            _raise_domain(exc)
+        return {
+            "old_subscription_id": old.id,
+            "replacement_subscription_id": old.replacement_subscription_id,
+            "retire_at": old.replacement_retire_at,
+        }
+
+    @admin.post("/subscriptions/{subscription_id}/reissue/cancel")
+    def cancel_paid_reissue(
+        subscription_id: int, session: Session = Depends(get_session)
+    ) -> dict[str, Any]:
+        try:
+            old = service(session).cancel_paid_reissue(subscription_id)
+        except Exception as exc:
+            _raise_domain(exc)
+        return {"old_subscription_id": old.id, "status": "cancelled"}
+
     @admin.get("/users/by-telegram-id/{telegram_id}", response_model=UserResponse)
     def get_user_by_telegram_id(
         telegram_id: int, session: Session = Depends(get_session)
@@ -620,6 +684,7 @@ def build_router(
                 )
             )
             await dispatcher.dispatch_node(node_id)
+
             async def process_ordered(
                 prior: asyncio.Task[None] | None,
                 ordered_message: dict[str, Any],
@@ -724,6 +789,7 @@ def _user_response(
         device_blocked_at=user.device_blocked_at,
         device_count=len(user.devices),
         device_limit=user.device_limit,
+        device_limit_exceeded_at=user.device_limit_exceeded_at,
         subscription_url=(
             f"{settings.subscription_public_url.rstrip('/')}/subscription/{token_fragment}"
             if settings.subscription_public_url

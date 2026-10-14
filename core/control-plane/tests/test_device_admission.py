@@ -40,7 +40,7 @@ def test_device_admission_messages_match_control_contract() -> None:
 
 
 @pytest.mark.parametrize("limit", [2, 5, 10])
-def test_purchased_limit_blocks_on_first_excess_hwid(
+def test_purchased_limit_records_excess_without_blocking(
     limit, session_factory, settings, engine
 ) -> None:
     service, _, session = seeded_service(session_factory, "test-xhttp")
@@ -64,12 +64,20 @@ def test_purchased_limit_blocks_on_first_excess_hwid(
         assert usage.status_code == 200
         assert usage.json()[0]["device_count"] == limit
         assert usage.json()[0]["device_limit"] == limit
-        assert client.get(path, headers={"X-HWID": "excess"}).status_code == 423
-        assert client.get(path, headers={"X-HWID": "device-0"}).status_code == 423
+        assert client.get(path, headers={"X-HWID": "excess"}).status_code == 200
+        assert client.get(path, headers={"X-HWID": "device-0"}).status_code == 200
+        usage = client.post(
+            "/api/v1/subscriptions/device-usage",
+            headers={"X-Admin-Key": "synthetic-admin-key"},
+            json={"subscription_ids": [user.id]},
+        ).json()[0]
+        assert usage["device_count"] == limit + 1
+        assert usage["device_limit_exceeded"] is True
+        assert usage["device_blocked"] is False
     session.close()
 
 
-def test_fourth_hwid_blocks_every_route_and_survives_renewal(
+def test_fourth_hwid_keeps_access_and_is_visible_to_admin(
     session_factory, settings, engine
 ) -> None:
     service, node_id, session = seeded_service(session_factory, "test-xhttp")
@@ -88,36 +96,35 @@ def test_fourth_hwid_blocks_every_route_and_survives_renewal(
             assert response.status_code == 200
             assert response.headers["subscription-always-hwid-enable"] == "1"
         assert client.get(path, headers={"X-HWID": "DEVICE-A"}).status_code == 200
-        blocked_response = client.get(path, headers={"X-HWID": "device-d"})
-        assert blocked_response.status_code == 423
-        assert blocked_response.headers["Cache-Control"] == "no-store"
-        assert client.get(path, headers={"X-HWID": "device-a"}).status_code == 423
+        assert client.get(path, headers={"X-HWID": "device-d"}).status_code == 200
+        assert client.get(path, headers={"X-HWID": "device-a"}).status_code == 200
         admin = client.get(
             f"/api/v1/subscriptions/{subscription_id}",
             headers={"X-Admin-Key": "synthetic-admin-key"},
         )
         assert admin.status_code == 200
-        assert admin.json()["device_blocked_at"] is not None
-        assert admin.json()["device_count"] == 3
+        assert admin.json()["device_blocked_at"] is None
+        assert admin.json()["device_limit_exceeded_at"] is not None
+        assert admin.json()["device_count"] == 4
         assert (
             client.get(
                 f"/subscriptions/{token}", headers={"X-HWID": "device-a"}
             ).status_code
-            == 423
+            == 200
         )
         assert (
             client.post(
                 f"/api/v1/subscriptions/{subscription_id}/refresh-configs",
                 headers={"X-Admin-Key": "synthetic-admin-key"},
             ).status_code
-            == 409
+            == 200
         )
         assert (
             client.post(
                 f"/api/v1/subscriptions/{subscription_id}/enable",
                 headers={"X-Admin-Key": "synthetic-admin-key"},
             ).status_code
-            == 409
+            == 200
         )
         assert (
             client.put(
@@ -129,11 +136,20 @@ def test_fourth_hwid_blocks_every_route_and_survives_renewal(
             ).status_code
             == 200
         )
-        assert client.get(path, headers={"X-HWID": "device-a"}).status_code == 423
+        assert client.get(path, headers={"X-HWID": "device-a"}).status_code == 200
+
+        violations = client.get(
+            "/api/v1/subscriptions/device-overages",
+            headers={"X-Admin-Key": "synthetic-admin-key"},
+        )
+        assert violations.status_code == 200
+        assert violations.json()[0]["subscription_id"] == subscription_id
+        assert violations.json()[0]["device_count"] == 4
 
         with session_factory() as check:
             stored = check.get(Subscription, subscription_id)
-            assert stored is not None and stored.device_blocked_at is not None
+            assert stored is not None and stored.device_blocked_at is None
+            assert stored.device_limit_exceeded_at is not None
             devices = list(
                 check.scalars(
                     select(SubscriptionDevice).where(
@@ -141,33 +157,27 @@ def test_fourth_hwid_blocks_every_route_and_survives_renewal(
                     )
                 )
             )
-            assert len(devices) == 3
+            assert len(devices) == 4
             assert all(len(item.hwid_digest) == 64 for item in devices)
             assert all("device-" not in item.hwid_digest for item in devices)
-            assert (
-                check.scalar(
-                    select(Command).where(
-                        Command.subscription_id == subscription_id,
-                        Command.command_type == "user.disable",
-                    )
+            assert check.scalar(
+                select(Command).where(
+                    Command.subscription_id == subscription_id,
+                    Command.command_type == "user.disable",
                 )
-                is not None
-            )
+            ) is None
             replica_service = CoreService(
                 check,
                 public_url=settings.public_url,
                 config_cipher=ConfigCipher(TEST_FERNET_KEY),
             )
-            assert reconcile_subscriptions(check, replica_service, settings) == 1
-            assert (
-                check.scalar(
-                    select(Command).where(
-                        Command.subscription_id == subscription_id,
-                        Command.command_type == "subscription.delete",
-                    )
+            reconcile_subscriptions(check, replica_service, settings)
+            assert check.scalar(
+                select(Command).where(
+                    Command.subscription_id == subscription_id,
+                    Command.command_type == "subscription.delete",
                 )
-                is not None
-            )
+            ) is None
 
         assert (
             client.post(
@@ -182,9 +192,7 @@ def test_fourth_hwid_blocks_every_route_and_survives_renewal(
             headers={"X-Admin-Key": "synthetic-admin-key"},
             json={},
         )
-        assert unlocked.status_code == 200
-        assert unlocked.json()["device_blocked_at"] is None
-        assert unlocked.json()["device_count"] == 0
+        assert unlocked.status_code == 409
         assert client.get(path, headers={"X-HWID": "device-d"}).status_code == 200
         with session_factory() as check:
             assert check.get(Subscription, subscription_id).device_blocked_at is None
@@ -198,7 +206,7 @@ def test_fourth_hwid_blocks_every_route_and_survives_renewal(
                         )
                     )
                 )
-                == 1
+                == 4
             )
     session.close()
 
@@ -232,7 +240,7 @@ def test_device_limit_is_per_family_subscription(settings, engine) -> None:
             client.get(
                 f"/subscription/{tokens[0]}", headers={"X-HWID": "d"}
             ).status_code
-            == 423
+            == 200
         )
         assert (
             client.get(
@@ -255,7 +263,7 @@ def test_suspended_subscription_keeps_old_config_after_hwid_check(
             response = client.get(path, headers={"X-HWID": hwid})
             assert response.status_code == 200
             assert response.headers["X-Balagan-Subscription-Status"] == "suspended"
-        assert client.get(path, headers={"X-HWID": "d"}).status_code == 423
+        assert client.get(path, headers={"X-HWID": "d"}).status_code == 200
     session.close()
 
 
@@ -299,7 +307,7 @@ def test_replica_node_can_request_admission_over_control_wss(
                 ("a", "allowed"),
                 ("b", "allowed"),
                 ("c", "allowed"),
-                ("d", "blocked"),
+                ("d", "allowed"),
             ):
                 request = envelope(
                     node_id=node_id,
@@ -316,18 +324,16 @@ def test_replica_node_can_request_admission_over_control_wss(
             client.get(
                 f"/subscription/{raw_token}", headers={"X-HWID": "a"}
             ).status_code
-            == 423
+            == 200
         )
     with session_factory() as session:
-        assert session.get(Subscription, user_id).device_blocked_at is not None
+        assert session.get(Subscription, user_id).device_blocked_at is None
+        assert session.get(Subscription, user_id).device_limit_exceeded_at is not None
         assert session.scalar(select(Command).where(Command.node_id == node_id)) is None
-        assert (
-            session.scalar(
-                select(Command).where(
-                    Command.node_id == vpn_node_id,
-                    Command.subscription_id == user_id,
-                    Command.command_type == "user.disable",
-                )
+        assert session.scalar(
+            select(Command).where(
+                Command.node_id == vpn_node_id,
+                Command.subscription_id == user_id,
+                Command.command_type == "user.disable",
             )
-            is not None
-        )
+        ) is None

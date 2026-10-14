@@ -41,7 +41,7 @@ def _service(session: Session) -> CoreService:
     )
 
 
-def test_four_simultaneous_devices_allow_three_then_block(
+def test_four_simultaneous_devices_record_overage_without_blocking(
     postgres_factory: sessionmaker[Session],
 ) -> None:
     with postgres_factory() as session:
@@ -58,15 +58,16 @@ def test_four_simultaneous_devices_allow_three_then_block(
 
     with ThreadPoolExecutor(max_workers=4) as executor:
         decisions = list(executor.map(attempt, range(4)))
-    assert sorted(decisions) == ["allowed", "allowed", "allowed", "blocked"]
+    assert decisions == ["allowed"] * 4
     with postgres_factory() as session:
         subscription = session.get(Subscription, user_id)
-        assert subscription is not None and subscription.device_blocked_at is not None
+        assert subscription is not None and subscription.device_blocked_at is None
+        assert subscription.device_limit_exceeded_at is not None
         assert session.scalar(
             select(func.count(SubscriptionDevice.id)).where(
                 SubscriptionDevice.subscription_id == user_id
             )
-        ) == 3
+        ) == 4
 
 
 def test_repeated_capability_report_backfills_missing_assignment(

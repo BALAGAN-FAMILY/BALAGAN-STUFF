@@ -102,8 +102,17 @@ class Subscription(TimestampMixin, Base):
     deletion_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     device_blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    device_limit_exceeded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
     device_limit: Mapped[int] = mapped_column(
         Integer, default=3, server_default="3", nullable=False
+    )
+    replacement_subscription_id: Mapped[int | None] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="SET NULL"), unique=True
+    )
+    replacement_retire_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True
     )
 
     user: Mapped[User] = relationship(back_populates="subscriptions")

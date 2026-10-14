@@ -37,6 +37,9 @@ class FakeCoreService:
     def suspend_expired_users(self, now) -> None:
         pass
 
+    def retire_replaced_subscriptions(self, now) -> None:
+        pass
+
     def mark_due_users_deleting(self, now) -> None:
         pass
 

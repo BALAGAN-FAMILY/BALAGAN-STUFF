@@ -36,17 +36,15 @@ def test_late_result_cannot_undo_disable_or_publish_old_config(session_factory):
     )
 
 
-def test_fourth_hwid_block_fences_late_upsert_result(session_factory):
+def test_fourth_hwid_does_not_fence_valid_upsert_result(session_factory):
     service, node_id, session = seeded_service(session_factory, "test-xhttp")
     service.device_hmac_key = b"synthetic-device-key" * 2
     user, raw_token = service.create_user()
     old = session.scalar(select(Command).where(Command.subscription_id == user.id))
     for device in ("first", "second", "third"):
         assert service.authorize_device(token_hash(raw_token), device) == "allowed"
-    assert service.authorize_device(token_hash(raw_token), "fourth") == "blocked"
-    disable = session.scalar(select(Command).order_by(Command.id.desc()))
+    assert service.authorize_device(token_hash(raw_token), "fourth") == "allowed"
     effect = [{"inbound_instance_id": "test-xhttp", "status": "applied"}]
-    service.apply_command_result(node_id, _result(disable, effect, [], "succeeded"))
     service.apply_command_result(
         node_id,
         _result(
@@ -65,8 +63,8 @@ def test_fourth_hwid_block_fences_late_upsert_result(session_factory):
         ),
     )
     assignment = session.scalar(select(UserAssignment))
-    assert assignment.actual_status == assignment.desired_status == "suspended"
-    assert not session.scalars(select(ClientConfig)).all()
+    assert assignment.actual_status == assignment.desired_status == "active"
+    assert session.scalars(select(ClientConfig)).all()
 
 
 def test_late_retry_is_retired_without_changing_current_assignment(session_factory):
