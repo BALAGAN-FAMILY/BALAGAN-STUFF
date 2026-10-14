@@ -8,7 +8,7 @@ from pathlib import Path
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import InlineKeyboardMarkup, Message
+from aiogram.types import FSInputFile, InlineKeyboardMarkup, Message
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,7 @@ class Dashboard:
                 except TelegramBadRequest as exc:
                     if "message is not modified" in str(exc).lower():
                         return
-                    if not _message_missing(exc):
+                    if not (_message_missing(exc) or _message_not_text(exc)):
                         raise
             await self._show_locked(
                 message.bot,
@@ -92,6 +92,31 @@ class Dashboard:
                 text,
                 reply_markup,
             )
+
+    async def show_photo_from_message(
+        self,
+        message: Message,
+        user_id: int,
+        caption: str,
+        photo_path: Path,
+        reply_markup: InlineKeyboardMarkup | None = None,
+    ) -> None:
+        async with self._lock:
+            await self._replace_photo_locked(
+                message.bot, message.chat.id, user_id, caption, photo_path, reply_markup
+            )
+
+    async def show_photo_from_callback(
+        self,
+        message: Message,
+        user_id: int,
+        caption: str,
+        photo_path: Path,
+        reply_markup: InlineKeyboardMarkup | None = None,
+    ) -> None:
+        await self.show_photo_from_message(
+            message, user_id, caption, photo_path, reply_markup
+        )
 
     async def show(
         self,
@@ -130,6 +155,11 @@ class Dashboard:
                 return
             except TelegramBadRequest as exc:
                 if "message is not modified" in str(exc).lower():
+                    return
+                if _message_not_text(exc):
+                    await self._replace_locked(
+                        bot, chat_id, user_id, text, reply_markup
+                    )
                     return
                 if not _message_missing(exc):
                     raise
@@ -172,6 +202,38 @@ class Dashboard:
                 previous.current_message_id,
             }:
                 if message_id != current.current_message_id:
+                    await self._delete_bot_message(bot, chat_id, message_id)
+
+    async def _replace_photo_locked(
+        self,
+        bot: Bot,
+        chat_id: int,
+        user_id: int,
+        caption: str,
+        photo_path: Path,
+        reply_markup: InlineKeyboardMarkup | None,
+    ) -> None:
+        previous = self._get(chat_id)
+        current = await bot.send_photo(
+            chat_id=chat_id,
+            photo=FSInputFile(str(photo_path)),
+            caption=caption,
+            reply_markup=reply_markup,
+        )
+        self._save(
+            MessagePair(
+                chat_id=chat_id,
+                user_id=user_id,
+                welcome_message_id=current.message_id,
+                current_message_id=current.message_id,
+            )
+        )
+        if previous is not None:
+            for message_id in {
+                previous.welcome_message_id,
+                previous.current_message_id,
+            }:
+                if message_id != current.message_id:
                     await self._delete_bot_message(bot, chat_id, message_id)
 
     async def _delete_bot_message(
@@ -235,3 +297,11 @@ class Dashboard:
 def _message_missing(exc: TelegramBadRequest) -> bool:
     value = str(exc).lower()
     return "message to edit not found" in value or "message not found" in value
+
+
+def _message_not_text(exc: TelegramBadRequest) -> bool:
+    value = str(exc).lower()
+    return (
+        "there is no text in the message" in value
+        or "message is not a text message" in value
+    )

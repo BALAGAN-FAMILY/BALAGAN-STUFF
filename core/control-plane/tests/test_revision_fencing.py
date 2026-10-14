@@ -1,6 +1,7 @@
 from sqlalchemy import select
 
 from control_plane.models import ClientConfig, Command, CommandOutbox, UserAssignment
+from control_plane.services import token_hash
 
 from .helpers import seeded_service
 from .test_lifecycle import _result
@@ -33,6 +34,40 @@ def test_late_result_cannot_undo_disable_or_publish_old_config(session_factory):
         ).status
         == "completed"
     )
+
+
+def test_fourth_hwid_does_not_fence_valid_upsert_result(session_factory):
+    service, node_id, session = seeded_service(session_factory, "test-xhttp")
+    service.device_hmac_key = b"synthetic-device-key" * 2
+    user, raw_token = service.create_user()
+    old = session.scalar(select(Command).where(Command.subscription_id == user.id))
+    for device in ("first", "second", "third"):
+        assert service.authorize_device(token_hash(raw_token), device) == "allowed"
+    assert (
+        service.authorize_device(token_hash(raw_token), "fourth")
+        == "device_limit_reached"
+    )
+    effect = [{"inbound_instance_id": "test-xhttp", "status": "applied"}]
+    service.apply_command_result(
+        node_id,
+        _result(
+            old,
+            effect,
+            [
+                {
+                    "inbound_instance_id": "test-xhttp",
+                    "config_type": "uri",
+                    "media_type": "text/uri-list",
+                    "content": "synthetic-stale-config",
+                    "content_hash": "sha256:synthetic",
+                }
+            ],
+            "succeeded",
+        ),
+    )
+    assignment = session.scalar(select(UserAssignment))
+    assert assignment.actual_status == assignment.desired_status == "active"
+    assert session.scalars(select(ClientConfig)).all()
 
 
 def test_late_retry_is_retired_without_changing_current_assignment(session_factory):

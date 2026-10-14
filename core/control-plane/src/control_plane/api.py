@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import secrets
 import uuid
 from collections.abc import Iterator
@@ -36,6 +37,7 @@ from .schemas import (
     CreateNodeRequest,
     CreateRefreshJobRequest,
     CreateUserRequest,
+    DeviceUsageRequest,
     EnrollmentRequest,
     EnrollmentTokenRequest,
     EnrollmentTokenResponse,
@@ -43,9 +45,10 @@ from .schemas import (
     NodeResponse,
     RefreshJobResponse,
     SetEntitlementRequest,
+    UnblockDevicesRequest,
     UserResponse,
 )
-from .services import CoreService, InvalidTransition, NotFound
+from .services import CoreService, InvalidTransition, NotFound, token_hash
 from .subscription_replica import render_subscription
 
 
@@ -58,6 +61,7 @@ def build_router(
     config_cipher: ConfigCipher,
 ) -> APIRouter:
     router = APIRouter()
+    logger = logging.getLogger(__name__)
 
     def require_admin(
         supplied_key: str | None = Header(default=None, alias="X-Admin-Key"),
@@ -124,6 +128,11 @@ def build_router(
             public_url=settings.public_url,
             config_cipher=config_cipher,
             command_deadline_seconds=settings.command_deadline_seconds,
+            device_hmac_key=(
+                settings.client_config_fernet_key.get_secret_value().encode()
+                if settings.client_config_fernet_key
+                else None
+            ),
         )
 
     def enrollment(session: Session) -> EnrollmentAuthority:
@@ -280,10 +289,29 @@ def build_router(
             telegram_id=request.telegram_id,
             expires_at=request.expires_at,
             access_tier=request.access_tier,
+            device_limit=request.device_limit,
             labels=request.labels,
             idempotency_key=idempotency_key,
         )
         return _user_response(settings, user, raw_token)
+
+    @admin.post("/subscriptions/device-usage")
+    def device_usage(
+        request: DeviceUsageRequest, session: Session = Depends(get_session)
+    ) -> list[dict[str, Any]]:
+        try:
+            return service(session).device_usage(request.subscription_ids)
+        except InvalidTransition as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @admin.post("/subscriptions/{subscription_id}/devices/reset")
+    def reset_subscription_devices(
+        subscription_id: int, session: Session = Depends(get_session)
+    ) -> dict[str, int]:
+        try:
+            return service(session).reset_subscription_devices(subscription_id)
+        except Exception as exc:
+            _raise_domain(exc)
 
     @admin.get("/users/by-telegram-id/{telegram_id}", response_model=UserResponse)
     def get_user_by_telegram_id(
@@ -328,6 +356,22 @@ def build_router(
     ) -> UserResponse:
         try:
             return _user_response(settings, service(session).enable_user(user_id))
+        except Exception as exc:
+            _raise_domain(exc)
+
+    @admin.post("/subscriptions/{user_id}/unblock-devices", response_model=UserResponse)
+    def unblock_devices(
+        user_id: int,
+        request: UnblockDevicesRequest,
+        session: Session = Depends(get_session),
+    ) -> UserResponse:
+        try:
+            return _user_response(
+                settings,
+                service(session).unblock_devices(
+                    user_id, reset_devices=request.reset_devices
+                ),
+            )
         except Exception as exc:
             _raise_domain(exc)
 
@@ -403,10 +447,19 @@ def build_router(
     @router.get("/subscriptions/{raw_token}")
     @router.get("/subscription/{raw_token}")
     def subscription(
-        raw_token: str, session: Session = Depends(get_session)
+        raw_token: str,
+        session: Session = Depends(get_session),
+        hwid: str | None = Header(default=None, alias="X-HWID"),
     ) -> Response:
+        core_service = service(session)
+        decision = core_service.authorize_device(token_hash(raw_token), hwid)
+        if decision != "allowed":
+            raise HTTPException(
+                status_code=_admission_status(decision),
+                detail=decision,
+                headers={"Cache-Control": "no-store"},
+            )
         try:
-            core_service = service(session)
             user = core_service.subscription_user(raw_token)
         except InvalidTransition as exc:
             raise HTTPException(status_code=410, detail=str(exc)) from exc
@@ -492,12 +545,33 @@ def build_router(
                         "expires_at": timestamp(_now() + timedelta(minutes=5)),
                     },
                 )
+            elif message_type == "subscription.access_request":
+                node = session.get(Node, int(node_id))
+                if (
+                    not settings.subscription_replica_node_name
+                    or node is None
+                    or node.name != settings.subscription_replica_node_name
+                ):
+                    return _error(node_id, message, "MESSAGE_REJECTED")
+                decision = core.authorize_device(
+                    str(payload.get("token_hash", "")),
+                    payload.get("hwid")
+                    if isinstance(payload.get("hwid"), str)
+                    else None,
+                )
+                return envelope(
+                    node_id=int(node_id),
+                    message_type="subscription.access_result",
+                    correlation_id=str(message.get("message_id")),
+                    payload={"decision": decision},
+                )
             else:
                 return _error(node_id, message, "UNSUPPORTED_MESSAGE_TYPE")
         return None
 
     @router.websocket("/control/v1/stream")
     async def control_stream(websocket: WebSocket) -> None:
+        previous_work: asyncio.Task[None] | None = None
         node_id = websocket.headers.get(settings.trusted_node_header)
         if node_id is None:
             await websocket.close(code=1008, reason="verified node identity required")
@@ -555,6 +629,34 @@ def build_router(
                 )
             )
             await dispatcher.dispatch_node(node_id)
+
+            async def process_ordered(
+                prior: asyncio.Task[None] | None,
+                ordered_message: dict[str, Any],
+                ordered_payload: dict[str, Any],
+            ) -> None:
+                if prior is not None:
+                    try:
+                        await prior
+                    except Exception:
+                        logger.exception("prior node message failed for %s", node_id)
+                try:
+                    response = await asyncio.to_thread(
+                        process_node_message,
+                        node_id,
+                        ordered_message,
+                        ordered_payload,
+                        result_ack_enabled,
+                    )
+                    if response is not None:
+                        await websocket.send_json(response)
+                    if ordered_message.get("type") == "capability_report":
+                        await dispatcher.dispatch_node(node_id)
+                except (NotFound, InvalidTransition):
+                    await websocket.send_json(
+                        _error(node_id, ordered_message, "MESSAGE_REJECTED")
+                    )
+
             while True:
                 message = await websocket.receive_json()
                 if str(message.get("node_id")) != node_id:
@@ -569,21 +671,34 @@ def build_router(
                         _error(node_id, message, "VALIDATION_FAILED")
                     )
                     continue
-                try:
-                    response = await asyncio.to_thread(
-                        process_node_message,
-                        node_id,
-                        message,
-                        payload,
-                        result_ack_enabled,
-                    )
-                    if response is not None:
-                        await websocket.send_json(response)
-                    if message_type == "capability_report":
-                        await dispatcher.dispatch_node(node_id)
-                except (NotFound, InvalidTransition):
-                    await websocket.send_json(
-                        _error(node_id, message, "MESSAGE_REJECTED")
+                if message_type == "subscription.access_request":
+                    try:
+                        response = await asyncio.to_thread(
+                            process_node_message,
+                            node_id,
+                            message,
+                            payload,
+                            result_ack_enabled,
+                        )
+                        if response is not None:
+                            await websocket.send_json(response)
+                            if response.get("payload", {}).get("decision") == "blocked":
+                                await dispatcher.dispatch_connected()
+                    except (NotFound, InvalidTransition):
+                        await websocket.send_json(
+                            _error(node_id, message, "MESSAGE_REJECTED")
+                        )
+                else:
+                    if previous_work is not None and previous_work.done():
+                        try:
+                            previous_work.result()
+                        except Exception:
+                            logger.exception(
+                                "prior node message failed for %s", node_id
+                            )
+                        previous_work = None
+                    previous_work = asyncio.create_task(
+                        process_ordered(previous_work, message, payload)
                     )
         except WebSocketDisconnect:
             pass
@@ -591,6 +706,11 @@ def build_router(
             if exc.__class__.__name__ != "WebSocketDisconnected":
                 raise
         finally:
+            if previous_work is not None:
+                try:
+                    await previous_work
+                except Exception:
+                    logger.exception("node message processing failed for %s", node_id)
             if await gateway.disconnect(node_id, websocket):
                 await asyncio.to_thread(set_node_connection, node_id, False)
 
@@ -611,6 +731,9 @@ def _user_response(
         generation=user.generation,
         access_tier=user.access_tier,
         expires_at=user.expires_at,
+        device_blocked_at=user.device_blocked_at,
+        device_count=len(user.devices),
+        device_limit=user.device_limit,
         subscription_url=(
             f"{settings.subscription_public_url.rstrip('/')}/subscription/{token_fragment}"
             if settings.subscription_public_url
@@ -665,3 +788,14 @@ def _now():
     from .models import utcnow
 
     return utcnow()
+
+
+def _admission_status(decision: str) -> int:
+    return {
+        "hwid_required": 428,
+        "not_found": 404,
+        "gone": 410,
+        "blocked": 423,
+        "inactive": 403,
+        "device_limit_reached": 403,
+    }.get(decision, 503)

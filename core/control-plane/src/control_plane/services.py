@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import random
 import re
 import secrets
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,7 @@ from .models import (
     Node,
     NodeReport,
     Subscription,
+    SubscriptionDevice,
     SubscriptionToken,
     TrafficCounter,
     User,
@@ -63,11 +65,201 @@ class CoreService:
         public_url: str,
         config_cipher: ConfigCipher,
         command_deadline_seconds: int = 3_600,
+        device_hmac_key: bytes | None = None,
     ) -> None:
         self.session = session
         self.public_url = public_url.rstrip("/")
         self.config_cipher = config_cipher
         self.command_deadline_seconds = command_deadline_seconds
+        self.device_hmac_key = device_hmac_key
+
+    def authorize_device(self, token_digest: str, hwid: str | None) -> str:
+        """Atomically admit existing HWIDs or register one within the limit."""
+        if (
+            not hwid
+            or not hwid.strip()
+            or len(hwid) > 256
+            or any(ord(char) < 32 or ord(char) == 127 for char in hwid)
+        ):
+            return "hwid_required"
+        if not re.fullmatch(r"[0-9a-f]{64}", token_digest):
+            return "not_found"
+        if self.device_hmac_key is None:
+            raise RuntimeError("device HMAC key is required")
+        token = self.session.scalar(
+            select(SubscriptionToken).where(
+                SubscriptionToken.token_hash == token_digest
+            )
+        )
+        if token is None:
+            return "not_found"
+        user = self.session.scalar(
+            select(Subscription)
+            .where(Subscription.id == token.subscription_id)
+            .with_for_update()
+        )
+        if user is None:
+            return "gone"
+        # Revocation may have committed while we waited for the subscription lock.
+        self.session.refresh(token)
+        if token.revoked_at is not None or user.status in {"deleting", "deleted"}:
+            return "gone"
+        if user.device_blocked_at is not None:
+            return "blocked"
+        if user.status not in {"active", "suspended"}:
+            return "inactive"
+        digest = hmac.new(
+            self.device_hmac_key,
+            b"balagan/subscription-hwid/v1\0"
+            + str(user.id).encode()
+            + b"\0"
+            + hwid.strip().lower().encode(),
+            hashlib.sha256,
+        ).hexdigest()
+        existing = self.session.scalar(
+            select(SubscriptionDevice.id).where(
+                SubscriptionDevice.subscription_id == user.id,
+                SubscriptionDevice.hwid_digest == digest,
+            )
+        )
+        if existing is not None:
+            self.session.commit()
+            return "allowed"
+        count = (
+            self.session.scalar(
+                select(func.count(SubscriptionDevice.id)).where(
+                    SubscriptionDevice.subscription_id == user.id
+                )
+            )
+            or 0
+        )
+        if count >= user.device_limit:
+            self.session.commit()
+            return "device_limit_reached"
+        self.session.add(
+            SubscriptionDevice(subscription_id=user.id, hwid_digest=digest)
+        )
+        self.session.commit()
+        return "allowed"
+
+    def reset_subscription_devices(self, subscription_id: int) -> dict[str, int]:
+        user = self._user(subscription_id, for_update=True)
+        expiry = user.expires_at
+        if user.status != "active" or (
+            expiry is not None
+            and expiry.replace(tzinfo=expiry.tzinfo or UTC) <= utcnow()
+        ):
+            raise InvalidTransition("only active subscriptions can reset devices")
+        count = self.session.scalar(
+            select(func.count(SubscriptionDevice.id)).where(
+                SubscriptionDevice.subscription_id == user.id
+            )
+        ) or 0
+        self.session.execute(
+            delete(SubscriptionDevice).where(
+                SubscriptionDevice.subscription_id == user.id
+            )
+        )
+        self._audit(
+            "api",
+            "subscription.devices_reset",
+            "subscription",
+            user.id,
+            {"device_count": count},
+            {"device_count": 0, "device_limit": user.device_limit},
+        )
+        self.session.commit()
+        return {
+            "subscription_id": user.id,
+            "device_count": 0,
+            "device_limit": user.device_limit,
+        }
+
+    def device_usage(self, subscription_ids: list[int]) -> list[dict[str, Any]]:
+        ids = set(subscription_ids)
+        if not ids or len(ids) > 100 or any(value <= 0 for value in ids):
+            raise InvalidTransition("invalid subscription IDs")
+        rows = self.session.execute(
+            select(
+                Subscription.id,
+                Subscription.device_limit,
+                Subscription.device_blocked_at,
+                func.count(SubscriptionDevice.id),
+            )
+            .outerjoin(
+                SubscriptionDevice,
+                SubscriptionDevice.subscription_id == Subscription.id,
+            )
+            .where(Subscription.id.in_(ids))
+            .group_by(
+                Subscription.id,
+                Subscription.device_limit,
+                Subscription.device_blocked_at,
+            )
+        )
+        return [
+            {
+                "subscription_id": subscription_id,
+                "device_count": count,
+                "device_limit": limit,
+                "device_blocked": blocked_at is not None,
+            }
+            for subscription_id, limit, blocked_at, count in rows
+        ]
+
+    def unblock_devices(self, user_id: int, *, reset_devices: bool) -> Subscription:
+        user = self.session.scalar(
+            select(Subscription).where(Subscription.id == user_id).with_for_update()
+        )
+        if user is None:
+            raise NotFound("subscription not found")
+        if user.device_blocked_at is None:
+            raise InvalidTransition("subscription is not device-blocked")
+        if reset_devices:
+            user.devices.clear()
+        user.device_blocked_at = None
+        if user.status == "active":
+            self._fanout(
+                user,
+                command_type="user.upsert",
+                desired_status="active",
+                user_payload={
+                    "user_id": user.id,
+                    "user_generation": user.generation,
+                    "enabled": True,
+                    "expires_at": (
+                        timestamp(user.expires_at) if user.expires_at else None
+                    ),
+                    "labels": {},
+                },
+                eligibility=True,
+            )
+            for assignment, inbound in self.session.execute(
+                select(UserAssignment, InboundInstance)
+                .join(
+                    InboundInstance,
+                    UserAssignment.inbound_instance_id == InboundInstance.id,
+                )
+                .where(
+                    UserAssignment.subscription_id == user.id,
+                    UserAssignment.subscription_generation == user.generation,
+                    UserAssignment.desired_status == "suspended",
+                )
+            ):
+                if self._profile_allowed(user.access_tier, inbound.profile):
+                    assignment.desired_status = "active"
+                    if assignment.actual_status != "active":
+                        assignment.actual_status = "pending"
+        self._audit(
+            "operator",
+            "subscription.device_unblock",
+            "subscription",
+            user.id,
+            None,
+            {"reset_devices": reset_devices},
+        )
+        self.session.commit()
+        return user
 
     def register_node(self, name: str, pool: str | None = None) -> Node:
         node = Node(name=name, pool=pool)
@@ -83,6 +275,7 @@ class CoreService:
         telegram_id: int | None = None,
         expires_at: datetime | None = None,
         access_tier: str = "regions",
+        device_limit: int = 3,
         labels: dict[str, str] | None = None,
         idempotency_key: str | None = None,
         kind: str = "regular",
@@ -97,10 +290,13 @@ class CoreService:
                 expires_at is not None,
                 access_tier != "regions",
                 telegram_id is not None,
+                device_limit != 3,
             )
         )
         if (
             kind not in {"regular", "family"}
+            or type(device_limit) is not int
+            or not 1 <= device_limit <= 10
             or (
                 kind == "regular"
                 and (family_label is not None or family_owner_telegram_id is not None)
@@ -136,6 +332,7 @@ class CoreService:
             expires_at=normalized_expiry,
             access_tier=normalized_tier,
             kind=kind,
+            device_limit=device_limit,
             family_label=family_label,
             family_owner_telegram_id=family_owner_telegram_id,
         )
@@ -259,6 +456,7 @@ class CoreService:
         user = self.get_family_subscription(
             subscription_id, actor_telegram_id=actor_telegram_id
         )
+        user = self._user(user.id, for_update=True)
         if user.status in {"deleting", "deleted"}:
             return user
         before = {"status": user.status}
@@ -304,7 +502,7 @@ class CoreService:
         access_tier: str = "regions",
         labels: dict[str, str] | None = None,
     ) -> Subscription:
-        user = self._user(user_id)
+        user = self._user(user_id, for_update=True)
         if user.kind == "family":
             raise InvalidTransition("family subscriptions have no paid entitlement")
         if user.status in {"deleting", "deleted"}:
@@ -368,7 +566,7 @@ class CoreService:
         return user
 
     def suspend_user(self, user_id: int, now: datetime | None = None) -> Subscription:
-        user = self._user(user_id)
+        user = self._user(user_id, for_update=True)
         if user.status == "suspended":
             return user
         if user.status != "active":
@@ -392,7 +590,9 @@ class CoreService:
         return user
 
     def enable_user(self, user_id: int) -> Subscription:
-        user = self._user(user_id)
+        user = self._user(user_id, for_update=True)
+        if user.device_blocked_at is not None:
+            raise InvalidTransition("subscription is device-blocked")
         if user.status == "active":
             return user
         if user.status != "suspended":
@@ -422,8 +622,8 @@ class CoreService:
     def queue_refresh_user_configs(
         self, user_id: int, *, command_ids: list[int] | None = None
     ) -> Subscription:
-        user = self._user(user_id)
-        if user.status != "active":
+        user = self._user(user_id, for_update=True)
+        if user.status != "active" or user.device_blocked_at is not None:
             raise InvalidTransition("only active users can refresh client configs")
         self._fanout(
             user,
@@ -452,10 +652,17 @@ class CoreService:
     def refresh_active_user_configs(self) -> int:
         users = self.session.scalars(
             select(Subscription)
-            .where(Subscription.status == "active")
+            .where(
+                Subscription.status == "active",
+                Subscription.device_blocked_at.is_(None),
+            )
             .order_by(Subscription.id)
         ).all()
+        queued = 0
         for user in users:
+            user = self._user(user.id, for_update=True)
+            if user.status != "active" or user.device_blocked_at is not None:
+                continue
             self._fanout(
                 user,
                 command_type="user.upsert",
@@ -479,8 +686,9 @@ class CoreService:
                 None,
                 {"status": user.status, "scope": "bulk-active"},
             )
+            queued += 1
         self.session.commit()
-        return len(users)
+        return queued
 
     def mark_due_users_deleting(self, now: datetime | None = None) -> int:
         moment = now or utcnow()
@@ -491,7 +699,18 @@ class CoreService:
                 Subscription.deletion_due_at <= moment,
             )
         ).all()
+        deleted = 0
         for user in users:
+            user = self._user(user.id, for_update=True)
+            deletion_due_at = user.deletion_due_at
+            if deletion_due_at is not None and deletion_due_at.tzinfo is None:
+                deletion_due_at = deletion_due_at.replace(tzinfo=UTC)
+            if (
+                user.status != "suspended"
+                or deletion_due_at is None
+                or deletion_due_at > moment
+            ):
+                continue
             user.status = "deleting"
             self._fanout(
                 user,
@@ -509,8 +728,9 @@ class CoreService:
                 {"status": "deleting"},
             )
             self._finalize_deleted_if_complete(user)
+            deleted += 1
         self.session.commit()
-        return len(users)
+        return deleted
 
     def suspend_expired_users(self, now: datetime | None = None) -> int:
         moment = now or utcnow()
@@ -521,12 +741,20 @@ class CoreService:
                 Subscription.expires_at <= moment,
             )
         ).all()
+        suspended = 0
         for user in users:
+            user = self._user(user.id, for_update=True)
+            expires_at = user.expires_at
+            if expires_at is not None and expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=UTC)
+            if user.status != "active" or expires_at is None or expires_at > moment:
+                continue
             self.suspend_user(user.id, now=moment)
-        return len(users)
+            suspended += 1
+        return suspended
 
     def force_delete_user(self, user_id: int) -> Subscription:
-        user = self._user(user_id)
+        user = self._user(user_id, for_update=True)
         if user.status == "deleted":
             return user
         if user.status not in {"suspended", "deleting"}:
@@ -582,7 +810,7 @@ class CoreService:
                 select(InboundInstance).where(InboundInstance.node_id == node.id)
             )
         }
-        newly_ready: list[InboundInstance] = []
+        ready_inbounds: list[int] = []
         seen: set[str] = set()
         next_order_id = (
             self.session.scalar(select(func.max(InboundInstance.order_id))) or 0
@@ -591,7 +819,6 @@ class CoreService:
             instance_id = str(raw["instance_id"])
             seen.add(instance_id)
             inbound = existing.get(instance_id)
-            was_ready = inbound is not None and inbound.runtime_status == "ready"
             if inbound is None:
                 inbound = InboundInstance(
                     node_id=node.id,
@@ -618,15 +845,20 @@ class CoreService:
             inbound.runtime_status = str(raw["status"])
             inbound.operations = list(raw.get("operations", []))
             inbound.manifest = dict(raw)
-            if inbound.runtime_status == "ready" and not was_ready:
-                newly_ready.append(inbound)
+            if (
+                inbound.runtime_status == "ready"
+                and "user.create" in inbound.operations
+            ):
+                self.session.flush()
+                ready_inbounds.append(inbound.id)
         for instance_id, inbound in existing.items():
             if instance_id not in seen:
                 inbound.runtime_status = "offline"
         self.session.flush()
-        for inbound in newly_ready:
-            self._fanout_new_inbound(node, inbound)
         self.session.commit()
+        # Repeated reports repair a crash after persisting capability state.
+        for inbound_id in ready_inbounds:
+            self._fanout_new_inbound(node.id, inbound_id)
 
     def update_node_report(
         self, node_id: str, report_type: str, payload: dict[str, Any]
@@ -920,6 +1152,19 @@ class CoreService:
                 )
                 self.session.add(current)
 
+        if (
+            command.command_type in {"user.upsert", "user.enable"}
+            and command.subscription_id
+        ):
+            subscription = self._user(command.subscription_id, for_update=True)
+            if subscription.device_blocked_at is not None:
+                self._fanout(
+                    subscription,
+                    command_type="user.disable",
+                    desired_status="suspended",
+                    existing_only=True,
+                )
+
         if command.status == "retrying":
             delay = self._retry_delay(command.attempt_count)
             command.available_at = utcnow() + timedelta(seconds=delay)
@@ -1043,6 +1288,13 @@ class CoreService:
                 or_(
                     UserAssignment.actual_status.in_(["pending", "retrying", "failed"]),
                     and_(
+                        Subscription.device_blocked_at.is_not(None),
+                        or_(
+                            UserAssignment.desired_status != "suspended",
+                            UserAssignment.actual_status != "suspended",
+                        ),
+                    ),
+                    and_(
                         UserAssignment.actual_status != UserAssignment.desired_status,
                         UserAssignment.updated_at <= moment - timedelta(hours=6),
                     ),
@@ -1053,6 +1305,11 @@ class CoreService:
             tuple[str, str, int, str], list[tuple[UserAssignment, InboundInstance]]
         ] = defaultdict(list)
         for assignment, inbound, user in assignments:
+            if (
+                user.device_blocked_at is not None
+                and assignment.desired_status == "active"
+            ):
+                assignment.desired_status = "suspended"
             command_type = {
                 "active": "user.enable"
                 if assignment.actual_status == "suspended"
@@ -1066,7 +1323,11 @@ class CoreService:
                 ].append((assignment, inbound))
         for (node_id, user_id, generation, command_type), items in grouped.items():
             node = self._node(node_id)
-            current_user = self._user(user_id)
+            current_user = self._user(user_id, for_update=True)
+            if current_user.device_blocked_at is not None:
+                command_type = "user.disable"
+                for assignment, _ in items:
+                    assignment.desired_status = "suspended"
             node.desired_revision += 1
             targets = [inbound.instance_id for _, inbound in items]
             for assignment, _ in items:
@@ -1110,6 +1371,11 @@ class CoreService:
         tombstone_generation: bool = False,
         command_ids: list[int] | None = None,
     ) -> None:
+        if user.device_blocked_at is not None and command_type in {
+            "user.upsert",
+            "user.enable",
+        }:
+            return
         nodes = self.session.scalars(
             select(Node).where(
                 Node.status == "active",
@@ -1188,16 +1454,30 @@ class CoreService:
             if command_ids is not None:
                 command_ids.append(command.id)
 
-    def _fanout_new_inbound(self, node: Node, inbound: InboundInstance) -> None:
+    def _fanout_new_inbound(self, node_id: int, inbound_id: int) -> None:
+        node = self._node(node_id)
         if node.role == "subscription_edge":
             return
         users = self.session.scalars(
-            select(Subscription).where(Subscription.status == "active")
+            select(Subscription).where(
+                Subscription.status == "active",
+                Subscription.device_blocked_at.is_(None),
+            )
         ).all()
         for user in users:
+            user = self._user(user.id, for_update=True)
+            if user.status != "active" or user.device_blocked_at is not None:
+                self.session.commit()
+                continue
+            inbound = self.session.get(InboundInstance, inbound_id)
+            if inbound is None or inbound.runtime_status != "ready":
+                self.session.commit()
+                continue
             if "user.create" not in inbound.operations:
+                self.session.commit()
                 continue
             if not self._profile_allowed(user.access_tier, inbound.profile):
+                self.session.commit()
                 continue
             existing = self.session.scalar(
                 select(UserAssignment).where(
@@ -1207,7 +1487,14 @@ class CoreService:
                 )
             )
             if existing is not None:
+                self.session.commit()
                 continue
+            node = self.session.scalar(
+                select(Node).where(Node.id == node_id).with_for_update()
+            )
+            if node is None:
+                self.session.rollback()
+                raise NotFound("node not found")
             node.desired_revision += 1
             assignment = UserAssignment(
                 subscription_id=user.id,
@@ -1233,6 +1520,7 @@ class CoreService:
                     "labels": {},
                 },
             )
+            self.session.commit()
 
     def _queue_command(
         self,
@@ -1329,8 +1617,13 @@ class CoreService:
         ):
             config.published = False
 
-    def _user(self, user_id: int | str) -> Subscription:
-        user = self.session.get(Subscription, int(user_id))
+    def _user(self, user_id: int | str, *, for_update: bool = False) -> Subscription:
+        user = self.session.get(
+            Subscription,
+            int(user_id),
+            with_for_update=for_update,
+            populate_existing=for_update,
+        )
         if user is None:
             raise NotFound("user not found")
         return user

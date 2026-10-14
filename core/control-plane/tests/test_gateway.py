@@ -20,7 +20,7 @@ from control_plane.models import (
     Node,
     TrafficCounter,
 )
-from control_plane.services import CoreService
+from control_plane.services import CoreService, token_hash
 
 from .helpers import capability_payload, seeded_service, validate_control_message
 
@@ -141,13 +141,19 @@ def test_node_initiated_stream_negotiates_and_persists_capabilities(
             websocket.close()
             assert disconnected.wait(timeout=2)
 
-    with app.state.session_factory() as session:
-        stored_node = session.get(Node, node["id"])
-        inbound = session.scalar(
-            select(InboundInstance).where(InboundInstance.node_id == node["id"])
-        )
-        assert stored_node is not None and stored_node.connected is False
-        assert inbound is not None and inbound.instance_id == "test-xhttp"
+    deadline = time.monotonic() + 2
+    while True:
+        with app.state.session_factory() as session:
+            stored_node = session.get(Node, node["id"])
+            inbound = session.scalar(
+                select(InboundInstance).where(InboundInstance.node_id == node["id"])
+            )
+            disconnected = stored_node is not None and stored_node.connected is False
+        if disconnected or time.monotonic() >= deadline:
+            break
+        time.sleep(0.01)
+    assert disconnected
+    assert inbound is not None and inbound.instance_id == "test-xhttp"
 
 
 def test_stream_rejects_missing_verified_identity(engine, settings) -> None:
@@ -290,6 +296,72 @@ def test_stream_accepts_traffic_report(engine, settings, monkeypatch) -> None:
     with app.state.session_factory() as session:
         counter = session.query(TrafficCounter).one()
         assert (counter.upload_bytes, counter.download_bytes) == (10, 20)
+
+
+def test_device_admission_does_not_wait_for_slow_capability_report(
+    engine, settings, monkeypatch
+) -> None:
+    settings = settings.model_copy(
+        update={"subscription_replica_node_name": "msk1"}
+    )
+    started = threading.Event()
+    release = threading.Event()
+    original = CoreService.update_capabilities
+
+    def slow_capabilities(self, node_id, payload) -> None:
+        started.set()
+        assert release.wait(timeout=3)
+        original(self, node_id, payload)
+
+    monkeypatch.setattr(CoreService, "update_capabilities", slow_capabilities)
+    app = create_app(settings, engine=engine)
+    with TestClient(app) as client:
+        node = client.post(
+            "/api/v1/nodes",
+            json={"name": "msk1"},
+            headers={"X-Admin-Key": "synthetic-admin-key"},
+        ).json()
+        user = client.post(
+            "/api/v1/users",
+            json={},
+            headers={"X-Admin-Key": "synthetic-admin-key"},
+        ).json()
+        raw_token = user["subscription_token"]
+        assert raw_token
+        with client.websocket_connect(
+            "/control/v1/stream", headers={"x-balagan-node-id": str(node["id"])}
+        ) as websocket:
+            websocket.send_json(
+                _envelope(
+                    node["id"],
+                    "hello",
+                    {
+                        "node_agent_version": "0.1.0",
+                        "supported_api_versions": ["1.0"],
+                        "preferred_api_version": "1.0",
+                        "last_applied_revision": 0,
+                    },
+                )
+            )
+            websocket.receive_json()
+            websocket.send_json(
+                _envelope(node["id"], "capability_report", capability_payload())
+            )
+            assert started.wait(timeout=1)
+            sent_at = time.monotonic()
+            try:
+                websocket.send_json(
+                    _envelope(
+                        node["id"],
+                        "subscription.access_request",
+                        {"token_hash": token_hash(raw_token), "hwid": "device-a"},
+                    )
+                )
+                response = websocket.receive_json()
+                assert response["payload"]["decision"] == "allowed"
+                assert time.monotonic() - sent_at < 2
+            finally:
+                release.set()
 
 
 def test_slow_node_report_does_not_block_health(engine, settings, monkeypatch) -> None:

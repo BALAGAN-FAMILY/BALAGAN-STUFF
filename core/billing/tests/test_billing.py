@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import httpx
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import BigInteger, create_engine, select
 from sqlalchemy.pool import StaticPool
@@ -19,10 +21,11 @@ from billing.models import (
     Subscription,
     now_utc,
 )
-from billing.plans import seed_plans
+from billing.plans import DEFAULT_PLANS, LEGACY_RENEWAL_PLANS, seed_plans
 from billing.provider import TestProvider
 from billing.repair_redacted_subscriptions import repair_redacted_subscriptions
 from billing.service import (
+    BillingError,
     BillingService,
     expire_subscriptions,
     process_one_job,
@@ -39,6 +42,7 @@ class FakeCore:
         self.user: CoreUser | None = None
         self.create_url: str | None = None
         self.refresh_requests: list[dict] = []
+        self.device_resets: list[int] = []
         self.ready = True
 
     def is_subscription_ready(self, subscription_id: int) -> bool:
@@ -62,6 +66,7 @@ class FakeCore:
                 self.create_url
                 or f"https://core.example/subscriptions/synthetic-token-{user_id}"
             ),
+            device_limit=kwargs["device_limit"],
         )
         return self.user
 
@@ -76,6 +81,7 @@ class FakeCore:
                 if self.user is not None
                 else "https://core.example/subscriptions/stable"
             ),
+            device_limit=self.user.device_limit if self.user is not None else 5,
         )
         return self.user
 
@@ -86,8 +92,28 @@ class FakeCore:
             status="suspended",
             expires_at=None,
             subscription_url="https://core.example/subscriptions/stable",
+            device_limit=self.user.device_limit if self.user is not None else 5,
         )
         return self.user
+
+    def device_usage(self, subscription_ids: list[int]) -> dict[int, dict]:
+        return {
+            subscription_id: {
+                "subscription_id": subscription_id,
+                "device_count": 0,
+                "device_limit": self.user.device_limit if self.user else 5,
+                "device_blocked": False,
+            }
+            for subscription_id in subscription_ids
+        }
+
+    def reset_subscription_devices(self, subscription_id: int) -> dict:
+        self.device_resets.append(subscription_id)
+        return {
+            "subscription_id": subscription_id,
+            "device_count": 0,
+            "device_limit": 5,
+        }
 
     def create_refresh_job(self, **kwargs) -> dict:
         self.refresh_requests.append(kwargs)
@@ -128,20 +154,191 @@ def setup_billing():
     return engine, sessions, provider
 
 
+def test_customer_can_reset_only_own_active_subscription_devices() -> None:
+    engine, sessions, _ = setup_billing()
+    core = FakeCore()
+    with sessions() as session:
+        first = Subscription(
+            telegram_id=111,
+            core_subscription_id=41,
+            status="active",
+            plan_code="reg_d5_m1",
+            device_limit=5,
+            issued_by="admin",
+            expires_at=now_utc() + timedelta(days=30),
+        )
+        other = Subscription(
+            telegram_id=222,
+            core_subscription_id=42,
+            status="active",
+            plan_code="reg_d5_m1",
+            device_limit=5,
+            issued_by="admin",
+            expires_at=now_utc() + timedelta(days=30),
+        )
+        expired = Subscription(
+            telegram_id=111,
+            core_subscription_id=43,
+            status="active",
+            plan_code="reg_d5_m1",
+            device_limit=5,
+            issued_by="admin",
+            expires_at=now_utc() - timedelta(days=1),
+        )
+        session.add_all([first, other, expired])
+        session.commit()
+        first_id, other_id, expired_id = first.id, other.id, expired.id
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://billing.example",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        core_admin_key="core-key",
+    )
+    client = TestClient(create_app(settings, engine=engine, core_client=core))
+    path = f"/api/v1/customers/111/subscriptions/{first_id}/devices/reset"
+    headers = {"X-Service-Key": "service-key"}
+    assert client.post(path).status_code == 403
+    assert (
+        client.post(
+            f"/api/v1/customers/111/subscriptions/{other_id}/devices/reset",
+            headers=headers,
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/v1/customers/111/subscriptions/{expired_id}/devices/reset",
+            headers=headers,
+        ).status_code
+        == 409
+    )
+    assert core.device_resets == []
+    result = client.post(path, headers=headers)
+    assert result.status_code == 200
+    assert result.json() == {
+        "subscription_id": first_id,
+        "device_count": 0,
+        "device_limit": 5,
+    }
+    assert core.device_resets == [41]
+    def unavailable(_subscription_id: int) -> dict:
+        raise httpx.ConnectError("Core offline")
+
+    core.reset_subscription_devices = unavailable
+    assert client.post(path, headers=headers).status_code == 503
+    engine.dispose()
+
+
 def test_seeded_tariffs_have_two_access_tiers_and_exact_discounts() -> None:
     engine, sessions, _ = setup_billing()
     with sessions() as session:
         plans = list(session.scalars(select(Plan).order_by(Plan.sort_order)))
-    assert [
-        (p.code, p.access_tier, p.duration_days, p.price_rubles) for p in plans
-    ] == [
-        ("std_m1", "standard", 30, 200),
-        ("std_m3", "standard", 90, 540),
-        ("std_m6", "standard", 180, 960),
-        ("reg_m1", "regions", 30, 300),
-        ("reg_m3", "regions", 90, 810),
-        ("reg_m6", "regions", 180, 1_440),
-    ]
+    assert {
+        (
+            p.code,
+            p.access_tier,
+            p.duration_days,
+            p.price_rubles,
+            p.device_limit,
+            p.renewal_only,
+        )
+        for p in plans
+        if p.active
+    } == {
+        (code, tier, days, price, devices, False)
+        for code, _, tier, days, price, devices, _ in DEFAULT_PLANS
+    } | {
+        (code, tier, days, price, devices, True)
+        for code, _, tier, days, price, devices in LEGACY_RENEWAL_PLANS
+    }
+    engine.dispose()
+
+
+@pytest.mark.parametrize("devices", [2, 5, 10])
+def test_new_purchase_snapshots_limit_and_renewal_keeps_it(devices: int) -> None:
+    engine, sessions, provider = setup_billing()
+    core = FakeCore()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        service.upsert_customer(700 + devices, None, None)
+        order = service.create_admin_grant_order(
+            700 + devices, f"reg_d{devices}_m1", f"grant-{devices}"
+        )
+        assert order.device_limit == devices
+        subscription_id = order.subscription_id
+        assert subscription_id is not None
+    assert process_one_job(sessions, core) is True
+    assert core.creates[0]["device_limit"] == devices
+    with sessions() as session:
+        service = BillingService(session, provider)
+        subscription = session.get(Subscription, subscription_id)
+        assert subscription is not None
+        assert subscription.device_limit == devices
+        assert subscription.legacy_pricing is False
+        plans = service.list_renewal_plans(700 + devices, subscription_id)
+        assert [plan["code"] for plan in plans] == [
+            f"reg_d{devices}_m{months}" for months in (1, 3, 6)
+        ]
+        with pytest.raises(BillingError, match="device limit"):
+            service.create_admin_renewal_order(
+                700 + devices,
+                subscription_id,
+                "reg_d5_m3" if devices != 5 else "reg_d2_m3",
+                f"wrong-limit-{devices}",
+            )
+        renewal, checkout = service.create_customer_renewal_order(
+            700 + devices,
+            subscription_id,
+            f"reg_d{devices}_m3",
+            f"renew-{devices}",
+        )
+        assert checkout is not None
+        assert renewal.device_limit == devices
+        assert renewal.amount_rubles == {2: 650, 5: 1190, 10: 1860}[devices]
+        service.confirm_test_payment(renewal.id, provider.token(renewal.id))
+    assert process_one_job(sessions, core) is True
+    assert core.renewals[0]["subscription_id"] == core.user.subscription_id
+    engine.dispose()
+
+
+def test_legacy_pricing_belongs_only_to_original_subscription() -> None:
+    engine, sessions, provider = setup_billing()
+    core = FakeCore()
+    with sessions() as session:
+        service = BillingService(session, provider)
+        service.upsert_customer(801, None, None)
+        first = service.create_admin_grant_order(801, "reg_d5_m1", "first")
+        legacy_id = first.subscription_id
+    assert process_one_job(sessions, core) is True
+    with sessions() as session:
+        legacy = session.get(Subscription, legacy_id)
+        assert legacy is not None
+        legacy.legacy_pricing = True
+        legacy.plan_code = "reg_m1"
+        session.commit()
+        service = BillingService(session, provider)
+        assert [
+            (p["code"], p["price_rubles"])
+            for p in service.list_renewal_plans(801, legacy_id)
+        ] == [("reg_m1", 300), ("reg_m3", 810), ("reg_m6", 1440)]
+        with pytest.raises(BillingError, match="legacy renewal"):
+            service.create_admin_renewal_order(801, legacy_id, "reg_d5_m1", "bad")
+        renewed = service.create_admin_renewal_order(
+            801, legacy_id, "reg_m3", "legacy-renew"
+        )
+        assert renewed.amount_rubles == 810
+        second = service.create_admin_grant_order(801, "reg_d5_m1", "second")
+        new_id = second.subscription_id
+    assert process_one_job(sessions, core) is True
+    assert process_one_job(sessions, core) is True
+    with sessions() as session:
+        service = BillingService(session, provider)
+        assert session.get(Subscription, legacy_id).legacy_pricing is True
+        assert session.get(Subscription, new_id).legacy_pricing is False
+        assert service.list_renewal_plans(801, new_id)[0]["price_rubles"] == 450
     engine.dispose()
 
 
@@ -212,7 +409,7 @@ def test_customer_can_have_multiple_access_tiers() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(123456789, "test", "Test User")
-        order, _ = service.create_order(123456789, "std_m1", "switch-tier-1")
+        order, _ = service.create_order(123456789, "std_d5_m1", "switch-tier-1")
         assert order.access_tier == "standard"
     engine.dispose()
 
@@ -222,9 +419,9 @@ def test_payment_is_idempotent_and_provisions_automatically() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(123456789, "test", "Test User")
-        order, checkout = service.create_order(123456789, "reg_m1", "request-0001")
+        order, checkout = service.create_order(123456789, "reg_d5_m1", "request-0001")
         repeated, repeated_checkout = service.create_order(
-            123456789, "reg_m1", "request-0001"
+            123456789, "reg_d5_m1", "request-0001"
         )
         assert repeated.id == order.id
         assert repeated_checkout == checkout
@@ -255,7 +452,9 @@ def test_issue_waits_for_edge_without_repeating_create() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(123456789, "test", "Test User")
-        order = service.create_admin_grant_order(123456789, "reg_m1", "wait-edge-001")
+        order = service.create_admin_grant_order(
+            123456789, "reg_d5_m1", "wait-edge-001"
+        )
     core = FakeCore()
     core.ready = False
     assert process_one_job(sessions, core)
@@ -282,7 +481,7 @@ def test_admin_renewal_preserves_subscription_and_accumulates_time() -> None:
         service = BillingService(session, provider)
         customer = service.upsert_customer(123456789, "test", "Test User")
         issued = service.create_admin_grant_order(
-            customer.telegram_id, "reg_m1", "admin-issue-0001"
+            customer.telegram_id, "reg_d5_m1", "admin-issue-0001"
         )
     assert process_one_job(sessions, core) is True
 
@@ -296,19 +495,19 @@ def test_admin_renewal_preserves_subscription_and_accumulates_time() -> None:
         first = service.create_admin_renewal_order(
             customer.telegram_id,
             subscription.id,
-            "reg_m3",
+            "reg_d5_m3",
             "admin-renew-0001",
         )
         repeated = service.create_admin_renewal_order(
             customer.telegram_id,
             subscription.id,
-            "reg_m3",
+            "reg_d5_m3",
             "admin-renew-0001",
         )
         second = service.create_admin_renewal_order(
             customer.telegram_id,
             subscription.id,
-            "reg_m6",
+            "reg_d5_m6",
             "admin-renew-0002",
         )
         assert repeated.id == first.id
@@ -341,7 +540,7 @@ def test_admin_renewal_preserves_subscription_and_accumulates_time() -> None:
         assert subscriptions[0].expires_at == second.target_expires_at.replace(
             tzinfo=None
         )
-        assert subscriptions[0].plan_code == "reg_m6"
+        assert subscriptions[0].plan_code == "reg_d5_m6"
     engine.dispose()
 
 
@@ -356,7 +555,7 @@ def test_expiry_reminders_are_scheduled_once_for_each_future_threshold() -> None
             Subscription(
                 telegram_id=customer.telegram_id,
                 status="active",
-                plan_code="std_m1",
+                plan_code="std_d5_m1",
                 subscription_url="https://core.example/subscriptions/stable",
                 expires_at=expiry,
                 issued_by="test",
@@ -397,7 +596,7 @@ def test_expiry_reminders_do_not_backfill_missed_thresholds() -> None:
             Subscription(
                 telegram_id=customer.telegram_id,
                 status="active",
-                plan_code="std_m1",
+                plan_code="std_d5_m1",
                 subscription_url="https://core.example/subscriptions/stable",
                 expires_at=moment + timedelta(hours=5),
                 issued_by="test",
@@ -419,7 +618,9 @@ def test_each_paid_order_creates_independent_subscription() -> None:
         service = BillingService(session, provider)
         service.upsert_customer(123456789, "test", "Test User")
         orders = []
-        for index, plan_code in enumerate(("reg_m1", "reg_m3", "reg_m6"), start=1):
+        for index, plan_code in enumerate(
+            ("reg_d5_m1", "reg_d5_m3", "reg_d5_m6"), start=1
+        ):
             order, _ = service.create_order(123456789, plan_code, f"cumulative-{index}")
             service.confirm_test_payment(order.id, provider.token(order.id))
             orders.append(order)
@@ -466,14 +667,14 @@ def test_new_order_does_not_extend_existing_entitlement() -> None:
             Subscription(
                 telegram_id=customer.telegram_id,
                 status="active",
-                plan_code="reg_m1",
+                plan_code="reg_d5_m1",
                 subscription_url="https://core.example/subscriptions/stable",
                 expires_at=current_expiry,
                 issued_by="admin",
             )
         )
         session.commit()
-        order, _ = service.create_order(123456789, "reg_m1", "older-retry")
+        order, _ = service.create_order(123456789, "reg_d5_m1", "older-retry")
         service.confirm_test_payment(order.id, provider.token(order.id))
         order.target_expires_at = now_utc() + timedelta(days=30)
         session.commit()
@@ -509,7 +710,7 @@ def test_provisioning_retries_without_losing_paid_order() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(123, None, "Retry User")
-        order, _ = service.create_order(123, "reg_m3", "request-retry")
+        order, _ = service.create_order(123, "reg_d5_m3", "request-retry")
         service.confirm_test_payment(order.id, provider.token(order.id))
     core = FakeCore(failures=1)
     assert process_one_job(sessions, core) is True
@@ -534,13 +735,13 @@ def test_redacted_core_url_is_never_sent_as_subscription() -> None:
             Subscription(
                 telegram_id=customer.telegram_id,
                 status="active",
-                plan_code="reg_m1",
+                plan_code="reg_d5_m1",
                 subscription_url="https://core.example/subscriptions/<stable-token-redacted>",
                 expires_at=now_utc() + timedelta(days=30),
                 issued_by="admin",
             )
         )
-        order, _ = service.create_order(123, "reg_m1", "redacted-url-retry")
+        order, _ = service.create_order(123, "reg_d5_m1", "redacted-url-retry")
         service.confirm_test_payment(order.id, provider.token(order.id))
 
     core = FakeCore()
@@ -565,14 +766,14 @@ def test_redacted_core_url_does_not_reuse_another_subscription() -> None:
             Subscription(
                 telegram_id=customer.telegram_id,
                 status="active",
-                plan_code="reg_m1",
+                plan_code="reg_d5_m1",
                 subscription_url=stable_url,
                 expires_at=now_utc() + timedelta(days=30),
                 issued_by="admin",
             )
         )
         session.commit()
-        order, _ = service.create_order(123, "reg_m1", "redacted-url-renewal")
+        order, _ = service.create_order(123, "reg_d5_m1", "redacted-url-renewal")
         service.confirm_test_payment(order.id, provider.token(order.id))
 
     core = FakeCore()
@@ -594,7 +795,7 @@ def test_repair_redacted_subscription_recovers_original_core_token() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(123, None, "Repair User")
-        order, _ = service.create_order(123, "reg_m1", "repair-redacted-url")
+        order, _ = service.create_order(123, "reg_d5_m1", "repair-redacted-url")
         service.confirm_test_payment(order.id, provider.token(order.id))
         subscription = session.get(Subscription, order.subscription_id)
         assert subscription is not None
@@ -618,7 +819,7 @@ def test_worker_resumes_job_left_provisioning_by_restart() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(456, None, "Restart User")
-        order, _ = service.create_order(456, "reg_m1", "request-restart")
+        order, _ = service.create_order(456, "reg_d5_m1", "request-restart")
         service.confirm_test_payment(order.id, provider.token(order.id))
         job = session.get(ProvisionJob, order.id)
         assert job is not None
@@ -635,7 +836,7 @@ def test_bad_test_payment_signature_does_not_mark_paid() -> None:
     with sessions() as session:
         service = BillingService(session, provider)
         service.upsert_customer(123, None, None)
-        order, _ = service.create_order(123, "reg_m1", "request-bad-signature")
+        order, _ = service.create_order(123, "reg_d5_m1", "request-bad-signature")
         try:
             service.confirm_test_payment(order.id, "bad")
         except Exception as exc:
@@ -697,7 +898,7 @@ def test_test_checkout_is_available_only_to_allowlisted_telegram_id() -> None:
         headers=headers,
         json={
             "telegram_id": 111222333,
-            "plan_code": "reg_m1",
+            "plan_code": "reg_d5_m1",
             "idempotency_key": "public-user-order",
         },
     )
@@ -708,7 +909,7 @@ def test_test_checkout_is_available_only_to_allowlisted_telegram_id() -> None:
         headers=headers,
         json={
             "telegram_id": 123456789,
-            "plan_code": "reg_m1",
+            "plan_code": "reg_d5_m1",
             "idempotency_key": "admin-test-order",
         },
     )
@@ -779,7 +980,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         json={
             "actor_telegram_id": 123_456_789,
             "telegram_id": 7_500_000_001,
-            "plan_code": "reg_m1",
+            "plan_code": "reg_d5_m1",
             "idempotency_key": "spoofed-actor",
         },
     )
@@ -791,7 +992,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         json={
             "actor_telegram_id": 7_500_000_001,
             "telegram_id": 7_500_000_001,
-            "plan_code": "reg_m1",
+            "plan_code": "reg_d5_m1",
             "idempotency_key": "admin-panel-grant-1",
         },
     )
@@ -802,7 +1003,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         json={
             "actor_telegram_id": 7_500_000_001,
             "telegram_id": 7_500_000_001,
-            "plan_code": "reg_m1",
+            "plan_code": "reg_d5_m1",
             "idempotency_key": "admin-panel-grant-1",
         },
     )
@@ -838,7 +1039,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
             "actor_telegram_id": 7_500_000_001,
             "telegram_id": 7_500_000_001,
             "subscription_id": subscription_id,
-            "plan_code": "reg_m3",
+            "plan_code": "reg_d5_m3",
             "idempotency_key": "admin-panel-renew-1",
         },
     )
@@ -878,7 +1079,8 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         "/api/v1/customers/7500000001/subscriptions", headers=headers
     )
     assert public_subscriptions.status_code == 200
-    assert public_subscriptions.json() == []
+    assert public_subscriptions.json()[0]["status"] == "suspended"
+    assert public_subscriptions.json()[0]["device_limit"] == 5
 
     renewed = client.post(
         "/internal/v1/admin/grants",
@@ -886,7 +1088,7 @@ def test_admin_panel_uses_billing_and_core_pipeline() -> None:
         json={
             "actor_telegram_id": 7_500_000_001,
             "telegram_id": 7_500_000_001,
-            "plan_code": "reg_m3",
+            "plan_code": "reg_d5_m3",
             "idempotency_key": "admin-panel-grant-2",
         },
     )
@@ -939,7 +1141,7 @@ def test_admin_grant_creates_unknown_numeric_customer_automatically() -> None:
         json={
             "actor_telegram_id": 123_456_789,
             "telegram_id": 7_500_000_002,
-            "plan_code": "reg_m1",
+            "plan_code": "reg_d5_m1",
             "idempotency_key": "admin-new-customer-1",
         },
     )
@@ -1041,14 +1243,14 @@ def test_discount_promo_admin_api_and_checkout_price() -> None:
         headers=service_headers,
         json={
             "telegram_id": 222_222_222,
-            "plan_code": "reg_m1",
+            "plan_code": "reg_d5_m1",
             "idempotency_key": "api-discount-order",
         },
     )
     assert order.status_code == 200
-    assert order.json()["base_amount_rubles"] == 300
-    assert order.json()["discount_amount_rubles"] == 75
-    assert order.json()["amount_rubles"] == 225
+    assert order.json()["base_amount_rubles"] == 450
+    assert order.json()["discount_amount_rubles"] == 113
+    assert order.json()["amount_rubles"] == 337
     assert order.json()["discount_promo_code"] == "API25"
     engine.dispose()
 
@@ -1150,7 +1352,7 @@ def test_expired_subscription_is_derived_from_expiry_time_in_api() -> None:
             Subscription(
                 telegram_id=customer.telegram_id,
                 status="active",
-                plan_code="reg_m1",
+                plan_code="reg_d5_m1",
                 subscription_url="https://core.example/subscriptions/expired",
                 expires_at=now_utc() - timedelta(minutes=1),
                 issued_by="test",

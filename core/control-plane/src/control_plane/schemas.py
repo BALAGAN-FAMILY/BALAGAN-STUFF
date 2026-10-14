@@ -28,6 +28,7 @@ class CreateUserRequest(BaseModel):
     telegram_id: int | None = Field(default=None, gt=0)
     expires_at: datetime | None = None
     access_tier: Literal["standard", "regions"] = "regions"
+    device_limit: int = Field(default=3, ge=1, le=10)
     labels: dict[str, str] = Field(default_factory=dict)
 
 
@@ -42,6 +43,15 @@ class UserResponse(BaseModel):
     expires_at: datetime | None
     subscription_url: str
     subscription_token: str | None = None
+    device_blocked_at: datetime | None = None
+    device_count: int = 0
+    device_limit: int = 3
+
+
+class DeviceUsageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    subscription_ids: list[int] = Field(min_length=1, max_length=100)
 
 
 class CreateFamilySubscriptionRequest(BaseModel):
@@ -90,6 +100,12 @@ class SetEntitlementRequest(BaseModel):
     expires_at: datetime
     access_tier: Literal["standard", "regions"] = "regions"
     labels: dict[str, str] = Field(default_factory=dict)
+
+
+class UnblockDevicesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reset_devices: bool = True
 
 
 class EnrollmentNode(BaseModel):

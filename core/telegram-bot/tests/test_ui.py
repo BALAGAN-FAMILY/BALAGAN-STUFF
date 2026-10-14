@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 from balagan_bot.billing_client import Plan
-from balagan_bot.handlers import _admin, _date
+from balagan_bot.handlers import _admin
 from balagan_bot.keyboards import (
     admin_customer,
     admin_panel,
@@ -11,6 +11,7 @@ from balagan_bot.keyboards import (
     payment,
     plan_buttons,
     subscription_button,
+    subscription_detail,
     subscriptions,
     tier_buttons,
 )
@@ -18,6 +19,7 @@ from balagan_bot.keyboards import test_payment as payment_test_keyboard
 from balagan_bot.texts import (
     INSTRUCTIONS,
     PRE_START_DESCRIPTION,
+    _format_date,
     active_subscription_url,
     choose_duration,
     choose_plan,
@@ -32,16 +34,22 @@ from balagan_bot.texts import (
 )
 from balagan_bot.texts import main_menu as main_menu_text
 from balagan_bot.texts import payment as payment_text
+from balagan_bot.texts import subscription_detail as subscription_detail_text
 
 
 def test_tariff_buttons_use_billing_prices() -> None:
     plans = [
-        Plan("std_m1", "Обычный · 1 месяц", 30, 200, "standard"),
-        Plan("std_m3", "Обычный · 3 месяца", 90, 540, "standard"),
-        Plan("std_m6", "Обычный · 6 месяцев", 180, 960, "standard"),
-        Plan("reg_m1", "Регионы · 1 месяц", 30, 300, "regions"),
-        Plan("reg_m3", "Регионы · 3 месяца", 90, 810, "regions"),
-        Plan("reg_m6", "Регионы · 6 месяцев", 180, 1_440, "regions"),
+        Plan(
+            f"{prefix}_d{devices}_m{months}",
+            "Тариф",
+            months * 30,
+            100,
+            tier,
+            device_limit=devices,
+        )
+        for prefix, tier in (("std", "standard"), ("reg", "regions"))
+        for months in (1, 3, 6)
+        for devices in (2, 5, 10)
     ]
     first_step = tier_buttons()
     assert [row[0].text for row in first_step.inline_keyboard] == [
@@ -55,23 +63,19 @@ def test_tariff_buttons_use_billing_prices() -> None:
     ]
     standard = plan_buttons(plans, access_tier="standard")
     regions = plan_buttons(plans, access_tier="regions")
-    assert [row[0].text for row in standard.inline_keyboard] == [
-        "1 месяц · 200 ₽",
-        "3 месяца · 540 ₽ · −10%",
-        "6 месяцев · 960 ₽ · −20%",
-        "« Выбор тарифа",
-    ]
-    assert [row[0].text for row in regions.inline_keyboard] == [
-        "1 месяц · 300 ₽",
-        "3 месяца · 810 ₽ · −10%",
-        "6 месяцев · 1440 ₽ · −20%",
-        "« Выбор тарифа",
-    ]
+    for keyboard in (standard, regions):
+        assert [
+            [button.text for button in row] for row in keyboard.inline_keyboard[:3]
+        ] == [
+            [f"{months} м | {devices} уст." for devices in (2, 5, 10)]
+            for months in (1, 3, 6)
+        ]
+        assert keyboard.inline_keyboard[-1][0].text == "« Выбор тарифа"
 
     discounted = plan_buttons(
         [
             Plan(
-                "reg_m1",
+                "reg_d5_m1",
                 "Регионы · 1 месяц",
                 30,
                 300,
@@ -82,9 +86,7 @@ def test_tariff_buttons_use_billing_prices() -> None:
         ],
         access_tier="regions",
     )
-    assert discounted.inline_keyboard[0][0].text == (
-        "1 месяц · 300 ₽ → 240 ₽ · промо −20%"
-    )
+    assert discounted.inline_keyboard[0][0].text == "1 м | 5 уст."
 
 
 def test_public_tariff_ui_does_not_expose_transport_name() -> None:
@@ -107,6 +109,37 @@ def test_subscription_is_copy_button_not_public_url_button() -> None:
     assert button.url is None
 
 
+def test_subscription_card_shows_registered_devices_and_unknown_core_state() -> None:
+    item = {
+        "subscription_id": 42,
+        "status": "active",
+        "plan_code": "reg_d5_m1",
+        "device_limit": 5,
+        "device_count": 3,
+        "subscription_url": "https://example.test/subscription/token",
+        "expires_at": "2027-01-01T00:00:00+00:00",
+    }
+    assert "Устройств: <b>3/5</b>" in subscription_detail_text(item)
+    assert "Устройств: <b>—/5</b>" in subscription_detail_text(
+        {**item, "device_count": None}
+    )
+    buttons = [
+        button for row in subscription_detail(item).inline_keyboard for button in row
+    ]
+    assert [button.text for button in buttons[:3]] == [
+        "📋 Скопировать подписку",
+        "🔄 Продлить подписку",
+        "♻️ Сбросить количество устройств",
+    ]
+    assert buttons[2].callback_data == "resetdev:42"
+    expired = subscription_detail({**item, "status": "expired"})
+    assert not any(
+        button.callback_data == "resetdev:42"
+        for row in expired.inline_keyboard
+        for button in row
+    )
+
+
 def test_main_menu_and_expiry_format() -> None:
     labels = [button.text for row in main_menu().inline_keyboard for button in row]
     assert "💳 Оплата" in labels
@@ -114,7 +147,7 @@ def test_main_menu_and_expiry_format() -> None:
     assert "📱 Инструкция" in labels
     assert "❔ FAQ" not in labels
     expiry = datetime(2026, 12, 1, tzinfo=UTC).isoformat()
-    assert _date(expiry) == "01.12.2026"
+    assert _format_date(expiry) == "01.12.2026"
 
 
 def test_admin_menu_is_only_added_for_admin_keyboard() -> None:
@@ -160,9 +193,7 @@ def test_permanent_discount_promo_is_explained_and_rendered() -> None:
     assert "Срок: <b>бессрочно</b>" in rendered
     assert "Действует до: <b>бессрочно</b>" in rendered
     assert "<code>0</code> часов — бессрочно" in discount_promo_create_prompt()
-    assert "0 — бессрочно" in discount_promo_edit_prompt(
-        promo, "duration_hours"
-    )
+    assert "0 — бессрочно" in discount_promo_edit_prompt(promo, "duration_hours")
 
 
 def test_partner_ui_is_referral_counter_only() -> None:
@@ -290,7 +321,7 @@ def test_active_main_menu_contains_copy_and_renewal_buttons() -> None:
     assert copy_button.text == "📋 Скопировать подписку"
     assert copy_button.copy_text is not None
     assert renewal_button.text == "🔄 Продлить подписку"
-    assert renewal_button.callback_data == "renew:regions"
+    assert renewal_button.callback_data == "goto:subscriptions"
 
     renewal_terms = plan_buttons(
         [Plan("reg_m1", "Регионы · 1 месяц", 30, 300, "regions")],
@@ -312,12 +343,14 @@ def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> Non
     assert active_subscription_url(customer) is None
     items = [
         {
+            "subscription_id": 1,
             "subscription_url": "https://core.example/subscriptions/one",
             "status": "active",
             "plan_code": "std_m3",
             "expires_at": "2026-12-01T00:00:00+00:00",
         },
         {
+            "subscription_id": 2,
             "subscription_url": "https://core.example/subscriptions/two",
             "status": "active",
             "plan_code": "reg_m12",
@@ -326,21 +359,19 @@ def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> Non
     ]
     keyboard = subscriptions(items)
     assert [[button.text for button in row] for row in keyboard.inline_keyboard] == [
-        ["📋 Скопировать подписку 1", "🔄 Продлить подписку 1"],
-        ["📋 Скопировать подписку 2", "🔄 Продлить подписку 2"],
+        ["📄 Подписка 1"],
+        ["📄 Подписка 2"],
         ["« Главное меню"],
     ]
-    assert keyboard.inline_keyboard[0][0].copy_text is not None
-    assert keyboard.inline_keyboard[0][1].callback_data == "renew:standard"
-    assert keyboard.inline_keyboard[1][0].copy_text is not None
-    assert keyboard.inline_keyboard[1][1].callback_data == "renew:regions"
+    assert keyboard.inline_keyboard[0][0].callback_data == "sub:1"
+    assert keyboard.inline_keyboard[1][0].callback_data == "sub:2"
     rendered = subscriptions_list(items)
     assert "Источник" not in rendered
     assert "plan_code" not in rendered
     assert "Подписка 1" in rendered
     assert "Тариф: <b>Обычный 3 мес</b>" in rendered
     assert "Тариф: <b>Регионы 12 мес</b>" in rendered
-    assert "скопировать или продлить подписку" in rendered
+    assert "Выберите подписку" in rendered
 
 
 def test_suspended_or_expired_customer_has_no_copy_button() -> None:
@@ -359,6 +390,7 @@ def test_suspended_or_expired_customer_has_no_copy_button() -> None:
 
     expired_items = [
         {
+            "subscription_id": 1,
             "subscription_url": "https://core.example/subscriptions/expired",
             "status": "active",
             "plan_code": "reg_m1",
@@ -368,7 +400,7 @@ def test_suspended_or_expired_customer_has_no_copy_button() -> None:
     assert "⌛ истекла" in subscriptions_list(expired_items)
     expired_keyboard = subscriptions([{**expired_items[0], "status": "expired"}])
     assert [button.text for button in expired_keyboard.inline_keyboard[0]] == [
-        "🔄 Продлить подписку 1"
+        "📄 Подписка 1"
     ]
 
 

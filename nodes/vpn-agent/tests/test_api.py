@@ -171,6 +171,15 @@ def test_create_user_reenables_existing_disabled_client(client, xui_mock):
     xui_mock.set_client_enabled.assert_called_once_with(14, UUID, True)
 
 
+def test_create_user_clears_existing_ip_limit(client, xui_mock):
+    xui_mock.find_client.return_value = {
+        "id": UUID, "email": "x", "enable": True, "limitIp": 3,
+    }
+    resp = client.post("/users", json={"uuid": UUID}, headers=auth_headers())
+    assert resp.status_code == 200
+    xui_mock.set_client_enabled.assert_called_once_with(14, UUID, True)
+
+
 def test_create_user_rejects_invalid_uuid(client):
     resp = client.post("/users", json={"uuid": "not-a-uuid"}, headers=auth_headers())
     assert resp.status_code == 422

@@ -6,3 +6,4 @@ node_web_title: BALAGAN
 node_web_install_placeholder: false
 node_xui_public_port: 2053
 node_xui_internal_port: 2054
+node_agent_subscription_maintenance: false

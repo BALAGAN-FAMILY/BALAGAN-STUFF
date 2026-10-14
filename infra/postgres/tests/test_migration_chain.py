@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[3]
 @pytest.mark.parametrize(
     "directory,key,head",
     [
-        ("control-plane", "BALAGAN_CORE_DATABASE_URL", "0017"),
-        ("billing", "BALAGAN_BILLING_DATABASE_URL", "billing_0015"),
+        ("control-plane", "BALAGAN_CORE_DATABASE_URL", "0019"),
+        ("billing", "BALAGAN_BILLING_DATABASE_URL", "billing_0016"),
     ],
 )
 def test_full_migration_chain_and_repeat(directory, key, head):
@@ -49,6 +49,49 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                 "BALAGAN_BILLING_CORE_ADMIN_KEY": "synthetic-test-key",
                 "BALAGAN_BILLING_TEST_SIGNING_KEY": "synthetic-test-key",
             }
+            previous = "0018" if directory == "control-plane" else "billing_0015"
+            result = subprocess.run(
+                ["alembic", "upgrade", previous],
+                cwd=ROOT / "core" / directory,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert result.returncode == 0, result.stderr
+            with psycopg.connect(**(admin | {"dbname": database})) as conn:
+                if directory == "control-plane":
+                    user_id = conn.execute(
+                        "INSERT INTO users (created_at, updated_at) "
+                        "VALUES (now(), now()) RETURNING id"
+                    ).fetchone()[0]
+                    conn.execute(
+                        "INSERT INTO subscriptions "
+                        "(user_id, status, generation, access_tier, kind, "
+                        "created_at, updated_at) VALUES "
+                        "(%s, 'active', 1, 'regions', 'regular', now(), now())",
+                        (user_id,),
+                    )
+                    conn.execute(
+                        "INSERT INTO subscriptions "
+                        "(user_id, status, generation, access_tier, kind, "
+                        "family_label, created_at, updated_at) VALUES "
+                        "(%s, 'active', 1, 'regions', 'family', 'test', now(), now())",
+                        (user_id,),
+                    )
+                else:
+                    conn.execute(
+                        "INSERT INTO plans (code, display_name, access_tier, "
+                        "duration_days, price_rubles, sort_order, active) VALUES "
+                        "('reg_m1', 'Legacy regions', 'regions', 30, 300, 1, true) "
+                        "ON CONFLICT (code) DO NOTHING"
+                    )
+                    conn.execute(
+                        "INSERT INTO subscriptions "
+                        "(telegram_id, status, plan_code, issued_by, "
+                        "created_at, updated_at) VALUES "
+                        "(123456789, 'active', 'reg_m1', 'test', now(), now())"
+                    )
             for _ in range(2):
                 result = subprocess.run(
                     ["alembic", "upgrade", "head"],
@@ -71,8 +114,31 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                         r[0] for r in columns
                     }
                     assert conn.execute(
-                        "SELECT count(*) FROM subscriptions"
+                        "SELECT kind, device_limit FROM subscriptions ORDER BY kind"
+                    ).fetchall() == [("family", 3), ("regular", 5)]
+                    columns = {
+                        row[0]
+                        for row in conn.execute(
+                            "SELECT column_name FROM information_schema.columns "
+                            "WHERE table_schema='public' AND table_name='subscriptions'"
+                        )
+                    }
+                    assert "device_limit_exceeded_at" not in columns
+                    assert "replacement_subscription_id" not in columns
+                    assert "replacement_retire_at" not in columns
+                    assert conn.execute(
+                        "SELECT count(*) FROM subscription_devices"
                     ).fetchone() == (0,)
+                    assert conn.execute(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema='public' AND table_name='subscriptions' "
+                        "AND column_name='device_blocked_at'"
+                    ).fetchone() == ("device_blocked_at",)
+                    assert conn.execute(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema='public' AND table_name='subscriptions' "
+                        "AND column_name='device_limit'"
+                    ).fetchone() == ("device_limit",)
                 else:
                     assert conn.execute("SELECT count(*) FROM orders").fetchone() == (
                         0,
@@ -80,6 +146,25 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                     assert conn.execute(
                         "SELECT count(*) FROM promo_redemptions"
                     ).fetchone() == (0,)
+                    columns = {
+                        row[0]
+                        for row in conn.execute(
+                            "SELECT column_name FROM information_schema.columns "
+                            "WHERE table_schema='public' AND table_name='subscriptions'"
+                        )
+                    }
+                    assert {"device_limit", "legacy_pricing"} <= columns
+                    assert conn.execute(
+                        "SELECT device_limit, legacy_pricing FROM subscriptions"
+                    ).fetchone() == (5, True)
+                    assert conn.execute(
+                        "SELECT to_regclass('public.subscription_reissues')"
+                    ).fetchone() == (None,)
+                    assert conn.execute(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema='public' AND table_name='notifications' "
+                        "AND column_name='dedup_key'"
+                    ).fetchone() is None
         finally:
             cluster.execute(
                 sql.SQL("DROP DATABASE {} WITH (FORCE)").format(

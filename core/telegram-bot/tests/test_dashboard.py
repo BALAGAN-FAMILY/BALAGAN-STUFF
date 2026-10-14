@@ -176,7 +176,7 @@ async def test_profile_description_is_synchronized() -> None:
     assert bot.menu_button.type == "commands"
 
 
-def test_only_expiry_reminders_send_parallel_bot_messages() -> None:
+def test_only_out_of_band_notifications_send_parallel_bot_messages() -> None:
     package = Path(__file__).parents[1] / "src" / "balagan_bot"
     handlers = (package / "handlers.py").read_text()
     main = (package / "main.py").read_text()

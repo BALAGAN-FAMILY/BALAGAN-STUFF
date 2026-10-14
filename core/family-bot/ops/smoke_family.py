@@ -22,11 +22,14 @@ def request(
     method: str = "GET",
     key: str | None = None,
     actor_id: int | None = None,
+    hwid: str | None = None,
     data: bytes | None = None,
 ) -> tuple[int, bytes, dict[str, str]]:
     headers = {"X-Family-Key": key} if key else {}
     if actor_id is not None:
         headers["X-Family-Admin-Id"] = str(actor_id)
+    if hwid is not None:
+        headers["X-HWID"] = hwid
     if data is not None:
         headers["Content-Type"] = "application/json"
     item = urllib.request.Request(  # noqa: S310
@@ -77,13 +80,14 @@ def main() -> None:
     token = urlsplit(created["subscription_url"]).path.rsplit("/", 1)[1]
     core_url = f"{BASE}/subscriptions/{token}"
     edge_url = f"{settings.subscription_public_url.rstrip('/')}/subscription/{token}"
+    hwid = secrets.token_hex(16)
     ready = False
     revoked = False
     try:
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
-            core = request(core_url)
-            edge = request(edge_url)
+            core = request(core_url, hwid=hwid)
+            edge = request(edge_url, hwid=hwid)
             if (
                 valid_family_response(core)
                 and valid_family_response(edge)
@@ -103,8 +107,8 @@ def main() -> None:
         if revoke_status == 200:
             deadline = time.monotonic() + 180
             while time.monotonic() < deadline:
-                core_code, _, _ = request(core_url)
-                edge_code, _, _ = request(edge_url)
+                core_code, _, _ = request(core_url, hwid=hwid)
+                edge_code, _, _ = request(edge_url, hwid=hwid)
                 if core_code == edge_code == 410:
                     revoked = True
                     break

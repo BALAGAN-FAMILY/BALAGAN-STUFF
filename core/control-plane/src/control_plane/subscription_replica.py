@@ -99,6 +99,7 @@ def render_subscription(
         ).items()
     }
     headers["content-type"] = "text/plain; charset=utf-8"
+    headers["subscription-always-hwid-enable"] = "1"
     content = "\n".join(contents) + ("\n" if contents else "")
     return SubscriptionSnapshot(
         content=content,
@@ -156,7 +157,11 @@ def reconcile_subscriptions(
         user = session.get(Subscription, token.subscription_id)
         if user is None:
             continue
-        deleted = token.revoked_at is not None or user.status == "deleted"
+        deleted = (
+            token.revoked_at is not None
+            or user.status == "deleted"
+            or user.device_blocked_at is not None
+        )
         snapshot = None if deleted else render_subscription(service, settings, user)
         digest = "deleted" if snapshot is None else snapshot.digest
         last = session.scalar(

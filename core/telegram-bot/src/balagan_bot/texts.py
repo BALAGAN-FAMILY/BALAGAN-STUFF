@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import re
 from datetime import datetime
 
 from .billing_client import Plan
@@ -86,15 +87,54 @@ def subscriptions_list(items: list[dict]) -> str:
             f"Тариф: <b>{_subscription_plan_label(item.get('plan_code'))}</b>\n"
             f"Доступ до: <b>{_format_date(item.get('expires_at'))}</b>"
         )
-    lines.append(
-        "\nНажмите нужную кнопку ниже, чтобы скопировать или продлить подписку."
-    )
+    lines.append("\nВыберите подписку, чтобы увидеть устройства и управление.")
     return "\n\n".join(lines)
+
+
+def subscription_detail(item: dict) -> str:
+    raw_status = item.get("status")
+    if raw_status == "active" and _date_expired(item.get("expires_at")):
+        raw_status = "expired"
+    status = {
+        "active": "✅ активна",
+        "pending": "⏳ оформляется",
+        "suspended": "⛔ остановлена",
+        "expired": "⌛ истекла",
+        "cancelled": "❌ отменена",
+    }.get(raw_status, "—")
+    count = item.get("device_count")
+    count_label = str(count) if isinstance(count, int) else "—"
+    limit = int(item.get("device_limit") or 5)
+    note = "\nУчёт устройств временно недоступен." if count is None else ""
+    if item.get("device_blocked"):
+        note += "\n⛔ Подписка заблокирована после превышения лимита."
+    return (
+        "<b>Подписка</b>\n\n"
+        f"Статус: {status}\n"
+        f"Тариф: <b>{_subscription_plan_label(item.get('plan_code'))}</b>\n"
+        f"Доступ до: <b>{_format_date(item.get('expires_at'))}</b>\n"
+        f"Устройств: <b>{count_label}/{limit}</b>{note}"
+    )
+
+
+def renewal_options(item: dict) -> str:
+    label = _subscription_plan_label(item.get("plan_code"))
+    old_price = item.get("legacy_pricing")
+    return (
+        f"<b>Продление · {label}</b>\n\n"
+        f"Лимит остаётся прежним: <b>{item.get('device_limit', 5)} устройств</b>.\n"
+        + (
+            "Для этой существующей подписки сохранена прежняя цена.\n"
+            if old_price
+            else ""
+        )
+        + "Выберите срок продления этой же ссылки:"
+    )
 
 
 def choose_plan() -> str:
     return (
-        "<b>Выберите тариф</b>\n\n"
+        "<b>Выберите тариф</b>\nЦены за 2, 5 и 10 устройств — на баннере.\n\n"
         "<b>⚡ Обычный VPN</b>\n"
         "Три подключения Нидерландов. Подходит для Wi‑Fi и обычного "
         "мобильного интернета.\n\n"
@@ -110,13 +150,13 @@ def choose_duration(access_tier: str) -> str:
         return (
             "<b>⚡ Обычный VPN</b>\n\n"
             "Три подключения Нидерландов.\n\n"
-            "Выберите срок подписки:"
+            "Выберите срок и количество устройств:"
         )
     return (
         "<b>🛡 Для регионов</b>\n\n"
         "Все подключения, включая профиль «Белые списки» для мобильных сетей "
         "с ограничениями.\n\n"
-        "Выберите срок подписки:"
+        "Выберите срок и количество устройств:"
     )
 
 
@@ -136,7 +176,8 @@ def payment(plan: Plan, order: dict | None = None) -> str:
     return (
         f"<b>BALAGAN — {html.escape(plan.display_name)}</b>\n\n"
         f"{price}\n"
-        f"Период: {plan.duration_days} дней · примерно {monthly:.0f} ₽/мес.\n\n"
+        f"Период: {plan.duration_days} дней · {plan.device_limit} устройств · "
+        f"примерно {monthly:.0f} ₽/мес.\n\n"
         f"{_plan_description(plan)}\n\n"
         "Нажмите «Перейти к оплате». Платёж откроется на защищённой странице "
         "ЮKassa. После оплаты вернитесь в бот и нажмите «Проверить оплату».\n\n"
@@ -423,9 +464,7 @@ def admin_grant_result(order: dict) -> str:
     renewal = order.get("operation") == "renew"
     if status == "active":
         heading = (
-            "✅ <b>Подписка продлена</b>"
-            if renewal
-            else "✅ <b>Подписка выдана</b>"
+            "✅ <b>Подписка продлена</b>" if renewal else "✅ <b>Подписка выдана</b>"
         )
         detail = (
             "Core подтвердил новый срок. Ссылка подписки осталась прежней."
@@ -538,7 +577,7 @@ def _expiry(customer: dict | None) -> str:
 
 
 def _subscription_plan_label(plan_code: str | None) -> str:
-    return {
+    historical = {
         "std_m1": "Обычный 1 мес",
         "std_m3": "Обычный 3 мес",
         "std_m12": "Обычный 12 мес",
@@ -547,7 +586,14 @@ def _subscription_plan_label(plan_code: str | None) -> str:
         "reg_m3": "Регионы 3 мес",
         "reg_m12": "Регионы 12 мес",
         "reg_m6": "Регионы 6 мес",
-    }.get(plan_code, "—")
+    }.get(plan_code)
+    if historical is not None:
+        return historical
+    match = re.fullmatch(r"(std|reg)_d(2|5|10)_m(1|3|6)", plan_code or "")
+    if match is None:
+        return "—"
+    tier, devices, months = match.groups()
+    return f"{'Обычный' if tier == 'std' else 'Регионы'} {months} мес · {devices} уст."
 
 
 def _format_date(raw: str | None) -> str:

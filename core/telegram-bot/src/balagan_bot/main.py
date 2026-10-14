@@ -55,6 +55,7 @@ async def notification_worker(
                 OSError,
                 KeyError,
                 json.JSONDecodeError,
+                ValueError,
             ):
                 logging.getLogger(__name__).exception(
                     "notification delivery retry",
@@ -89,6 +90,8 @@ async def deliver_notification(
             item["telegram_id"],
             expiry_reminder(int(payload["hours_left"])),
         )
+    else:
+        raise ValueError(f"unsupported notification kind: {item['kind']}")
     await billing.acknowledge(item["notification_id"])
 
 

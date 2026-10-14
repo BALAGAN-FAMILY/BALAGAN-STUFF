@@ -28,7 +28,7 @@ def main_menu(
                 ),
                 InlineKeyboardButton(
                     text="🔄 Продлить подписку",
-                    callback_data=_renewal_callback(renewal_tier),
+                    callback_data="goto:subscriptions",
                 ),
             ]
         )
@@ -91,24 +91,52 @@ def partner_details(
 def subscriptions(items: list[dict]) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     for index, item in enumerate(items, start=1):
-        row: list[InlineKeyboardButton] = []
-        url = item.get("subscription_url")
-        if url and item.get("status") == "active":
-            row.append(
+        rows.append(
+            [
                 InlineKeyboardButton(
-                    text=f"📋 Скопировать подписку {index}",
-                    copy_text=CopyTextButton(text=url),
+                    text=f"📄 Подписка {index}",
+                    callback_data=f"sub:{item['subscription_id']}",
                 )
-            )
-        row.append(
-            InlineKeyboardButton(
-                text=f"🔄 Продлить подписку {index}",
-                callback_data=_renewal_callback(item.get("plan_code")),
-            )
+            ]
         )
-        rows.append(row)
     rows.append(
         [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def subscription_detail(item: dict) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    url = item.get("subscription_url")
+    if url and item.get("status") == "active":
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="📋 Скопировать подписку",
+                    copy_text=CopyTextButton(text=url),
+                )
+            ]
+        )
+    if item.get("status") in {"active", "expired"}:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="🔄 Продлить подписку",
+                    callback_data=f"renewsub:{item['subscription_id']}",
+                )
+            ]
+        )
+    if item.get("status") == "active":
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="♻️ Сбросить количество устройств",
+                    callback_data=f"resetdev:{item['subscription_id']}",
+                )
+            ]
+        )
+    rows.append(
+        [InlineKeyboardButton(text="« К подпискам", callback_data="goto:subscriptions")]
     )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -416,28 +444,26 @@ def tier_buttons() -> InlineKeyboardMarkup:
 def plan_buttons(
     plans: list[Plan], *, access_tier: str, back_to_subscriptions: bool = False
 ) -> InlineKeyboardMarkup:
-    ordered = sorted(
-        (plan for plan in plans if plan.access_tier == access_tier),
-        key=lambda item: item.duration_days,
-    )
+    indexed = {
+        (plan.duration_days, plan.device_limit): plan
+        for plan in plans
+        if plan.access_tier == access_tier
+    }
     rows: list[list[InlineKeyboardButton]] = []
-    for plan in ordered:
-        promo_price = plan.discounted_price_rubles
-        if promo_price is not None and promo_price < plan.price_rubles:
-            price = f"{plan.price_rubles} ₽ → {promo_price} ₽"
-            suffix = f" · промо −{plan.discount_percent}%"
-        else:
-            price = f"{plan.price_rubles} ₽"
-            duration_discount = _discount(plan, ordered)
-            suffix = f" · −{duration_discount}%" if duration_discount else ""
-        rows.append(
-            [
+    for days in (30, 90, 180):
+        row = []
+        for devices in (2, 5, 10):
+            plan = indexed.get((days, devices))
+            if plan is None:
+                continue
+            row.append(
                 InlineKeyboardButton(
-                    text=f"{_duration_label(plan.duration_days)} · {price}{suffix}",
+                    text=f"{days // 30} м | {devices} уст.",
                     callback_data=f"buy:{plan.code}",
                 )
-            ]
-        )
+            )
+        if row:
+            rows.append(row)
     if back_to_subscriptions:
         rows.append(
             [
@@ -450,6 +476,28 @@ def plan_buttons(
         rows.append(
             [InlineKeyboardButton(text="« Выбор тарифа", callback_data="goto:buy")]
         )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def renewal_plan_buttons(
+    subscription_id: int, plans: list[Plan]
+) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=f"{_duration_label(plan.duration_days)} · {plan.price_rubles} ₽",
+                callback_data=f"renewbuy:{subscription_id}:{plan.code}",
+            )
+        ]
+        for plan in sorted(plans, key=lambda item: item.duration_days)
+    ]
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="« К подписке", callback_data=f"sub:{subscription_id}"
+            )
+        ]
+    )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -468,9 +516,17 @@ def test_payment(order_id: str) -> InlineKeyboardMarkup:
 
 
 def payment(
-    order_id: str, checkout_url: str, access_tier: str | None = None
+    order_id: str,
+    checkout_url: str,
+    access_tier: str | None = None,
+    *,
+    subscription_id: int | None = None,
 ) -> InlineKeyboardMarkup:
-    back_callback = f"tier:{access_tier}" if access_tier else "goto:buy"
+    back_callback = (
+        f"sub:{subscription_id}"
+        if subscription_id is not None
+        else (f"tier:{access_tier}" if access_tier else "goto:buy")
+    )
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [

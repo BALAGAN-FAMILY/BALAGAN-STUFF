@@ -31,9 +31,10 @@ services:
       BALAGAN_CORE_ADMIN_API_KEY: ${BALAGAN_CORE_ADMIN_API_KEY:?BALAGAN_CORE_ADMIN_API_KEY is required}
       BALAGAN_CORE_FAMILY_API_KEY: ${BALAGAN_FAMILY_API_KEY:-}
       BALAGAN_CORE_CLIENT_CONFIG_FERNET_KEY: ${BALAGAN_CORE_CLIENT_CONFIG_FERNET_KEY:?BALAGAN_CORE_CLIENT_CONFIG_FERNET_KEY is required}
+      BALAGAN_CORE_SUBSCRIPTION_REPLICA_NODE_NAME: ${BALAGAN_CORE_SUBSCRIPTION_REPLICA_NODE_NAME:-msk1}
       BALAGAN_CORE_CA_CERTIFICATE_PATH: /etc/balagan/core/ca.pem
       BALAGAN_CORE_CA_PRIVATE_KEY_PATH: /etc/balagan/core/ca.key
-    command: ["uvicorn", "control_plane.main:app", "--host", "0.0.0.0", "--port", "8080", "--ws-ping-interval", "30", "--ws-ping-timeout", "60"]
+    command: ["uvicorn", "control_plane.main:app", "--host", "0.0.0.0", "--port", "8080", "--ws-ping-interval", "30", "--ws-ping-timeout", "60", "--no-access-log"]
     volumes:
       - /etc/balagan/core:/etc/balagan/core:ro
     ports: ["127.0.0.1:8080:8080"]

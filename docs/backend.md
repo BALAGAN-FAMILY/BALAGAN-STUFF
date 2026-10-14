@@ -1,5 +1,40 @@
 # Backend BALAGAN
 
+## Допуск устройств в актуальном Core control-plane
+
+Публичные `GET /subscription/{token}` и `/subscriptions/{token}` требуют
+`X-HWID`. Core атомарно учитывает различные HWID; лимит записан в
+`subscriptions.device_limit` (2/5/10 для новой покупки, 5 для старой, 3 для
+family). При заполненном лимите новый HWID получает `403 device_limit_reached`
+без регистрации; уже записанные устройства продолжают получать конфиг.
+Подписка не блокируется, `user.disable` не создаётся.
+На msk1 тот же допуск запрашивается Node Agent по mTLS WSS перед выдачей
+локальной реплики. Без Core/WSS ответ `503`, без HWID — `428`.
+`GET /api/v1/subscriptions/{id}` показывает `device_count` и лимит без самих
+идентификаторов. Защищённый
+`POST /api/v1/subscriptions/{id}/devices/reset` удаляет HWID только выбранной
+активной подписки, оставляя токен и VPN UUID прежними. Старый admin API
+`unblock-devices` оставлен только для ранее
+установленной ручной/legacy-блокировки и не вызывается при превышении.
+
+Billing отдаёт 18 новых планов с `device_limit` и привязывает платное продление
+к конкретному `subscription_id`: `POST /api/v1/orders/renewal` и
+`GET /api/v1/customers/{telegram_id}/subscriptions/{subscription_id}/renewal-plans`.
+Старый тариф продлевается по прежней цене только для помеченной
+`legacy_pricing` подписки, всегда с лимитом 5. Новые подписки сохраняют при
+продлении выбранные 2/5/10 устройств. Список подписок Billing дополняется
+`device_count` из пакетного защищённого Core API
+`POST /api/v1/subscriptions/device-usage`; при сбое Core счётчик неизвестен.
+Владелец может сбросить счётчик через
+`POST /api/v1/customers/{telegram_id}/subscriptions/{id}/devices/reset` в Billing:
+проверяются принадлежность, активность и срок; при сбое Core возвращается 503.
+
+Превышение лимита обрабатывается автоматически при запросе конфигурации:
+Core отказывает новому HWID без блокировки подписки. Раздела «Нарушители»,
+фоновой сверки и уведомлений администраторам нет. Функции перевыпуска
+платной подписки также нет.
+
+
 ## Административный refresh актуального Core
 
 Billing проверяет `customers.is_admin` и вызывает защищённые ключом Core API

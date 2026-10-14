@@ -41,6 +41,7 @@ from .schemas import (
     PartnerRequest,
     PartnerToggleRequest,
     PromoRequest,
+    RenewalOrderRequest,
     TestPaymentRequest,
 )
 from .service import (
@@ -93,7 +94,6 @@ async def _run_worker(
             except Exception:
                 iteration_failed = True
                 logger.exception("expiry reminder scheduling iteration failed")
-
         if iteration_failed:
             consecutive_failures += 1
         else:
@@ -225,6 +225,29 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return _order(order, checkout, db)
 
+    @app.post("/api/v1/orders/renewal", dependencies=[Depends(auth)])
+    def create_renewal_order(
+        request: RenewalOrderRequest, db: Session = Depends(session)
+    ) -> dict:
+        if config.provider == "test" and request.telegram_id not in set(
+            config.test_payer_ids
+        ):
+            raise HTTPException(status_code=403, detail="test payments are restricted")
+        try:
+            order, checkout = BillingService(
+                db, provider
+            ).create_customer_renewal_order(
+                request.telegram_id,
+                request.subscription_id,
+                request.plan_code,
+                request.idempotency_key,
+            )
+        except PaymentProviderUnavailable as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except BillingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return _order(order, checkout, db)
+
     @app.get("/api/v1/customers/{telegram_id}", dependencies=[Depends(auth)])
     def get_customer(telegram_id: int, db: Session = Depends(session)) -> dict:
         item = db.scalar(select(Customer).where(Customer.telegram_id == telegram_id))
@@ -240,15 +263,89 @@ def create_app(
     def customer_subscriptions(
         telegram_id: int, db: Session = Depends(session)
     ) -> list[dict]:
-        items = db.scalars(
+        items = list(
+            db.scalars(
+                select(Subscription)
+                .where(
+                    Subscription.telegram_id == telegram_id,
+                )
+                .order_by(Subscription.created_at.desc())
+            )
+        )
+        core_ids = sorted(
+            {item.core_subscription_id for item in items if item.core_subscription_id}
+        )
+        usage: dict[int, dict] = {}
+        try:
+            for index in range(0, len(core_ids), 100):
+                usage.update(core.device_usage(core_ids[index : index + 100]))
+        except (httpx.HTTPError, ValueError, KeyError):
+            logger.warning("Core device usage temporarily unavailable", exc_info=True)
+        result = []
+        for item in items:
+            current = usage.get(item.core_subscription_id)
+            if current is not None and current.get("device_limit") != item.device_limit:
+                logger.error(
+                    "Core/Billing device limit mismatch for subscription %s", item.id
+                )
+                current = None
+            result.append(_subscription(item, current))
+        return result
+
+    @app.post(
+        "/api/v1/customers/{telegram_id}/subscriptions/{subscription_id}/devices/reset",
+        dependencies=[Depends(auth)],
+    )
+    def reset_customer_subscription_devices(
+        telegram_id: int, subscription_id: int, db: Session = Depends(session)
+    ) -> dict:
+        item = db.scalar(
             select(Subscription)
             .where(
+                Subscription.id == subscription_id,
                 Subscription.telegram_id == telegram_id,
-                Subscription.status != "suspended",
             )
-            .order_by(Subscription.created_at.desc())
+            .with_for_update()
         )
-        return [_subscription(item) for item in items]
+        if item is None:
+            raise HTTPException(status_code=404, detail="subscription not found")
+        if (
+            item.status != "active"
+            or _subscription_expired(item)
+            or item.core_subscription_id is None
+        ):
+            raise HTTPException(status_code=409, detail="active subscription required")
+        try:
+            result = core.reset_subscription_devices(item.core_subscription_id)
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=503, detail="Core reset unavailable"
+            ) from exc
+        if (
+            result.get("subscription_id") != item.core_subscription_id
+            or result.get("device_limit") != item.device_limit
+            or result.get("device_count") != 0
+        ):
+            raise HTTPException(status_code=503, detail="Core reset mismatch")
+        return {
+            "subscription_id": item.id,
+            "device_count": 0,
+            "device_limit": item.device_limit,
+        }
+
+    @app.get(
+        "/api/v1/customers/{telegram_id}/subscriptions/{subscription_id}/renewal-plans",
+        dependencies=[Depends(auth)],
+    )
+    def renewal_plans(
+        telegram_id: int, subscription_id: int, db: Session = Depends(session)
+    ) -> list[dict]:
+        try:
+            return BillingService(db, provider).list_renewal_plans(
+                telegram_id, subscription_id
+            )
+        except BillingError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.get("/api/v1/orders/{order_id}", dependencies=[Depends(auth)])
     def get_order(order_id: int, db: Session = Depends(session)) -> dict:
@@ -659,10 +756,12 @@ def _order(
     )
     return {
         "order_id": order.id,
+        "subscription_id": order.subscription_id,
         "status": order.status,
         "operation": order.operation,
         "plan_code": order.plan_code,
         "access_tier": order.access_tier,
+        "device_limit": order.device_limit,
         "amount_rubles": order.amount_rubles,
         "base_amount_rubles": order.base_amount_rubles,
         "discount_amount_rubles": order.discount_amount_rubles,
@@ -757,17 +856,23 @@ def _customer(customer: Customer, *, include_private: bool = True) -> dict:
 def _attach_subscriptions(db: Session, customer: Customer) -> None:
     customer.__dict__["_subscriptions"] = list(
         db.scalars(
-            select(Subscription).where(Subscription.telegram_id == customer.telegram_id)
+            select(Subscription).where(
+                Subscription.telegram_id == customer.telegram_id,
+            )
         )
     )
 
 
-def _subscription(item: Subscription) -> dict:
+def _subscription(item: Subscription, usage: dict | None = None) -> dict:
     return {
         "subscription_id": item.id,
         "telegram_id": item.telegram_id,
         "status": "expired" if _subscription_expired(item) else item.status,
         "plan_code": item.plan_code,
+        "device_limit": item.device_limit,
+        "device_count": usage.get("device_count") if usage else None,
+        "device_blocked": usage.get("device_blocked") if usage else None,
+        "legacy_pricing": item.legacy_pricing,
         "subscription_url": item.subscription_url,
         "issued_at": item.issued_at,
         "created_at": item.created_at,

@@ -1,6 +1,8 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 from balagan_bot.config import Settings
 from balagan_bot.main import deliver_notification, notification_worker
 
@@ -101,3 +103,35 @@ async def test_expiry_reminder_is_sent_as_separate_message() -> None:
         )
     ]
     assert billing.acknowledged == [42]
+
+
+async def test_unknown_notifications_are_rejected_without_acknowledgement() -> None:
+    class Bot:
+        def __init__(self) -> None:
+            self.messages = []
+
+        async def send_message(self, telegram_id, text, **kwargs) -> None:
+            self.messages.append((telegram_id, text, kwargs))
+
+    class Billing:
+        def __init__(self) -> None:
+            self.ids = []
+
+        async def acknowledge(self, notification_id) -> None:
+            self.ids.append(notification_id)
+
+    bot, billing = Bot(), Billing()
+    with pytest.raises(ValueError):
+        await deliver_notification(
+            bot,
+            billing,
+            FakeDashboard(),
+            SimpleNamespace(),
+            {
+                "notification_id": 3,
+                "telegram_id": 101,
+                "kind": "unknown",
+                "payload": {},
+            },
+        )
+    assert billing.ids == []

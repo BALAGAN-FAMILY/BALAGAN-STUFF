@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import signal
+import stat
 import sys
 from pathlib import Path
 
@@ -41,7 +42,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "subscription-edge":
         journal = CommandJournal(config.database_path, read_only=True)
         try:
-            serve(journal)
+            serve(
+                journal,
+                admission_socket=config.state_dir / "subscription-admission.sock",
+            )
         finally:
             journal.close()
         return 0
@@ -104,6 +108,15 @@ async def _run(config: NodeAgentConfig) -> int:
         ssl_context,
         heartbeat_interval_seconds=config.heartbeat_interval_seconds,
     )
+    socket_path = config.state_dir / "subscription-admission.sock"
+    if socket_path.exists() or socket_path.is_symlink():
+        if not stat.S_ISSOCK(socket_path.lstat().st_mode):
+            raise RuntimeError("subscription admission path is not a socket")
+        socket_path.unlink()
+    admission_server = await asyncio.start_unix_server(
+        client.local_auth_handler, path=str(socket_path)
+    )
+    socket_path.chmod(0o600)
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signal_name in (signal.SIGINT, signal.SIGTERM):
@@ -135,6 +148,9 @@ async def _run(config: NodeAgentConfig) -> int:
         watcher_task.cancel()
         certificate_task.cancel()
         await asyncio.gather(watcher_task, certificate_task, return_exceptions=True)
+        admission_server.close()
+        await admission_server.wait_closed()
+        socket_path.unlink(missing_ok=True)
         journal.close()
     return 0
 

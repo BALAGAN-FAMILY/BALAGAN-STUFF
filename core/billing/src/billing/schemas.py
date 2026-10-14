@@ -54,6 +54,10 @@ class OrderRequest(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=128)
 
 
+class RenewalOrderRequest(OrderRequest):
+    subscription_id: int = Field(gt=0)
+
+
 class AckRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     notification_id: int
@@ -97,6 +101,7 @@ class PlanResponse(BaseModel):
     access_tier: str
     duration_days: int
     price_rubles: int
+    device_limit: int = 5
 
 
 class OrderResponse(BaseModel):
@@ -105,6 +110,7 @@ class OrderResponse(BaseModel):
     operation: str
     plan_code: str
     access_tier: str
+    device_limit: int = 5
     amount_rubles: int
     base_amount_rubles: int
     discount_amount_rubles: int

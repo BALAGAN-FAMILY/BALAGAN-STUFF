@@ -80,6 +80,185 @@ class BlockingWebSocket(FakeWebSocket):
         return iterator()
 
 
+class AdmissionWebSocket(FakeWebSocket):
+    def __init__(self, hello_ack: dict) -> None:
+        super().__init__(hello_ack, [], [])
+        self.queue: asyncio.Queue[dict] = asyncio.Queue()
+
+    async def send(self, message: str) -> None:
+        await super().send(message)
+        request = json.loads(message)
+        if request["type"] == "subscription.access_request":
+            await self.queue.put(
+                {
+                    "type": "subscription.access_result",
+                    "message_id": "00000000-0000-4000-8000-000000000088",
+                    "correlation_id": request["message_id"],
+                    "payload": {"decision": "allowed"},
+                }
+            )
+
+    def __aiter__(self) -> AsyncIterator[str]:
+        async def iterator():
+            while True:
+                yield json.dumps(await self.queue.get())
+
+        return iterator()
+
+
+@pytest.mark.asyncio
+async def test_subscription_admission_uses_live_wss_and_fails_closed(tmp_path) -> None:
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    websocket = AdmissionWebSocket(
+        {
+            "type": "hello_ack",
+            "message_id": "00000000-0000-4000-8000-000000000099",
+            "payload": {},
+        }
+    )
+    client = ControlClient(
+        "https://core.example",
+        NodeAgentService(NODE_ID, journal, []),
+        journal,
+        ssl_context=None,
+        heartbeat_interval_seconds=3600,
+        connection_factory=lambda *_args, **_kwargs: FakeConnection(websocket),
+    )
+    assert await client.authorize_subscription("a" * 64, "device") == "unavailable"
+    stop = asyncio.Event()
+    task = asyncio.create_task(client.run_once(stop))
+    try:
+        for _ in range(100):
+            if client._websocket is not None:
+                break
+            await asyncio.sleep(0.01)
+        assert client._websocket is not None
+        assert await client.authorize_subscription("a" * 64, "device") == "allowed"
+        request = next(
+            message
+            for message in websocket.sent
+            if message["type"] == "subscription.access_request"
+        )
+        assert request["payload"] == {"token_hash": "a" * 64, "hwid": "device"}
+    finally:
+        stop.set()
+        await task
+        journal.close()
+    assert await client.authorize_subscription("a" * 64, "device") == "unavailable"
+
+
+@pytest.mark.asyncio
+async def test_subscription_admission_does_not_wait_for_capability_probe(
+    tmp_path: Path, descriptors
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class SlowProbeAdapter(FakeAdapter):
+        async def health(self) -> dict:
+            started.set()
+            await release.wait()
+            return await super().health()
+
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    websocket = AdmissionWebSocket(
+        {
+            "type": "hello_ack",
+            "message_id": "00000000-0000-4000-8000-000000000099",
+            "payload": {},
+        }
+    )
+    service = NodeAgentService(
+        NODE_ID,
+        journal,
+        descriptors,
+        lambda descriptor: SlowProbeAdapter([], descriptor.instance_id),
+    )
+    client = ControlClient(
+        "https://core.example",
+        service,
+        journal,
+        ssl_context=None,
+        connection_factory=lambda *_args, **_kwargs: FakeConnection(websocket),
+    )
+    stop = asyncio.Event()
+    task = asyncio.create_task(client.run_once(stop))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=2)
+        assert (
+            await asyncio.wait_for(
+                client.authorize_subscription("a" * 64, "device"), timeout=2
+            )
+            == "allowed"
+        )
+        assert not any(
+            message["type"] == "capability_report" for message in websocket.sent
+        )
+    finally:
+        stop.set()
+        await asyncio.wait_for(task, timeout=2)
+        release.set()
+        journal.close()
+
+
+@pytest.mark.asyncio
+async def test_access_result_is_processed_while_command_is_running(
+    tmp_path, descriptors, command_factory
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class SlowAdapter(FakeAdapter):
+        async def execute(self, command_type: str, user_id: str) -> AdapterResult:
+            started.set()
+            await release.wait()
+            return await super().execute(command_type, user_id)
+
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    websocket = AdmissionWebSocket(
+        {
+            "type": "hello_ack",
+            "message_id": "00000000-0000-4000-8000-000000000099",
+            "payload": {},
+        }
+    )
+    service = NodeAgentService(
+        NODE_ID,
+        journal,
+        descriptors,
+        lambda descriptor: SlowAdapter([], descriptor.instance_id),
+    )
+    client = ControlClient(
+        "https://core.example",
+        service,
+        journal,
+        ssl_context=None,
+        heartbeat_interval_seconds=3600,
+        connection_factory=lambda *_args, **_kwargs: FakeConnection(websocket),
+    )
+    stop = asyncio.Event()
+    task = asyncio.create_task(client.run_once(stop))
+    try:
+        for _ in range(100):
+            if client._websocket is not None:
+                break
+            await asyncio.sleep(0.01)
+        assert client._websocket is not None
+        await websocket.queue.put(command_factory())
+        await asyncio.wait_for(started.wait(), timeout=2)
+        assert (
+            await asyncio.wait_for(
+                client.authorize_subscription("a" * 64, "device"), timeout=2
+            )
+            == "allowed"
+        )
+    finally:
+        release.set()
+        stop.set()
+        await task
+        journal.close()
+
+
 @pytest.mark.asyncio
 async def test_control_channel_sends_durable_ack_before_effect(
     tmp_path: Path, descriptors, command_factory

@@ -27,6 +27,7 @@ from balagan_bot.handlers import (
     callback_instructions,
     callback_main,
     callback_plans,
+    callback_reset_subscription_devices,
     callback_support,
     callback_tier_plans,
     check_payment,
@@ -79,6 +80,18 @@ class FakeDashboard:
         self.messages.append(("callback", text))
         self.markups.append(reply_markup)
 
+    async def show_photo_from_message(
+        self, message, user_id, text, photo, reply_markup=None
+    ):
+        _ = photo
+        await self.show_from_message(message, user_id, text, reply_markup)
+
+    async def show_photo_from_callback(
+        self, message, user_id, text, photo, reply_markup=None
+    ):
+        _ = photo
+        await self.show_from_callback(message, user_id, text, reply_markup)
+
 
 class FakeBilling:
     def __init__(self) -> None:
@@ -130,6 +143,7 @@ class FakeBilling:
         _ = telegram_id
         return [
             {
+                "subscription_id": 1,
                 "status": "active",
                 "subscription_url": self.customer_data["subscription_url"],
                 "expires_at": self.customer_data["entitlement_expires_at"],
@@ -350,14 +364,49 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
     assert len(tier_call.answers) == 1
     tier_keyboard = dashboard.markups[2]
     assert [row[0].text for row in tier_keyboard.inline_keyboard[:3]] == [
-        "1 месяц · 300 ₽",
-        "3 месяца · 810 ₽ · −10%",
-        "6 месяцев · 1440 ₽ · −20%",
+        "1 м | 5 уст.",
+        "3 м | 5 уст.",
+        "6 м | 5 уст.",
     ]
 
     legacy_my = FakeCall(_callback_message(), "goto:my")
     await callback_main(legacy_my, billing, settings, dashboard, state)
     assert dashboard.messages[-1][1].startswith("<b>Главное меню")
+
+
+async def test_device_reset_refreshes_only_selected_card() -> None:
+    class ResetBilling(FakeBilling):
+        def __init__(self) -> None:
+            super().__init__()
+            self.resets: list[tuple[int, int]] = []
+
+        async def reset_subscription_devices(
+            self, telegram_id: int, subscription_id: int
+        ) -> dict:
+            self.resets.append((telegram_id, subscription_id))
+            return {"subscription_id": subscription_id, "device_count": 0}
+
+        async def subscriptions(self, telegram_id: int) -> list[dict]:
+            _ = telegram_id
+            return [
+                {
+                    "subscription_id": 1,
+                    "status": "active",
+                    "plan_code": "reg_d5_m1",
+                    "device_count": 0,
+                    "device_limit": 5,
+                    "subscription_url": "https://edge.example/subscription/synthetic",
+                    "expires_at": (datetime.now(UTC) + timedelta(days=30)).isoformat(),
+                }
+            ]
+
+    billing = ResetBilling()
+    dashboard = FakeDashboard()
+    call = FakeCall(_callback_message(), "resetdev:1")
+    await callback_reset_subscription_devices(call, billing, dashboard)
+    assert billing.resets == [(123_456_789, 1)]
+    assert "Устройств: <b>0/5</b>" in dashboard.messages[-1][1]
+    assert call.answers[-1] == ("Список устройств сброшен", False)
 
 
 async def test_live_payment_is_available_to_public_user_and_can_be_checked() -> None:
