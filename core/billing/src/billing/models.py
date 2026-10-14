@@ -151,10 +151,9 @@ class Notification(Timestamps, Base):
     __tablename__ = "notifications"
     __table_args__ = (
         UniqueConstraint(
-            "subscription_id",
-            "kind",
-            name="uq_notifications_subscription_kind",
+            "subscription_id", "kind", name="uq_notifications_subscription_kind"
         ),
+        UniqueConstraint("dedup_key", name="uq_notifications_dedup_key"),
         Index("ix_notifications_delivery", "status", "available_at"),
     )
 
@@ -164,6 +163,7 @@ class Notification(Timestamps, Base):
     )
     telegram_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    dedup_key: Mapped[str | None] = mapped_column(String(128))
     payload: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
     available_at: Mapped[datetime] = mapped_column(
@@ -196,6 +196,28 @@ class Subscription(Timestamps, Base):
     issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     issued_by: Mapped[str] = mapped_column(String(16), nullable=False)
+
+
+class SubscriptionReissue(Timestamps, Base):
+    __tablename__ = "subscription_reissues"
+    __table_args__ = (Index("ix_subscription_reissues_work", "status", "available_at"),)
+
+    old_subscription_id: Mapped[int] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="CASCADE"), primary_key=True
+    )
+    actor_telegram_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
+    replacement_core_subscription_id: Mapped[int | None] = mapped_column(BigInteger)
+    replacement_subscription_id: Mapped[int | None] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="SET NULL")
+    )
+    replacement_url: Mapped[str | None] = mapped_column(Text)
+    retire_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=now_utc, nullable=False
+    )
+    last_error: Mapped[str | None] = mapped_column(Text)
 
 
 class Partner(Timestamps, Base):

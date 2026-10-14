@@ -263,6 +263,45 @@ def admin_menu() -> str:
     return "🛠 <b>Админ-панель</b>\n\nВыберите действие."
 
 
+def admin_device_overages(items: list[dict]) -> str:
+    if not items:
+        return "✅ <b>Нарушители</b>\n\nАктивных превышений лимита нет."
+    lines = ["⚠️ <b>Нарушители</b>", ""]
+    for item in items[:30]:
+        username = item.get("username")
+        person = (
+            f"@{html.escape(str(username).lstrip('@'))}"
+            if username
+            else str(item.get("telegram_id") or "неизвестен")
+        )
+        lines.append(
+            f"{person} · Telegram ID <code>{item.get('telegram_id') or '—'}</code> · "
+            f"Core #{item['subscription_id']} · "
+            f"<b>{item['device_count']}/{item['device_limit']}</b>"
+        )
+    if len(items) > 30:
+        lines.append(f"Показаны первые 30 из {len(items)}.")
+    return "\n".join(lines)
+
+
+def admin_reissue_status(data: dict) -> str:
+    status = data.get("status")
+    if status == "done":
+        return (
+            "✅ <b>Перевыпуск завершён</b>\n\n"
+            f"Новая подписка #{data['replacement_subscription_id']}. "
+            "Клиенту отправлена новая ссылка. Старая перестанет работать "
+            f"после {_format_datetime(data.get('retire_at'))}."
+        )
+    if status == "failed":
+        return "⚠️ <b>Перевыпуск не выполнен</b>. Старая подписка не затронута."
+    return (
+        "♻️ <b>Перевыпуск выполняется</b>\n\n"
+        "Ждём применения новой подписки на нодах и публикации на edge. "
+        "Пятиминутный срок старой ссылки ещё не начался."
+    )
+
+
 def admin_refresh_confirmation(scope: str) -> str:
     audience = (
         "активные личные подписки всех администраторов"
@@ -521,6 +560,7 @@ def admin_prompt(action: str) -> str:
         "search": "🔎 Отправьте @username или Telegram ID пользователя.",
         "grant": "🎫 Отправьте @username или Telegram ID получателя.",
         "suspend": "⛔ Отправьте @username или Telegram ID пользователя.",
+        "reissue": "♻️ Отправьте @username или Telegram ID пользователя.",
     }
     return labels[action]
 

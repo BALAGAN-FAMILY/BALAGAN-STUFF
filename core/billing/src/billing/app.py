@@ -28,10 +28,18 @@ from .models import (
 )
 from .plans import seed_plans
 from .provider import PaymentProvider, TestProvider, YooKassaProvider
+from .reissues import (
+    enriched_overages,
+    process_one_reissue,
+    reissue_status,
+    schedule_device_overage_alerts,
+    start_reissue,
+)
 from .schemas import (
     AckRequest,
     AdminGrantRequest,
     AdminRefreshRequest,
+    AdminReissueRequest,
     AdminRenewRequest,
     AdminSuspendRequest,
     CustomerRequest,
@@ -68,6 +76,7 @@ async def _run_worker(
 ) -> None:
     consecutive_failures = 0
     next_reminder_scan = 0.0
+    next_overage_scan = 0.0
     while not stop.is_set():
         iteration_failed = False
         try:
@@ -85,6 +94,11 @@ async def _run_worker(
         except Exception:
             iteration_failed = True
             logger.exception("provisioning iteration failed")
+        try:
+            await asyncio.to_thread(process_one_reissue, sessions, core)
+        except Exception:
+            iteration_failed = True
+            logger.exception("subscription reissue iteration failed")
         clock = asyncio.get_running_loop().time()
         if clock >= next_reminder_scan:
             next_reminder_scan = clock + 60
@@ -94,6 +108,13 @@ async def _run_worker(
             except Exception:
                 iteration_failed = True
                 logger.exception("expiry reminder scheduling iteration failed")
+        if clock >= next_overage_scan:
+            next_overage_scan = clock + 5
+            try:
+                await asyncio.to_thread(schedule_device_overage_alerts, sessions, core)
+            except Exception:
+                iteration_failed = True
+                logger.exception("device overage scheduling iteration failed")
 
         if iteration_failed:
             consecutive_failures += 1
@@ -267,7 +288,10 @@ def create_app(
         items = list(
             db.scalars(
                 select(Subscription)
-                .where(Subscription.telegram_id == telegram_id)
+                .where(
+                    Subscription.telegram_id == telegram_id,
+                    Subscription.status != "replaced",
+                )
                 .order_by(Subscription.created_at.desc())
             )
         )
@@ -575,6 +599,50 @@ def create_app(
             raise HTTPException(status_code=502, detail="Core unavailable") from exc
 
     @app.get(
+        "/internal/v1/admin/device-overages",
+        dependencies=[Depends(auth), Depends(require_admin_actor)],
+    )
+    def admin_device_overages(db: Session = Depends(session)) -> list[dict]:
+        try:
+            return enriched_overages(db, core)
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            raise HTTPException(status_code=502, detail="Core unavailable") from exc
+
+    @app.post(
+        "/internal/v1/admin/subscriptions/{subscription_id}/reissue",
+        dependencies=[Depends(auth)],
+        status_code=202,
+    )
+    def admin_start_reissue(
+        subscription_id: int,
+        request: AdminReissueRequest,
+        db: Session = Depends(session),
+        actor_telegram_id: int = Depends(require_admin_actor),
+    ) -> dict:
+        try:
+            start_reissue(
+                db,
+                subscription_id=subscription_id,
+                telegram_id=request.telegram_id,
+                actor_telegram_id=actor_telegram_id,
+            )
+            return reissue_status(db, subscription_id)
+        except BillingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.get(
+        "/internal/v1/admin/subscriptions/{subscription_id}/reissue",
+        dependencies=[Depends(auth), Depends(require_admin_actor)],
+    )
+    def admin_reissue_status(
+        subscription_id: int, db: Session = Depends(session)
+    ) -> dict:
+        try:
+            return reissue_status(db, subscription_id)
+        except BillingError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get(
         "/internal/v1/admin/customers",
         dependencies=[Depends(auth), Depends(require_admin_actor)],
     )
@@ -814,7 +882,10 @@ def _customer(customer: Customer, *, include_private: bool = True) -> dict:
 def _attach_subscriptions(db: Session, customer: Customer) -> None:
     customer.__dict__["_subscriptions"] = list(
         db.scalars(
-            select(Subscription).where(Subscription.telegram_id == customer.telegram_id)
+            select(Subscription).where(
+                Subscription.telegram_id == customer.telegram_id,
+                Subscription.status != "replaced",
+            )
         )
     )
 
@@ -828,6 +899,7 @@ def _subscription(item: Subscription, usage: dict | None = None) -> dict:
         "device_limit": item.device_limit,
         "device_count": usage.get("device_count") if usage else None,
         "device_blocked": usage.get("device_blocked") if usage else None,
+        "device_limit_exceeded": usage.get("device_limit_exceeded") if usage else None,
         "legacy_pricing": item.legacy_pricing,
         "subscription_url": item.subscription_url,
         "issued_at": item.issued_at,

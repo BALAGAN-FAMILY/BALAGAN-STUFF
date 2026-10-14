@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[3]
 @pytest.mark.parametrize(
     "directory,key,head",
     [
-        ("control-plane", "BALAGAN_CORE_DATABASE_URL", "0019"),
-        ("billing", "BALAGAN_BILLING_DATABASE_URL", "billing_0016"),
+        ("control-plane", "BALAGAN_CORE_DATABASE_URL", "0020"),
+        ("billing", "BALAGAN_BILLING_DATABASE_URL", "billing_0017"),
     ],
 )
 def test_full_migration_chain_and_repeat(directory, key, head):
@@ -116,6 +116,18 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                     assert conn.execute(
                         "SELECT kind, device_limit FROM subscriptions ORDER BY kind"
                     ).fetchall() == [("family", 3), ("regular", 5)]
+                    columns = {
+                        row[0]
+                        for row in conn.execute(
+                            "SELECT column_name FROM information_schema.columns "
+                            "WHERE table_schema='public' AND table_name='subscriptions'"
+                        )
+                    }
+                    assert {
+                        "device_limit_exceeded_at",
+                        "replacement_subscription_id",
+                        "replacement_retire_at",
+                    } <= columns
                     assert conn.execute(
                         "SELECT count(*) FROM subscription_devices"
                     ).fetchone() == (0,)
@@ -147,6 +159,14 @@ def test_full_migration_chain_and_repeat(directory, key, head):
                     assert conn.execute(
                         "SELECT device_limit, legacy_pricing FROM subscriptions"
                     ).fetchone() == (5, True)
+                    assert conn.execute(
+                        "SELECT to_regclass('public.subscription_reissues')"
+                    ).fetchone() == ("subscription_reissues",)
+                    assert conn.execute(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema='public' AND table_name='notifications' "
+                        "AND column_name='dedup_key'"
+                    ).fetchone() == ("dedup_key",)
         finally:
             cluster.execute(
                 sql.SQL("DROP DATABASE {} WITH (FORCE)").format(

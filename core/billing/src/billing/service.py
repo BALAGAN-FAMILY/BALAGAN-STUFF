@@ -20,6 +20,7 @@ from .models import (
     PromoRedemption,
     ProvisionJob,
     Subscription,
+    SubscriptionReissue,
     now_utc,
 )
 from .provider import (
@@ -291,6 +292,9 @@ class BillingService:
             raise BillingError("subscription not found")
         if subscription.status not in {"active", "expired"}:
             raise BillingError("subscription cannot be renewed")
+        reissue = self.session.get(SubscriptionReissue, subscription.id)
+        if reissue is not None and reissue.status != "failed":
+            raise BillingError("subscription reissue is in progress or complete")
         current_plan = self.session.scalar(
             select(Plan).where(Plan.code == subscription.plan_code)
         )
@@ -544,6 +548,9 @@ class BillingService:
             raise BillingError("subscription not found")
         if subscription.status not in {"active", "expired"}:
             raise BillingError("subscription cannot be renewed")
+        reissue = self.session.get(SubscriptionReissue, subscription.id)
+        if reissue is not None and reissue.status != "failed":
+            raise BillingError("subscription reissue is in progress or complete")
         if (
             subscription.core_subscription_id is None
             or not subscription.subscription_url

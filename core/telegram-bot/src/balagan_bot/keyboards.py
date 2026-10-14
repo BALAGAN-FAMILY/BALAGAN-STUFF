@@ -168,6 +168,14 @@ def admin_panel() -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton(
+                    text="⚠️ Нарушители", callback_data="admin:overages"
+                ),
+                InlineKeyboardButton(
+                    text="♻️ Перевыпустить подписку", callback_data="admin:reissue"
+                ),
+            ],
+            [
+                InlineKeyboardButton(
                     text="🔄 Refresh подписок у админов",
                     callback_data="admin:refresh:admins",
                 )
@@ -204,6 +212,61 @@ def admin_refresh_status(job_id: int) -> InlineKeyboardMarkup:
                 InlineKeyboardButton(
                     text="🔎 Проверить ход обновления",
                     callback_data=f"admin:refresh_status:{job_id}",
+                )
+            ],
+            [InlineKeyboardButton(text="« Админ-панель", callback_data="admin:menu")],
+        ]
+    )
+
+
+def admin_reissue_subscriptions(
+    telegram_id: int, items: list[dict]
+) -> InlineKeyboardMarkup:
+    rows = []
+    for item in items[:30]:
+        count = item.get("device_count")
+        usage = f"{count}/{item['device_limit']}" if count is not None else "?"
+        overage = item.get("device_limit_exceeded")
+        marker = "⚠️" if overage else ("✅" if overage is False else "❔")
+        label = f"{marker} #{item['subscription_id']} · {item['plan_code']} · {usage}"
+        callback = f"admin:reissue_pick:{telegram_id}:{item['subscription_id']}"
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=label,
+                    callback_data=callback,
+                )
+            ]
+        )
+    rows.append(
+        [InlineKeyboardButton(text="« Админ-панель", callback_data="admin:menu")]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_reissue_confirmation(
+    telegram_id: int, subscription_id: int
+) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ Перевыпустить эту подписку",
+                    callback_data=f"admin:reissue_confirm:{telegram_id}:{subscription_id}",
+                )
+            ],
+            [InlineKeyboardButton(text="« Админ-панель", callback_data="admin:menu")],
+        ]
+    )
+
+
+def admin_reissue_status(subscription_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🔎 Проверить ход перевыпуска",
+                    callback_data=f"admin:reissue_status:{subscription_id}",
                 )
             ],
             [InlineKeyboardButton(text="« Админ-панель", callback_data="admin:menu")],

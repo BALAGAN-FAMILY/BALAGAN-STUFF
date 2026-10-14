@@ -288,6 +288,30 @@ class BillingClient:
             f"/internal/v1/admin/refresh-jobs/{job_id}",
         )
 
+    async def admin_device_overages(self, actor_telegram_id: int) -> list[dict]:
+        return await self._admin_request(
+            actor_telegram_id, "GET", "/internal/v1/admin/device-overages"
+        )
+
+    async def admin_start_reissue(
+        self, actor_telegram_id: int, telegram_id: int, subscription_id: int
+    ) -> dict:
+        return await self._admin_request(
+            actor_telegram_id,
+            "POST",
+            f"/internal/v1/admin/subscriptions/{subscription_id}/reissue",
+            json={"telegram_id": telegram_id},
+        )
+
+    async def admin_reissue_status(
+        self, actor_telegram_id: int, subscription_id: int
+    ) -> dict:
+        return await self._admin_request(
+            actor_telegram_id,
+            "GET",
+            f"/internal/v1/admin/subscriptions/{subscription_id}/reissue",
+        )
+
     async def admin_customer(self, actor_telegram_id: int, query: str) -> dict | None:
         return await self._admin_request(
             actor_telegram_id,
