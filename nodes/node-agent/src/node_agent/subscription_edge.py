@@ -62,6 +62,7 @@ def make_handler(
                     "gone": 410,
                     "blocked": 423,
                     "inactive": 403,
+                    "device_limit_reached": 403,
                 }.get(decision, 503)
                 self._respond(status, b"subscription unavailable\n", {})
                 return

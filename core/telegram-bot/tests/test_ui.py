@@ -11,6 +11,7 @@ from balagan_bot.keyboards import (
     payment,
     plan_buttons,
     subscription_button,
+    subscription_detail,
     subscriptions,
     tier_buttons,
 )
@@ -114,11 +115,27 @@ def test_subscription_card_shows_registered_devices_and_unknown_core_state() -> 
         "plan_code": "reg_d5_m1",
         "device_limit": 5,
         "device_count": 3,
+        "subscription_url": "https://example.test/subscription/token",
         "expires_at": "2027-01-01T00:00:00+00:00",
     }
     assert "Устройств: <b>3/5</b>" in subscription_detail_text(item)
     assert "Устройств: <b>—/5</b>" in subscription_detail_text(
         {**item, "device_count": None}
+    )
+    buttons = [
+        button for row in subscription_detail(item).inline_keyboard for button in row
+    ]
+    assert [button.text for button in buttons[:3]] == [
+        "📋 Скопировать подписку",
+        "🔄 Продлить подписку",
+        "♻️ Сбросить количество устройств",
+    ]
+    assert buttons[2].callback_data == "resetdev:42"
+    expired = subscription_detail({**item, "status": "expired"})
+    assert not any(
+        button.callback_data == "resetdev:42"
+        for row in expired.inline_keyboard
+        for button in row
     )
 
 

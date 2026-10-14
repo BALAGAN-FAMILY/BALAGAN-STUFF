@@ -120,14 +120,20 @@ def test_edge_fails_closed_without_hwid_or_core(tmp_path) -> None:
         journal.close()
 
 
-def test_blocked_admission_denies_even_stale_replica(tmp_path) -> None:
+@pytest.mark.parametrize(
+    ("decision", "expected_status"),
+    [("blocked", 423), ("device_limit_reached", 403)],
+)
+def test_blocked_admission_denies_even_stale_replica(
+    tmp_path, decision: str, expected_status: int
+) -> None:
     journal = CommandJournal(tmp_path / "journal.sqlite3")
     token = "secret"
     journal.apply_subscription(
         _payload(1, hashlib.sha256(token.encode()).hexdigest(), "vless://test\n", {})
     )
     server = ThreadingHTTPServer(
-        ("127.0.0.1", 0), make_handler(journal, lambda _token, _hwid: "blocked")
+        ("127.0.0.1", 0), make_handler(journal, lambda _token, _hwid: decision)
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -135,7 +141,7 @@ def test_blocked_admission_denies_even_stale_replica(tmp_path) -> None:
         conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
         conn.request("GET", f"/subscription/{token}", headers={"X-HWID": "device"})
         response = conn.getresponse()
-        assert response.status == 423
+        assert response.status == expected_status
         assert response.getheader("Cache-Control") == "no-store"
         assert b"vless://" not in response.read()
         conn.close()

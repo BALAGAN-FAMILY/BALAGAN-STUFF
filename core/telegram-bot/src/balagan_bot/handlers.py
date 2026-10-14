@@ -436,6 +436,46 @@ async def callback_renewal_plans(
     await call.answer()
 
 
+@router.callback_query(F.data.startswith("resetdev:"))
+async def callback_reset_subscription_devices(
+    call: CallbackQuery, billing: BillingClient, dashboard: Dashboard
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    try:
+        subscription_id = int((call.data or "").split(":", 1)[1])
+    except ValueError:
+        await call.answer("Подписка не найдена", show_alert=True)
+        return
+    try:
+        await billing.reset_subscription_devices(call.from_user.id, subscription_id)
+    except BillingError:
+        await call.answer("Сброс недоступен. Попробуйте позже.", show_alert=True)
+        return
+    try:
+        items = await billing.subscriptions(call.from_user.id)
+    except BillingError:
+        await call.answer(
+            "Список устройств сброшен. Обновите карточку подписки.",
+            show_alert=True,
+        )
+        return
+    item = next(
+        (entry for entry in items if entry["subscription_id"] == subscription_id),
+        None,
+    )
+    if item is None:
+        await call.answer("Подписка не найдена", show_alert=True)
+        return
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.subscription_detail(item),
+        keyboards.subscription_detail(item),
+    )
+    await call.answer("Список устройств сброшен")
+
+
 @router.callback_query(F.data == "goto:buy")
 async def callback_plans(
     call: CallbackQuery,

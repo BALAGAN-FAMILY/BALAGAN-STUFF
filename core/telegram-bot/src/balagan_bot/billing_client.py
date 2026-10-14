@@ -211,6 +211,15 @@ class BillingClient:
             "GET", f"/api/v1/customers/{telegram_id}/subscriptions"
         )
 
+    async def reset_subscription_devices(
+        self, telegram_id: int, subscription_id: int
+    ) -> dict:
+        return await self._request(
+            "POST",
+            f"/api/v1/customers/{telegram_id}/subscriptions/"
+            f"{subscription_id}/devices/reset",
+        )
+
     async def order(self, order_id: int) -> dict:
         return await self._request("GET", f"/api/v1/orders/{order_id}")
 

@@ -27,6 +27,7 @@ from balagan_bot.handlers import (
     callback_instructions,
     callback_main,
     callback_plans,
+    callback_reset_subscription_devices,
     callback_support,
     callback_tier_plans,
     check_payment,
@@ -371,6 +372,41 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
     legacy_my = FakeCall(_callback_message(), "goto:my")
     await callback_main(legacy_my, billing, settings, dashboard, state)
     assert dashboard.messages[-1][1].startswith("<b>Главное меню")
+
+
+async def test_device_reset_refreshes_only_selected_card() -> None:
+    class ResetBilling(FakeBilling):
+        def __init__(self) -> None:
+            super().__init__()
+            self.resets: list[tuple[int, int]] = []
+
+        async def reset_subscription_devices(
+            self, telegram_id: int, subscription_id: int
+        ) -> dict:
+            self.resets.append((telegram_id, subscription_id))
+            return {"subscription_id": subscription_id, "device_count": 0}
+
+        async def subscriptions(self, telegram_id: int) -> list[dict]:
+            _ = telegram_id
+            return [
+                {
+                    "subscription_id": 1,
+                    "status": "active",
+                    "plan_code": "reg_d5_m1",
+                    "device_count": 0,
+                    "device_limit": 5,
+                    "subscription_url": "https://edge.example/subscription/synthetic",
+                    "expires_at": (datetime.now(UTC) + timedelta(days=30)).isoformat(),
+                }
+            ]
+
+    billing = ResetBilling()
+    dashboard = FakeDashboard()
+    call = FakeCall(_callback_message(), "resetdev:1")
+    await callback_reset_subscription_devices(call, billing, dashboard)
+    assert billing.resets == [(123_456_789, 1)]
+    assert "Устройств: <b>0/5</b>" in dashboard.messages[-1][1]
+    assert call.answers[-1] == ("Список устройств сброшен", False)
 
 
 async def test_live_payment_is_available_to_public_user_and_can_be_checked() -> None:

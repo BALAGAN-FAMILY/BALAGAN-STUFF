@@ -315,6 +315,47 @@ def create_app(
             result.append(_subscription(item, current))
         return result
 
+    @app.post(
+        "/api/v1/customers/{telegram_id}/subscriptions/{subscription_id}/devices/reset",
+        dependencies=[Depends(auth)],
+    )
+    def reset_customer_subscription_devices(
+        telegram_id: int, subscription_id: int, db: Session = Depends(session)
+    ) -> dict:
+        item = db.scalar(
+            select(Subscription)
+            .where(
+                Subscription.id == subscription_id,
+                Subscription.telegram_id == telegram_id,
+            )
+            .with_for_update()
+        )
+        if item is None:
+            raise HTTPException(status_code=404, detail="subscription not found")
+        if (
+            item.status != "active"
+            or _subscription_expired(item)
+            or item.core_subscription_id is None
+        ):
+            raise HTTPException(status_code=409, detail="active subscription required")
+        try:
+            result = core.reset_subscription_devices(item.core_subscription_id)
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=503, detail="Core reset unavailable"
+            ) from exc
+        if (
+            result.get("subscription_id") != item.core_subscription_id
+            or result.get("device_limit") != item.device_limit
+            or result.get("device_count") != 0
+        ):
+            raise HTTPException(status_code=503, detail="Core reset mismatch")
+        return {
+            "subscription_id": item.id,
+            "device_count": 0,
+            "device_limit": item.device_limit,
+        }
+
     @app.get(
         "/api/v1/customers/{telegram_id}/subscriptions/{subscription_id}/renewal-plans",
         dependencies=[Depends(auth)],

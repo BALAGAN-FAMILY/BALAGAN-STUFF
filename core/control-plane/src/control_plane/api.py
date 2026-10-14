@@ -310,6 +310,15 @@ def build_router(
     ) -> list[dict[str, Any]]:
         return service(session).device_overages()
 
+    @admin.post("/subscriptions/{subscription_id}/devices/reset")
+    def reset_subscription_devices(
+        subscription_id: int, session: Session = Depends(get_session)
+    ) -> dict[str, int]:
+        try:
+            return service(session).reset_subscription_devices(subscription_id)
+        except Exception as exc:
+            _raise_domain(exc)
+
     @admin.post("/subscriptions/{subscription_id}/reissue/prepare")
     def prepare_paid_reissue(
         subscription_id: int, session: Session = Depends(get_session)
@@ -853,4 +862,5 @@ def _admission_status(decision: str) -> int:
         "gone": 410,
         "blocked": 423,
         "inactive": 403,
+        "device_limit_reached": 403,
     }.get(decision, 503)

@@ -94,6 +94,13 @@ class CoreClient:
         response.raise_for_status()
         return {int(item["subscription_id"]): item for item in response.json()}
 
+    def reset_subscription_devices(self, subscription_id: int) -> dict:
+        response = self.http.post(
+            f"/api/v1/subscriptions/{subscription_id}/devices/reset"
+        )
+        response.raise_for_status()
+        return response.json()
+
     def device_overages(self) -> list[dict]:
         response = self.http.get("/api/v1/subscriptions/device-overages")
         response.raise_for_status()

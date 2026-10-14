@@ -112,7 +112,7 @@ def subscription_detail(item: dict) -> InlineKeyboardMarkup:
         rows.append(
             [
                 InlineKeyboardButton(
-                    text="📋 Скопировать ссылку",
+                    text="📋 Скопировать подписку",
                     copy_text=CopyTextButton(text=url),
                 )
             ]
@@ -121,8 +121,17 @@ def subscription_detail(item: dict) -> InlineKeyboardMarkup:
         rows.append(
             [
                 InlineKeyboardButton(
-                    text="🔄 Продлить эту подписку",
+                    text="🔄 Продлить подписку",
                     callback_data=f"renewsub:{item['subscription_id']}",
+                )
+            ]
+        )
+    if item.get("status") == "active":
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="♻️ Сбросить количество устройств",
+                    callback_data=f"resetdev:{item['subscription_id']}",
                 )
             ]
         )

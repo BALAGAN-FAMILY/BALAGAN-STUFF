@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import BigInteger, create_engine, select
@@ -41,6 +42,7 @@ class FakeCore:
         self.user: CoreUser | None = None
         self.create_url: str | None = None
         self.refresh_requests: list[dict] = []
+        self.device_resets: list[int] = []
         self.ready = True
 
     def is_subscription_ready(self, subscription_id: int) -> bool:
@@ -105,6 +107,14 @@ class FakeCore:
             for subscription_id in subscription_ids
         }
 
+    def reset_subscription_devices(self, subscription_id: int) -> dict:
+        self.device_resets.append(subscription_id)
+        return {
+            "subscription_id": subscription_id,
+            "device_count": 0,
+            "device_limit": 5,
+        }
+
     def create_refresh_job(self, **kwargs) -> dict:
         self.refresh_requests.append(kwargs)
         return {
@@ -142,6 +152,84 @@ def setup_billing():
         seed_plans(session)
     provider = TestProvider("https://billing.example", "synthetic-signing-key")
     return engine, sessions, provider
+
+
+def test_customer_can_reset_only_own_active_subscription_devices() -> None:
+    engine, sessions, _ = setup_billing()
+    core = FakeCore()
+    with sessions() as session:
+        first = Subscription(
+            telegram_id=111,
+            core_subscription_id=41,
+            status="active",
+            plan_code="reg_d5_m1",
+            device_limit=5,
+            issued_by="admin",
+            expires_at=now_utc() + timedelta(days=30),
+        )
+        other = Subscription(
+            telegram_id=222,
+            core_subscription_id=42,
+            status="active",
+            plan_code="reg_d5_m1",
+            device_limit=5,
+            issued_by="admin",
+            expires_at=now_utc() + timedelta(days=30),
+        )
+        expired = Subscription(
+            telegram_id=111,
+            core_subscription_id=43,
+            status="active",
+            plan_code="reg_d5_m1",
+            device_limit=5,
+            issued_by="admin",
+            expires_at=now_utc() - timedelta(days=1),
+        )
+        session.add_all([first, other, expired])
+        session.commit()
+        first_id, other_id, expired_id = first.id, other.id, expired.id
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://billing.example",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        core_admin_key="core-key",
+    )
+    client = TestClient(create_app(settings, engine=engine, core_client=core))
+    path = f"/api/v1/customers/111/subscriptions/{first_id}/devices/reset"
+    headers = {"X-Service-Key": "service-key"}
+    assert client.post(path).status_code == 403
+    assert (
+        client.post(
+            f"/api/v1/customers/111/subscriptions/{other_id}/devices/reset",
+            headers=headers,
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/v1/customers/111/subscriptions/{expired_id}/devices/reset",
+            headers=headers,
+        ).status_code
+        == 409
+    )
+    assert core.device_resets == []
+    result = client.post(path, headers=headers)
+    assert result.status_code == 200
+    assert result.json() == {
+        "subscription_id": first_id,
+        "device_count": 0,
+        "device_limit": 5,
+    }
+    assert core.device_resets == [41]
+    def unavailable(_subscription_id: int) -> dict:
+        raise httpx.ConnectError("Core offline")
+
+    core.reset_subscription_devices = unavailable
+    assert client.post(path, headers=headers).status_code == 503
+    engine.dispose()
 
 
 def test_seeded_tariffs_have_two_access_tiers_and_exact_discounts() -> None:

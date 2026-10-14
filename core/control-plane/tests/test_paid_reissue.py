@@ -151,8 +151,15 @@ def test_overage_remains_visible_until_reissue_is_activated(session_factory) -> 
         expires_at=datetime.now(UTC) + timedelta(days=2),
         device_limit=2,
     )
-    for hwid in ("a", "b", "c"):
+    for hwid in ("a", "b"):
         assert service.authorize_device(token_hash(raw_token), hwid) == "allowed"
+    assert (
+        service.authorize_device(token_hash(raw_token), "c")
+        == "device_limit_reached"
+    )
+    old.device_limit_exceeded_at = datetime.now(UTC)
+    session.add(SubscriptionDevice(subscription_id=old.id, hwid_digest="f" * 64))
+    session.commit()
     assert [row["subscription_id"] for row in service.device_overages()] == [old.id]
     service.prepare_paid_reissue(old.id)
     assert [row["subscription_id"] for row in service.device_overages()] == [old.id]

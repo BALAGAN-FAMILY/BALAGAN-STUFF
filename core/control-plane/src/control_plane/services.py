@@ -9,7 +9,7 @@ from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -74,7 +74,7 @@ class CoreService:
         self.device_hmac_key = device_hmac_key
 
     def authorize_device(self, token_digest: str, hwid: str | None) -> str:
-        """Atomically register the declared HWID without interrupting VPN access."""
+        """Atomically admit existing HWIDs or register one within the limit."""
         if (
             not hwid
             or not hwid.strip()
@@ -139,21 +139,48 @@ class CoreService:
             )
             or 0
         )
+        if count >= user.device_limit:
+            self.session.commit()
+            return "device_limit_reached"
         self.session.add(
             SubscriptionDevice(subscription_id=user.id, hwid_digest=digest)
         )
-        if count >= user.device_limit and user.device_limit_exceeded_at is None:
-            user.device_limit_exceeded_at = utcnow()
-            self._audit(
-                "device-admission",
-                "subscription.device_limit_exceeded",
-                "subscription",
-                user.id,
-                None,
-                {"registered_devices": count + 1, "device_limit": user.device_limit},
-            )
         self.session.commit()
         return "allowed"
+
+    def reset_subscription_devices(self, subscription_id: int) -> dict[str, int]:
+        user = self._user(subscription_id, for_update=True)
+        expiry = user.expires_at
+        if user.status != "active" or (
+            expiry is not None
+            and expiry.replace(tzinfo=expiry.tzinfo or UTC) <= utcnow()
+        ):
+            raise InvalidTransition("only active subscriptions can reset devices")
+        count = self.session.scalar(
+            select(func.count(SubscriptionDevice.id)).where(
+                SubscriptionDevice.subscription_id == user.id
+            )
+        ) or 0
+        self.session.execute(
+            delete(SubscriptionDevice).where(
+                SubscriptionDevice.subscription_id == user.id
+            )
+        )
+        user.device_limit_exceeded_at = None
+        self._audit(
+            "api",
+            "subscription.devices_reset",
+            "subscription",
+            user.id,
+            {"device_count": count},
+            {"device_count": 0, "device_limit": user.device_limit},
+        )
+        self.session.commit()
+        return {
+            "subscription_id": user.id,
+            "device_count": 0,
+            "device_limit": user.device_limit,
+        }
 
     def device_usage(self, subscription_ids: list[int]) -> list[dict[str, Any]]:
         ids = set(subscription_ids)

@@ -43,7 +43,10 @@ def test_fourth_hwid_does_not_fence_valid_upsert_result(session_factory):
     old = session.scalar(select(Command).where(Command.subscription_id == user.id))
     for device in ("first", "second", "third"):
         assert service.authorize_device(token_hash(raw_token), device) == "allowed"
-    assert service.authorize_device(token_hash(raw_token), "fourth") == "allowed"
+    assert (
+        service.authorize_device(token_hash(raw_token), "fourth")
+        == "device_limit_reached"
+    )
     effect = [{"inbound_instance_id": "test-xhttp", "status": "applied"}]
     service.apply_command_result(
         node_id,

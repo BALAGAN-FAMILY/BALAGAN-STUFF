@@ -56,7 +56,7 @@
               "type": "object",
               "required": ["decision"],
               "properties": {
-                "decision": {"enum": ["allowed", "hwid_required", "not_found", "gone", "blocked", "inactive"]}
+                "decision": {"enum": ["allowed", "hwid_required", "not_found", "gone", "blocked", "inactive", "device_limit_reached"]}
               },
               "additionalProperties": false
             }
