@@ -96,7 +96,15 @@ def test_get_client_links_returns_native_share_links(client, requests_mock):
         json={"success": True, "obj": links},
     )
 
-    assert client.get_client_links("user one@example.com") == links
+    assert client.get_client_links("user one@example.com", public_host="node.example") == links
+    assert requests_mock.last_request.headers["Host"] == "node.example"
+
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={"success": True, "obj": {"id": 5}},
+    )
+    client.get_inbound(5)
+    assert "Host" not in requests_mock.last_request.headers
 
 
 def test_get_client_links_rejects_malformed_response(client, requests_mock):
@@ -106,7 +114,7 @@ def test_get_client_links_rejects_malformed_response(client, requests_mock):
     )
 
     with pytest.raises(XUIAPIError, match="некорректный список"):
-        client.get_client_links("u1")
+        client.get_client_links("u1", public_host="node.example")
 
 
 def test_list_client_traffic_joins_stats_to_uuid_and_clamps_negative_values(

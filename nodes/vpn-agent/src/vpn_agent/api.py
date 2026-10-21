@@ -180,7 +180,9 @@ def create_app(settings: Settings, xui: XUIClient) -> FastAPI:
         return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
 
     async def _native_config(uuid: str, email: str) -> str:
-        links = await asyncio.to_thread(xui.get_client_links, email)
+        links = await asyncio.to_thread(
+            xui.get_client_links, email, public_host=settings.inbound.public.host
+        )
         return _select_native_client_uri(links, uuid, settings)
 
     # -- /health, /info -----------------------------------------------------

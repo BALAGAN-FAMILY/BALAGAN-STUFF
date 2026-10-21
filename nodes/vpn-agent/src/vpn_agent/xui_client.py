@@ -157,11 +157,15 @@ class XUIClient:
                 return client
         return None
 
-    def get_client_links(self, email: str) -> list[str]:
+    def get_client_links(self, email: str, *, public_host: str) -> list[str]:
         """Return the native 3x-ui share links used by Copy URL and QR."""
 
         encoded_email = quote(email, safe="")
-        data = self._request("GET", f"/panel/api/clients/links/{encoded_email}")
+        data = self._request(
+            "GET",
+            f"/panel/api/clients/links/{encoded_email}",
+            headers={"Host": public_host},
+        )
         obj = data.get("obj", data) if isinstance(data, dict) else data
         if not isinstance(obj, list) or not all(isinstance(item, str) for item in obj):
             raise XUIAPIError(

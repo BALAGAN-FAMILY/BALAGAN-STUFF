@@ -122,7 +122,9 @@ def test_create_user_new_client(client, xui_mock):
     assert body["uuid"] == UUID
     assert body["config"] == PANEL_URI
     xui_mock.add_client.assert_called_once_with(14, UUID, flow=None, protocol="vless")
-    xui_mock.get_client_links.assert_called_once_with(UUID)
+    xui_mock.get_client_links.assert_called_once_with(
+        UUID, public_host="amst1.balaganet.site"
+    )
 
 
 def test_selects_hysteria2_native_link(settings):
@@ -158,7 +160,9 @@ def test_create_user_is_idempotent(client, xui_mock):
     assert resp.status_code == 200
     xui_mock.add_client.assert_not_called()
     xui_mock.set_client_enabled.assert_not_called()
-    xui_mock.get_client_links.assert_called_once_with("x")
+    xui_mock.get_client_links.assert_called_once_with(
+        "x", public_host="amst1.balaganet.site"
+    )
 
 
 def test_create_user_reenables_existing_disabled_client(client, xui_mock):
@@ -221,7 +225,9 @@ def test_get_user_config_regenerates_from_current_inbound(client, xui_mock):
     resp = client.get(f"/users/{UUID}/config", headers=auth_headers())
     assert resp.status_code == 200
     assert resp.json()["config"] == PANEL_URI
-    xui_mock.get_client_links.assert_called_once_with("u1")
+    xui_mock.get_client_links.assert_called_once_with(
+        "u1", public_host="amst1.balaganet.site"
+    )
 
 
 def test_get_user_config_selects_current_inbound_from_all_panel_links(

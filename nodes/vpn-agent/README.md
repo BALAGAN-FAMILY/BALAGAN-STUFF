@@ -13,6 +13,9 @@ Agent не знают XHTTP/CDN/gRPC parameters. Legacy heartbeat направл
 использует для Copy URL и QR. vpn-agent выбирает ссылку своего inbound по UUID,
 public port и transport type; если 3x-ui не вернул точное совпадение, команда
 завершается ошибкой и не публикует самостоятельно реконструированный URI.
+При запросе native links агент передаёт `Host` из `inbound.public.host`:
+иначе локальный запрос к панели через `127.0.0.1` может породить ссылки на
+`localhost`, которые не подходят для клиентской подписки.
 `uri_builder.py` остаётся golden-fixture генератором для контрактных тестов.
 
 Локальные тесты:
