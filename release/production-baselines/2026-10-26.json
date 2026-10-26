@@ -1,0 +1,167 @@
+{
+  "schema_version": "1.0",
+  "captured_on": "2026-10-26",
+  "purpose": "Read-only runtime baseline before the reproducible Core and node deployment migration.",
+  "core": {
+    "project": "balagan-live",
+    "docker_engine": "27.5.1",
+    "compose_runtime": "docker-compose 1.29.2 (legacy); Docker Compose v2 is not installed",
+    "services": [
+      {
+        "service": "core",
+        "container": "balagan-live-core",
+        "configured_image": "sha256:13db56644c2f8e0aa899ea35f05997697b997823d1261b9b8dad896791b90f99",
+        "image_id": "sha256:13db56644c2f8e0aa899ea35f05997697b997823d1261b9b8dad896791b90f99"
+      },
+      {
+        "service": "billing",
+        "container": "balagan-live-billing",
+        "configured_image": "sha256:d0b329b8c64326ccd8fbfa8957fdce836ffd3347e14908bbbce7c049f1b49393",
+        "image_id": "sha256:d0b329b8c64326ccd8fbfa8957fdce836ffd3347e14908bbbce7c049f1b49393"
+      },
+      {
+        "service": "edge",
+        "container": "balagan-live-edge",
+        "configured_image": "nginx",
+        "image_id": "sha256:43d9d8c1f8968f09df8c1aa6c136ecc617e62d64fe4c0b24c97de4eb210bd973",
+        "repository_digest": "nginx@sha256:0985e772fb9f729e6fa0980da05fca5d9c468e870eed43071545afa9d2e27d94"
+      },
+      {
+        "service": "postgres",
+        "container": "balagan-live-postgres",
+        "configured_image": "sha256:db38181ffb9006c9cec5663cd4370af2c374405930c15891df82c2d4ba224495",
+        "image_id": "sha256:db38181ffb9006c9cec5663cd4370af2c374405930c15891df82c2d4ba224495"
+      },
+      {
+        "service": "telegram_bot",
+        "container": "balagan-live-telegram-bot",
+        "configured_image": "balagan-migration-telegram-bot:f692ef5",
+        "image_id": "sha256:5fccd5528be2289c2a1665950226d0c6ed5d8ae380b39de32351358557d6892e"
+      },
+      {
+        "service": "family_bot",
+        "container": "balagan-live-family-bot",
+        "configured_image": "sha256:bdb38a0feec826fe4f15d5b6cd8fa53966bf78dc09e1f2996cd39400ee6f842b",
+        "image_id": "sha256:bdb38a0feec826fe4f15d5b6cd8fa53966bf78dc09e1f2996cd39400ee6f842b"
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "name": "neth1",
+      "role": "full-vpn-node",
+      "operating_system": "Ubuntu 24.04.1 LTS",
+      "docker_engine": "29.1.3",
+      "docker_compose": "2.40.3",
+      "compose_files": [
+        "/opt/balagan/node/docker-compose.yml",
+        "/opt/balagan/node/docker-compose.production.yml"
+      ],
+      "active_descriptors": [
+        "grpc.yml",
+        "hysteria2.yml",
+        "trojan-grpc.yml",
+        "vless-tcp.yml",
+        "xhttp-cdn.yml",
+        "xhttp-direct.yml"
+      ],
+      "services": [
+        {
+          "container": "node-node_agent-1",
+          "configured_image": "balagan-a02-node:20261011-v2",
+          "image_id": "sha256:385579e83cdff6c1dfc457ab49acdc0ae5dcca0c0e8001cfbb48272878e06394",
+          "repository_digest": "balagan-a02-node@sha256:385579e83cdff6c1dfc457ab49acdc0ae5dcca0c0e8001cfbb48272878e06394"
+        },
+        {
+          "container": "node-vpn_agent_xhttp_cdn-1",
+          "configured_image": "balagan-vpn-agent:local",
+          "image_id": "sha256:35f7ef94e29ccb5303e16ad6b5b9dfe4280e37bf92a0bb31bbc88935790bb194",
+          "repository_digest": "balagan-vpn-agent@sha256:35f7ef94e29ccb5303e16ad6b5b9dfe4280e37bf92a0bb31bbc88935790bb194"
+        },
+        {
+          "containers": [
+            "node-vpn_agent_grpc-1",
+            "node-vpn_agent_hysteria2-1",
+            "node-vpn_agent_trojan_grpc-1",
+            "node-vpn_agent_vless_tcp-1",
+            "node-vpn_agent_xhttp_direct-1"
+          ],
+          "configured_image": "balagan-vpn-agent:share-host-20261021",
+          "image_id": "sha256:8a8b8c968b72419e47ba08a3fe041773a510ecbe2e3797f68007e5671129c951",
+          "repository_digest": "balagan-vpn-agent@sha256:8a8b8c968b72419e47ba08a3fe041773a510ecbe2e3797f68007e5671129c951"
+        }
+      ]
+    },
+    {
+      "name": "fra1",
+      "role": "cdn-vpn-node",
+      "operating_system": "Ubuntu 26.04 LTS",
+      "docker_engine": "29.1.3",
+      "docker_compose": "2.40.3",
+      "compose_files": [
+        "/opt/balagan/node/docker-compose.yml"
+      ],
+      "active_descriptors": [
+        "websocket-cdn.yml",
+        "xhttp-cdn.yml",
+        "xhttp-yandex-cloudflare.yml"
+      ],
+      "services": [
+        {
+          "container": "node-node_agent-1",
+          "configured_image": "balagan-fra1-node-agent:5dfcbe5",
+          "image_id": "sha256:eb6cdd23fc2103dfdc8b2765b7252e741a82156087ec234a3acc9bfa6b8bbede",
+          "repository_digest": "balagan-fra1-node-agent@sha256:eb6cdd23fc2103dfdc8b2765b7252e741a82156087ec234a3acc9bfa6b8bbede"
+        },
+        {
+          "containers": [
+            "node-vpn_agent_websocket_cloudflare-1",
+            "node-vpn_agent_xhttp_cloudflare-1",
+            "node-vpn_agent_xhttp_yandex_cloudflare-1"
+          ],
+          "configured_image": "balagan-fra1-vpn-agent:5dfcbe5",
+          "image_id": "sha256:6a6ef8401cc1eb7a761ea8f59dc8c6ab3fdd0afa72a633cb74ae5653b93c69be",
+          "repository_digest": "balagan-fra1-vpn-agent@sha256:6a6ef8401cc1eb7a761ea8f59dc8c6ab3fdd0afa72a633cb74ae5653b93c69be"
+        }
+      ],
+      "known_runtime_drift": [
+        "The active role is CDN-only, but an old-cutover descriptor directory remains on disk and the current healthcheck expects removed direct VPN agents."
+      ]
+    },
+    {
+      "name": "uk1",
+      "role": "cdn-vpn-node",
+      "operating_system": "Ubuntu 24.04.5 LTS",
+      "docker_engine": "29.1.3",
+      "docker_compose": "2.40.3",
+      "compose_files": [
+        "/opt/balagan/node/docker-compose.yml"
+      ],
+      "active_descriptors": [
+        "websocket-cdn.yml",
+        "xhttp-cdn.yml"
+      ],
+      "services": [
+        {
+          "container": "node-node_agent-1",
+          "configured_image": "balagan-a02-node:20261011-v2",
+          "image_id": "sha256:843ebc7ddc859be695f1df12aa21f50f418f2cf22fc422c517c0cbd540d530b6",
+          "repository_digest": "balagan-a02-node@sha256:843ebc7ddc859be695f1df12aa21f50f418f2cf22fc422c517c0cbd540d530b6"
+        },
+        {
+          "container": "node-vpn_agent_xhttp_cdn-1",
+          "configured_image": "balagan-vpn-agent:local",
+          "image_id": "sha256:7c1927314beafb56f193f21efa561c882648038e2cd958979181f16cec0965a3",
+          "repository_digest": "balagan-vpn-agent@sha256:7c1927314beafb56f193f21efa561c882648038e2cd958979181f16cec0965a3"
+        },
+        {
+          "container": "node-vpn_agent_websocket_cdn-1",
+          "configured_image": "balagan-vpn-agent:local",
+          "image_id": "sha256:dff4810ec935ba918a8c1414240ea4416fd3a4058a22192997b5b1a3c6d6679f",
+          "image_present_in_daemon": false,
+          "reproducibility_risk": "The running container references an image ID that is no longer available in the local image store and has no repository digest."
+        }
+      ]
+    }
+  ]
+}
