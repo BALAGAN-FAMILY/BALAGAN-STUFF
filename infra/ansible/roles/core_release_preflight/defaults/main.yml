@@ -1,0 +1,7 @@
+---
+# This role is deliberately read-only. It must never pull images, run migrations,
+# or call `docker compose up`.
+core_release_compose_v2_minimum_version: 2.0.0
+core_release_env_allowed_modes:
+  - "0600"
+  - "0640"

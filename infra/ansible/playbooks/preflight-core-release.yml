@@ -1,0 +1,9 @@
+---
+- name: Validate a Core release without modifying production
+  hosts: core
+  become: true
+  gather_facts: false
+  vars_files:
+    - ../inventory/core-release-vars.yml
+  roles:
+    - core_release_preflight

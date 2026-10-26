@@ -1,0 +1,151 @@
+---
+- name: Require an immutable and complete Core release description
+  ansible.builtin.assert:
+    that:
+      - core_release_id is defined
+      - core_release_id is match('^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$')
+      - core_release_project_name is defined
+      - core_release_project_name == 'balagan-live'
+      - core_release_install_dir is defined
+      - core_release_env_file is defined
+      - core_release_compose_files is defined
+      - core_release_compose_files | length > 0
+      - core_release_image_refs is defined
+      - core_release_image_refs | length > 0
+      - core_release_required_services is defined
+      - core_release_required_services | length > 0
+    fail_msg: >-
+      A Core release must declare its immutable ID, the existing balagan-live project,
+      release bundle paths, digest-pinned images and required services.
+
+- name: Require registry digests instead of mutable image tags
+  ansible.builtin.assert:
+    that:
+      - item.value is match('^.+@sha256:[a-f0-9]{64}$')
+    fail_msg: "Image {{ item.key }} is not pinned by a lowercase SHA-256 registry digest."
+  loop: "{{ core_release_image_refs | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Check Docker Compose v2 availability
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - version
+      - --short
+  register: core_release_compose_version
+  changed_when: false
+
+- name: Require a supported Docker Compose v2 runtime
+  ansible.builtin.assert:
+    that:
+      - core_release_compose_version.rc == 0
+      - core_release_compose_version.stdout is version(core_release_compose_v2_minimum_version, '>=')
+    fail_msg: >-
+      Docker Compose v2 {{ core_release_compose_v2_minimum_version }} or newer is required.
+      Do not fall back to legacy docker-compose v1 for a production rollout.
+
+- name: Check release bundle directory
+  ansible.builtin.stat:
+    path: "{{ core_release_install_dir }}"
+  register: core_release_install_dir_stat
+  changed_when: false
+
+- name: Require the release bundle directory
+  ansible.builtin.assert:
+    that:
+      - core_release_install_dir_stat.stat.exists
+      - core_release_install_dir_stat.stat.isdir
+    fail_msg: "Release bundle directory does not exist: {{ core_release_install_dir }}"
+
+- name: Check the protected release environment file
+  ansible.builtin.stat:
+    path: "{{ core_release_env_file }}"
+  register: core_release_env_file_stat
+  changed_when: false
+
+- name: Require a protected release environment file
+  ansible.builtin.assert:
+    that:
+      - core_release_env_file_stat.stat.exists
+      - core_release_env_file_stat.stat.isreg
+      - core_release_env_file_stat.stat.mode in core_release_env_allowed_modes
+    fail_msg: >-
+      Release environment file must exist and have mode 0600 or 0640:
+      {{ core_release_env_file }}
+  no_log: true
+
+- name: Check release Compose files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ core_release_compose_files }}"
+  register: core_release_compose_file_stats
+  changed_when: false
+
+- name: Require every release Compose file
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isreg
+    fail_msg: "Release Compose file does not exist: {{ item.item }}"
+  loop: "{{ core_release_compose_file_stats.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Validate rendered Compose configuration without starting containers
+  ansible.builtin.command:
+    cmd: >-
+      docker compose -p {{ core_release_project_name | quote }}
+      --project-directory {{ core_release_install_dir | quote }}
+      --env-file {{ core_release_env_file | quote }}
+      {% for compose_file in core_release_compose_files %}-f {{ compose_file | quote }} {% endfor %}
+      config --quiet
+  register: core_release_compose_config
+  changed_when: false
+
+- name: List images rendered by Compose without pulling them
+  ansible.builtin.command:
+    cmd: >-
+      docker compose -p {{ core_release_project_name | quote }}
+      --project-directory {{ core_release_install_dir | quote }}
+      --env-file {{ core_release_env_file | quote }}
+      {% for compose_file in core_release_compose_files %}-f {{ compose_file | quote }} {% endfor %}
+      config --images
+  register: core_release_compose_images
+  changed_when: false
+
+- name: Verify that Compose uses every declared immutable image
+  ansible.builtin.assert:
+    that:
+      - item.value in core_release_compose_images.stdout_lines
+    fail_msg: >-
+      Release {{ core_release_id }} declares {{ item.key }} as {{ item.value }},
+      but the rendered Compose configuration does not use that exact digest.
+  loop: "{{ core_release_image_refs | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Require every declared service in rendered Compose configuration
+  ansible.builtin.command:
+    cmd: >-
+      docker compose -p {{ core_release_project_name | quote }}
+      --project-directory {{ core_release_install_dir | quote }}
+      --env-file {{ core_release_env_file | quote }}
+      {% for compose_file in core_release_compose_files %}-f {{ compose_file | quote }} {% endfor %}
+      config --services
+  register: core_release_compose_services
+  changed_when: false
+
+- name: Verify required Core services are present
+  ansible.builtin.assert:
+    that:
+      - item in core_release_compose_services.stdout_lines
+    fail_msg: "Release {{ core_release_id }} does not describe required service {{ item }}."
+  loop: "{{ core_release_required_services }}"
+
+- name: Report successful read-only Core release preflight
+  ansible.builtin.debug:
+    msg: >-
+      Preflight passed for {{ core_release_id }} using Docker Compose
+      {{ core_release_compose_version.stdout }}. No production state was changed.

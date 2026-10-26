@@ -1,0 +1,29 @@
+# Этот файл — только форма для Ansible Vault. Не добавляйте в Git адреса,
+# секреты, токены или фактические параметры production.
+
+# Идентификатор неизменяемого release manifest.
+core_release_id: 2026-10-26-example
+
+# Существующее имя Docker Compose-проекта Core. Его нельзя менять при миграции.
+core_release_project_name: balagan-live
+
+# Каталог release bundle, env-файл и Compose-файлы на Core.
+core_release_install_dir: /opt/balagan/releases/2026-10-26-example
+core_release_env_file: /etc/balagan/releases/2026-10-26-example/core.env
+core_release_compose_files:
+  - /opt/balagan/releases/2026-10-26-example/docker-compose.yml
+
+# Все образы будущего релиза обязаны быть зафиксированы registry digest, не тегом.
+core_release_image_refs:
+  core: ghcr.io/example/balagan-core@sha256:replace-with-64-lowercase-hex-digest
+  billing: ghcr.io/example/balagan-billing@sha256:replace-with-64-lowercase-hex-digest
+  telegram_bot: ghcr.io/example/balagan-telegram-bot@sha256:replace-with-64-lowercase-hex-digest
+  edge: nginx@sha256:replace-with-64-lowercase-hex-digest
+
+# Указываются сервисы, которые release обязан описывать. Проверка не перезапускает
+# их и не тянет образы.
+core_release_required_services:
+  - postgres
+  - core
+  - billing
+  - telegram_bot
