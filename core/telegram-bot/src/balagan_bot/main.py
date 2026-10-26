@@ -7,7 +7,7 @@ import logging
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.types import BotCommand, MenuButtonCommands
 
 from .billing_client import BillingClient, BillingError
@@ -49,6 +49,25 @@ async def notification_worker(
         for item in items:
             try:
                 await deliver_notification(bot, billing, dashboard, settings, item)
+            except TelegramBadRequest as exc:
+                if _chat_not_found(exc):
+                    try:
+                        await billing.acknowledge(item["notification_id"])
+                    except (BillingError, OSError, json.JSONDecodeError):
+                        logging.getLogger(__name__).exception(
+                            "notification discard retry",
+                            extra={"notification_id": item.get("notification_id")},
+                        )
+                    else:
+                        logging.getLogger(__name__).info(
+                            "notification discarded: Telegram chat not found",
+                            extra={"notification_id": item.get("notification_id")},
+                        )
+                    continue
+                logging.getLogger(__name__).exception(
+                    "notification delivery retry",
+                    extra={"notification_id": item.get("notification_id")},
+                )
             except (
                 BillingError,
                 TelegramAPIError,
@@ -64,6 +83,10 @@ async def notification_worker(
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except TimeoutError:
             pass
+
+
+def _chat_not_found(exc: TelegramBadRequest) -> bool:
+    return "chat not found" in str(exc).lower()
 
 
 async def deliver_notification(
