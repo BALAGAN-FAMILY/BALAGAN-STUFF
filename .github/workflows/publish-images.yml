@@ -1,6 +1,8 @@
 name: Publish images
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -20,28 +22,18 @@ jobs:
         run: test "$GITHUB_REF" = 'refs/heads/main'
 
   verify:
-    name: Re-run CI for selected commit
+    name: Verify main revision
     needs: require-main
     uses: ./.github/workflows/ci.yml
 
   publish:
-    name: GHCR / ${{ matrix.name }}
+    name: GHCR release manifest and images
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {name: core, context: core/control-plane, dockerfile: core/control-plane/Dockerfile}
-          - {name: billing, context: core/billing, dockerfile: core/billing/Dockerfile}
-          - {name: telegram-bot, context: core/telegram-bot, dockerfile: core/telegram-bot/Dockerfile}
-          - {name: node-agent, context: nodes/node-agent, dockerfile: nodes/node-agent/Dockerfile}
-          - {name: vpn-agent, context: nodes/vpn-agent, dockerfile: nodes/vpn-agent/Dockerfile}
-          - {name: postgres, context: ., dockerfile: infra/postgres/Dockerfile}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,22 +42,95 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Build and publish image
-        env:
-          IMAGE_NAME: balagan-${{ matrix.name }}
-          BUILD_CONTEXT: ${{ matrix.context }}
-          DOCKERFILE: ${{ matrix.dockerfile }}
+      - name: Build, publish and record immutable component images
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}:sha-${GITHUB_SHA}"
-          metadata="$RUNNER_TEMP/${IMAGE_NAME}-metadata.json"
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          manifest_context="$RUNNER_TEMP/balagan-release-manifest"
+          manifest="$manifest_context/release-manifest.json"
+          mkdir -p "$manifest_context"
+          python3 - "$manifest" <<'PY'
+          import json
+          import os
+          import sys
+          from datetime import datetime, timezone
+
+          json.dump(
+              {
+                  "schema_version": "1.0",
+                  "release": f"sha-{os.environ['GITHUB_SHA']}",
+                  "revision": os.environ["GITHUB_SHA"],
+                  "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                  "images": {},
+              },
+              open(sys.argv[1], "w", encoding="utf-8"),
+              indent=2,
+              sort_keys=True,
+          )
+          PY
+          components=(
+            "core|core/control-plane|core/control-plane/Dockerfile"
+            "billing|core/billing|core/billing/Dockerfile"
+            "telegram-bot|core/telegram-bot|core/telegram-bot/Dockerfile"
+            "family-bot|core/family-bot|core/family-bot/Dockerfile"
+            "node-agent|nodes/node-agent|nodes/node-agent/Dockerfile"
+            "vpn-agent|nodes/vpn-agent|nodes/vpn-agent/Dockerfile"
+            "postgres|.|infra/postgres/Dockerfile"
+          )
+          for component in "${components[@]}"; do
+            IFS='|' read -r name context dockerfile <<< "$component"
+            repository="ghcr.io/${owner}/balagan-${name}"
+            metadata="$RUNNER_TEMP/balagan-${name}-metadata.json"
+            docker buildx build \
+              --push \
+              --file "$dockerfile" \
+              --tag "${repository}:sha-${GITHUB_SHA}" \
+              --tag "${repository}:main" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --metadata-file "$metadata" \
+              "$context"
+            digest="$(jq -er '."containerimage.digest"' "$metadata")"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            python3 - "$manifest" "$name" "${repository}@${digest}" <<'PY'
+          import json
+          import sys
+
+          path, name, reference = sys.argv[1:]
+          data = json.load(open(path, encoding="utf-8"))
+          data["images"][name] = reference
+          json.dump(data, open(path, "w", encoding="utf-8"), indent=2, sort_keys=True)
+          PY
+          done
+          python3 - "$manifest" <<'PY'
+          import json
+          import sys
+
+          path = sys.argv[1]
+          data = json.load(open(path, encoding="utf-8"))
+          data["images"]["edge"] = "nginx@sha256:0985e772fb9f729e6fa0980da05fca5d9c468e870eed43071545afa9d2e27d94"
+          json.dump(data, open(path, "w", encoding="utf-8"), indent=2, sort_keys=True)
+          PY
+      - name: Publish immutable release manifest
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          manifest_context="$RUNNER_TEMP/balagan-release-manifest"
+          repository="ghcr.io/${owner}/balagan-core-release-manifest"
+          metadata="$RUNNER_TEMP/balagan-core-release-manifest-metadata.json"
           docker buildx build \
             --push \
-            --file "$DOCKERFILE" \
-            --tag "$image" \
+            --file release/Dockerfile.core-release-manifest \
+            --tag "${repository}:sha-${GITHUB_SHA}" \
+            --tag "${repository}:main" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --metadata-file "$metadata" \
-            "$BUILD_CONTEXT"
-          digest="$(jq -r '."containerimage.digest"' "$metadata")"
+            "$manifest_context"
+          digest="$(jq -er '."containerimage.digest"' "$metadata")"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          echo "- \`${image%:*}@${digest}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Published BALAGAN release" >> "$GITHUB_STEP_SUMMARY"
+          echo "Manifest: \`${repository}@${digest}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat "$manifest_context/release-manifest.json" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
