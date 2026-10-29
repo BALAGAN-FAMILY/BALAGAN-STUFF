@@ -191,16 +191,6 @@
           Release directory already exists for {{ core_release_manifest.release }}.
           Inspect or recover that attempt instead of overwriting its evidence.
 
-    - name: Complete Compose image references with retained infrastructure images
-      ansible.builtin.set_fact:
-        core_release_image_refs:
-          core: "{{ core_release_application_image_refs.core }}"
-          billing: "{{ core_release_application_image_refs.billing }}"
-          telegram_bot: "{{ core_release_application_image_refs.telegram_bot }}"
-          family_bot: "{{ core_release_application_image_refs.family_bot }}"
-          postgres: "{{ core_release_static_images.postgres }}"
-          edge: "{{ core_release_static_images.edge }}"
-
     - name: Create immutable release directory
       ansible.builtin.file:
         path: "{{ core_release_install_dir }}"
