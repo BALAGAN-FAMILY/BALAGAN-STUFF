@@ -24,3 +24,6 @@ core_release_telegram_bot_volume_key: telegram_bot_state
 core_release_telegram_bot_volume: balagan-live_telegram_bot_state
 core_release_family_bot_volume_key: family_bot_state
 core_release_family_bot_volume: balagan-live_family_bot_state
+
+# Внешняя проверка ingress после DNS refresh Nginx.
+core_release_public_health_url: https://core.example/health

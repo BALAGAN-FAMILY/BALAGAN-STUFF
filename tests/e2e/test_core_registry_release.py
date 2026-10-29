@@ -31,6 +31,8 @@ def test_core_registry_release_is_manifest_pinned_and_application_only() -> None
     assert "up -d --no-build --no-deps billing" in source
     assert "up -d --no-build --no-deps telegram_bot family_bot" in source
     assert "core_release_runtime_containers[item]" in source
+    assert "Restart Nginx edge to refresh the recreated Core DNS address" in source
+    assert "Verify public Core ingress after edge DNS refresh" in source
     assert "alembic" not in source.lower()
     assert "up -d --no-build --no-deps postgres" not in source
     assert "balagan-live_live_pgdata" not in template

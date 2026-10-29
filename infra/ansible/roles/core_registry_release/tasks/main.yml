@@ -18,6 +18,8 @@
       - core_release_postgres_volume is defined
       - core_release_telegram_bot_volume is defined
       - core_release_family_bot_volume is defined
+      - core_release_public_health_url is defined
+      - core_release_public_health_url is match('^https://')
     fail_msg: >-
       Set the manifest digest, read-only GHCR credentials, current Compose topology,
       external network names and volume names in an encrypted private vars file.
@@ -324,6 +326,24 @@
           delay: 5
           until: core_release_billing_health.status == 200
 
+        - name: Restart Nginx edge to refresh the recreated Core DNS address
+          ansible.builtin.command:
+            argv:
+              - docker
+              - restart
+              - balagan-live-edge
+          changed_when: true
+
+        - name: Verify public Core ingress after edge DNS refresh
+          ansible.builtin.uri:
+            url: "{{ core_release_public_health_url }}"
+            status_code: 200
+            return_content: false
+          register: core_release_public_core_health
+          retries: 12
+          delay: 5
+          until: core_release_public_core_health.status == 200
+
         - name: Update bots after the public APIs are healthy
           ansible.builtin.command:
             cmd: >-
@@ -385,6 +405,15 @@
           retries: 12
           delay: 5
           until: core_release_rollback_billing_health.status == 200
+          ignore_errors: true
+
+        - name: Restart Nginx edge after restoring Core
+          ansible.builtin.command:
+            argv:
+              - docker
+              - restart
+              - balagan-live-edge
+          changed_when: true
           ignore_errors: true
 
         - name: Stop release after rollback attempt

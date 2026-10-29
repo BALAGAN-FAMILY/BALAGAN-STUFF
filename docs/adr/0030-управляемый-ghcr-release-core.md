@@ -21,7 +21,9 @@ digest-пinned образов и OCI `balagan-core-release-manifest`. Сам ф�
   рендерит новый Compose bundle, запускает существующий PostgreSQL backup и
   запускает read-only preflight.
 - Обновляются по очереди только `core`, `billing`, `telegram_bot` и
-  `family_bot`. После Core и Billing обязательны loopback health checks.
+  `family_bot`. После Core и Billing обязательны loopback health checks. Затем
+  edge Nginx перезапускается, чтобы сбросить кеш Docker DNS для пересозданного
+  контейнера Core, и проверяется публичный `/health`.
 - PostgreSQL, Nginx edge, Docker networks, named volumes, TLS/CA, env-файлы и
   миграции базы данных намеренно не меняются этим playbook. Их образ остаётся
   текущим, даже если manifest содержит новый образ PostgreSQL.
