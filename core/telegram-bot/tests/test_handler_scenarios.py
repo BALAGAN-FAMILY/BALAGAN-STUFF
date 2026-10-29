@@ -363,7 +363,7 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
 async def test_live_payment_is_available_to_public_user_and_can_be_checked() -> None:
     billing = FakeBilling()
     dashboard = FakeDashboard()
-    call = FakeCall(_callback_message(), "buy:reg_m1")
+    call = FakeCall(_callback_message(), "newbuy:reg_m1")
 
     await buy(call, billing, dashboard)
 

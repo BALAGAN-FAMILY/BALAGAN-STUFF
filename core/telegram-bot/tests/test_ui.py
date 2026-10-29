@@ -160,9 +160,7 @@ def test_permanent_discount_promo_is_explained_and_rendered() -> None:
     assert "Срок: <b>бессрочно</b>" in rendered
     assert "Действует до: <b>бессрочно</b>" in rendered
     assert "<code>0</code> часов — бессрочно" in discount_promo_create_prompt()
-    assert "0 — бессрочно" in discount_promo_edit_prompt(
-        promo, "duration_hours"
-    )
+    assert "0 — бессрочно" in discount_promo_edit_prompt(promo, "duration_hours")
 
 
 def test_partner_ui_is_referral_counter_only() -> None:
@@ -285,18 +283,21 @@ def test_active_main_menu_contains_copy_and_renewal_buttons() -> None:
     keyboard = main_menu(
         subscription_url="https://core.example/subscriptions/secret",
         renewal_tier="regions",
+        renewal_subscription_id=42,
     )
     copy_button, renewal_button = keyboard.inline_keyboard[0]
     assert copy_button.text == "📋 Скопировать подписку"
     assert copy_button.copy_text is not None
     assert renewal_button.text == "🔄 Продлить подписку"
-    assert renewal_button.callback_data == "renew:regions"
+    assert renewal_button.callback_data == "renew:42:regions"
 
     renewal_terms = plan_buttons(
         [Plan("reg_m1", "Регионы · 1 месяц", 30, 300, "regions")],
         access_tier="regions",
         back_to_subscriptions=True,
+        subscription_id=42,
     )
+    assert renewal_terms.inline_keyboard[0][0].callback_data == "renewbuy:42:reg_m1"
     back = renewal_terms.inline_keyboard[-1][0]
     assert back.text == "« К подпискам"
     assert back.callback_data == "goto:subscriptions"
@@ -312,12 +313,14 @@ def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> Non
     assert active_subscription_url(customer) is None
     items = [
         {
+            "subscription_id": 11,
             "subscription_url": "https://core.example/subscriptions/one",
             "status": "active",
             "plan_code": "std_m3",
             "expires_at": "2026-12-01T00:00:00+00:00",
         },
         {
+            "subscription_id": 12,
             "subscription_url": "https://core.example/subscriptions/two",
             "status": "active",
             "plan_code": "reg_m12",
@@ -331,9 +334,9 @@ def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> Non
         ["« Главное меню"],
     ]
     assert keyboard.inline_keyboard[0][0].copy_text is not None
-    assert keyboard.inline_keyboard[0][1].callback_data == "renew:standard"
+    assert keyboard.inline_keyboard[0][1].callback_data == "renew:11:standard"
     assert keyboard.inline_keyboard[1][0].copy_text is not None
-    assert keyboard.inline_keyboard[1][1].callback_data == "renew:regions"
+    assert keyboard.inline_keyboard[1][1].callback_data == "renew:12:regions"
     rendered = subscriptions_list(items)
     assert "Источник" not in rendered
     assert "plan_code" not in rendered

@@ -17,6 +17,7 @@ def main_menu(
     is_admin: bool = False,
     subscription_url: str | None = None,
     renewal_tier: str | None = None,
+    renewal_subscription_id: int | None = None,
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     if subscription_url:
@@ -28,7 +29,9 @@ def main_menu(
                 ),
                 InlineKeyboardButton(
                     text="🔄 Продлить подписку",
-                    callback_data=_renewal_callback(renewal_tier),
+                    callback_data=_renewal_callback(
+                        renewal_tier, renewal_subscription_id
+                    ),
                 ),
             ]
         )
@@ -103,7 +106,9 @@ def subscriptions(items: list[dict]) -> InlineKeyboardMarkup:
         row.append(
             InlineKeyboardButton(
                 text=f"🔄 Продлить подписку {index}",
-                callback_data=_renewal_callback(item.get("plan_code")),
+                callback_data=_renewal_callback(
+                    item.get("plan_code"), item.get("subscription_id")
+                ),
             )
         )
         rows.append(row)
@@ -113,15 +118,19 @@ def subscriptions(items: list[dict]) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def _renewal_callback(plan_or_tier: str | None) -> str:
+def _renewal_callback(
+    plan_or_tier: str | None, subscription_id: int | None = None
+) -> str:
+    if subscription_id is None:
+        return "goto:subscriptions"
     if plan_or_tier in {"standard", "regions"}:
-        return f"renew:{plan_or_tier}"
+        return f"renew:{subscription_id}:{plan_or_tier}"
     if isinstance(plan_or_tier, str):
         if plan_or_tier.startswith("std_"):
-            return "renew:standard"
+            return f"renew:{subscription_id}:standard"
         if plan_or_tier.startswith("reg_"):
-            return "renew:regions"
-    return "goto:buy"
+            return f"renew:{subscription_id}:regions"
+    return "goto:subscriptions"
 
 
 def admin_panel() -> InlineKeyboardMarkup:
@@ -414,7 +423,11 @@ def tier_buttons() -> InlineKeyboardMarkup:
 
 
 def plan_buttons(
-    plans: list[Plan], *, access_tier: str, back_to_subscriptions: bool = False
+    plans: list[Plan],
+    *,
+    access_tier: str,
+    back_to_subscriptions: bool = False,
+    subscription_id: int | None = None,
 ) -> InlineKeyboardMarkup:
     ordered = sorted(
         (plan for plan in plans if plan.access_tier == access_tier),
@@ -434,7 +447,11 @@ def plan_buttons(
             [
                 InlineKeyboardButton(
                     text=f"{_duration_label(plan.duration_days)} · {price}{suffix}",
-                    callback_data=f"buy:{plan.code}",
+                    callback_data=(
+                        f"renewbuy:{subscription_id}:{plan.code}"
+                        if subscription_id is not None
+                        else f"buy:{plan.code}"
+                    ),
                 )
             ]
         )
@@ -453,6 +470,23 @@ def plan_buttons(
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def confirm_new_subscription(plan_code: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Создать новую подписку", callback_data=f"newbuy:{plan_code}"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="Продлить существующую", callback_data="goto:subscriptions"
+                )
+            ],
+        ]
+    )
+
+
 def test_payment(order_id: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -468,9 +502,15 @@ def test_payment(order_id: str) -> InlineKeyboardMarkup:
 
 
 def payment(
-    order_id: str, checkout_url: str, access_tier: str | None = None
+    order_id: str,
+    checkout_url: str,
+    access_tier: str | None = None,
+    *,
+    subscription_id: int | None = None,
 ) -> InlineKeyboardMarkup:
     back_callback = f"tier:{access_tier}" if access_tier else "goto:buy"
+    if subscription_id is not None:
+        back_callback = _renewal_callback(access_tier, subscription_id)
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [

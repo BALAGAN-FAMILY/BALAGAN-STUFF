@@ -135,7 +135,13 @@ def payment(plan: Plan, order: dict | None = None) -> str:
         )
     return (
         f"<b>BALAGAN — {html.escape(plan.display_name)}</b>\n\n"
-        f"{price}\n"
+        + (
+            f"🔄 Продление подписки №{int(order['subscription_id'])}. "
+            "Ссылка сохранится.\n\n"
+            if order and order.get("operation") == "renew"
+            else ""
+        )
+        + f"{price}\n"
         f"Период: {plan.duration_days} дней · примерно {monthly:.0f} ₽/мес.\n\n"
         f"{_plan_description(plan)}\n\n"
         "Нажмите «Перейти к оплате». Платёж откроется на защищённой странице "
@@ -175,6 +181,10 @@ def payment_status(order: dict) -> str:
     if status in {"paid", "provisioning", "retry_wait"}:
         return payment_accepted()
     if status == "active":
+        if order.get("operation") == "renew":
+            return (
+                "✅ <b>Подписка продлена</b>\n\nИспользуйте прежнюю ссылку подключения."
+            )
         return (
             "✅ <b>VPN-доступ активирован</b>\n\n"
             "Откройте раздел «Подписки», чтобы скопировать ссылку."
@@ -423,9 +433,7 @@ def admin_grant_result(order: dict) -> str:
     renewal = order.get("operation") == "renew"
     if status == "active":
         heading = (
-            "✅ <b>Подписка продлена</b>"
-            if renewal
-            else "✅ <b>Подписка выдана</b>"
+            "✅ <b>Подписка продлена</b>" if renewal else "✅ <b>Подписка выдана</b>"
         )
         detail = (
             "Core подтвердил новый срок. Ссылка подписки осталась прежней."
