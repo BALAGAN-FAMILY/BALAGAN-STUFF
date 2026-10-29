@@ -163,7 +163,12 @@ class BillingService:
         return {"partner_status": partner_status, "discount": discount_data}
 
     def create_order(
-        self, telegram_id: int, plan_code: str, idempotency_key: str
+        self,
+        telegram_id: int,
+        plan_code: str,
+        idempotency_key: str,
+        *,
+        subscription_id: int | None = None,
     ) -> tuple[Order, str | None]:
         customer = self.session.scalar(
             select(Customer)
@@ -179,11 +184,23 @@ class BillingService:
             )
         )
         if previous is not None:
+            if (
+                previous.plan_code != plan_code
+                or previous.operation
+                != ("renew" if subscription_id is not None else "issue")
+                or (
+                    subscription_id is not None
+                    and previous.subscription_id != subscription_id
+                )
+            ):
+                raise BillingError("idempotency key belongs to a different order")
             return previous, self._checkout(previous)
         plan = self.session.scalar(select(Plan).where(Plan.code == plan_code))
         if plan is None or not plan.active:
             raise BillingError("plan not found")
         self._ensure_tier_can_be_purchased(customer, plan.access_tier)
+        if subscription_id is not None:
+            self._renewable_subscription(telegram_id, subscription_id, plan.access_tier)
         base_amount = plan.price_rubles
         amount = base_amount
         discount_amount = 0
@@ -209,6 +226,8 @@ class BillingService:
                     amount = base_amount - discount_amount
         order = Order(
             customer_id=customer.id,
+            operation="renew" if subscription_id is not None else "issue",
+            subscription_id=subscription_id,
             idempotency_key=idempotency_key,
             plan_code=plan.code,
             access_tier=plan.access_tier,
@@ -235,6 +254,33 @@ class BillingService:
             customer.selected_discount_promo_id = None
         self.session.commit()
         return order, self._checkout(order)
+
+    def _renewable_subscription(
+        self, telegram_id: int, subscription_id: int, access_tier: str
+    ) -> Subscription:
+        subscription = self.session.scalar(
+            select(Subscription)
+            .where(
+                Subscription.id == subscription_id,
+                Subscription.telegram_id == telegram_id,
+            )
+            .with_for_update()
+        )
+        if subscription is None:
+            raise BillingError("subscription not found")
+        if subscription.status not in {"active", "expired"}:
+            raise BillingError("subscription cannot be renewed")
+        if (
+            subscription.core_subscription_id is None
+            or not subscription.subscription_url
+        ):
+            raise BillingError("subscription is not provisioned")
+        plan = self.session.scalar(
+            select(Plan).where(Plan.code == subscription.plan_code)
+        )
+        if plan is None or plan.access_tier != access_tier:
+            raise BillingError("renewal cannot change access tier")
+        return subscription
 
     def list_plan_prices(self, telegram_id: int | None = None) -> list[dict]:
         plans = list(
@@ -444,7 +490,9 @@ class BillingService:
         idempotency_key: str,
     ) -> Order:
         customer = self.session.scalar(
-            select(Customer).where(Customer.telegram_id == telegram_id)
+            select(Customer)
+            .where(Customer.telegram_id == telegram_id)
+            .with_for_update()
         )
         if customer is None:
             raise BillingError("customer not found")
@@ -534,6 +582,10 @@ class BillingService:
         )
         if customer is None:
             raise BillingError("customer not found")
+        # Another payment notification may have committed while this one waited.
+        self.session.refresh(order)
+        if order.status in {"paid", "provisioning", "retry_wait", "active"}:
+            return
         self._record_event(
             order,
             provider_event_id=provider_event_id,
@@ -542,6 +594,23 @@ class BillingService:
         moment = now_utc()
         if order.operation != "renew":
             order.target_expires_at = moment + timedelta(days=order.duration_days)
+        elif order.target_expires_at is None:
+            subscription = self._renewable_subscription(
+                customer.telegram_id, order.subscription_id, order.access_tier
+            )
+            reserved = self.session.scalars(
+                select(Order.target_expires_at).where(
+                    Order.subscription_id == subscription.id,
+                    Order.operation == "renew",
+                    Order.status.in_(["paid", "provisioning", "retry_wait", "active"]),
+                    Order.target_expires_at.is_not(None),
+                )
+            )
+            base = max(
+                [moment, _aware(subscription.expires_at) or moment]
+                + [_aware(value) for value in reserved if value is not None]
+            )
+            order.target_expires_at = base + timedelta(days=order.duration_days)
         order.status = "paid"
         redemption = self.session.scalar(
             select(PromoRedemption).where(PromoRedemption.order_id == order.id)

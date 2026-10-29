@@ -52,6 +52,7 @@ class OrderRequest(BaseModel):
     telegram_id: int = Field(gt=0)
     plan_code: str
     idempotency_key: str = Field(min_length=8, max_length=128)
+    subscription_id: int | None = Field(default=None, gt=0)
 
 
 class AckRequest(BaseModel):

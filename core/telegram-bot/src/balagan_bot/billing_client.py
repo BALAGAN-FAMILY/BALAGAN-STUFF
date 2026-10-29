@@ -162,7 +162,12 @@ class BillingClient:
         return [Plan(**item) for item in data]
 
     async def create_order(
-        self, telegram_id: int, plan_code: str, idempotency_key: str
+        self,
+        telegram_id: int,
+        plan_code: str,
+        idempotency_key: str,
+        *,
+        subscription_id: int | None = None,
     ) -> dict:
         return await self._request(
             "POST",
@@ -171,6 +176,11 @@ class BillingClient:
                 "telegram_id": telegram_id,
                 "plan_code": plan_code,
                 "idempotency_key": idempotency_key,
+                **(
+                    {"subscription_id": subscription_id}
+                    if subscription_id is not None
+                    else {}
+                ),
             },
         )
 

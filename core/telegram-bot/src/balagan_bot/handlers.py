@@ -59,10 +59,13 @@ async def _admin_customer(
 
 
 def _main_keyboard(customer: dict | None):
+    items = (customer or {}).get("subscriptions") or []
+    selected = items[0] if len(items) == 1 else {}
     return keyboards.main_menu(
         is_admin=_admin(customer),
         subscription_url=texts.active_subscription_url(customer),
         renewal_tier=customer.get("access_tier") if customer else None,
+        renewal_subscription_id=selected.get("subscription_id"),
     )
 
 
@@ -402,13 +405,53 @@ async def callback_tier_plans(
     if not isinstance(call.message, Message):
         return
     callback_data = call.data or ""
-    access_tier = callback_data.split(":", 1)[1]
     is_renewal = callback_data.startswith("renew:")
+    parts = callback_data.split(":")
+    subscription_id = None
+    if is_renewal:
+        if len(parts) != 3 or not parts[1].isdigit():
+            try:
+                items = await billing.subscriptions(call.from_user.id)
+            except BillingError:
+                await call.answer(texts.error_unavailable(), show_alert=True)
+                return
+            await dashboard.show_from_callback(
+                call.message,
+                call.from_user.id,
+                texts.subscriptions_list(items),
+                keyboards.subscriptions(items),
+            )
+            await call.answer()
+            return
+        subscription_id = int(parts[1])
+    access_tier = parts[-1]
     if access_tier not in {"standard", "regions"}:
         await call.answer("Тариф не найден", show_alert=True)
         return
     try:
         items = await billing.plans(call.from_user.id)
+        if subscription_id is not None:
+            subscriptions = await billing.subscriptions(call.from_user.id)
+            selected = next(
+                (
+                    item
+                    for item in subscriptions
+                    if item.get("subscription_id") == subscription_id
+                ),
+                None,
+            )
+            if selected is None or selected.get("status") not in {"active", "expired"}:
+                await call.answer("Подписка недоступна для продления", show_alert=True)
+                return
+            selected_plan = next(
+                (item for item in items if item.code == selected.get("plan_code")), None
+            )
+            if selected_plan is None or selected_plan.access_tier != access_tier:
+                await call.answer(
+                    "Тариф подписки изменился. Откройте список подписок заново.",
+                    show_alert=True,
+                )
+                return
     except BillingError:
         await call.answer(texts.error_unavailable(), show_alert=True)
         return
@@ -423,12 +466,15 @@ async def callback_tier_plans(
             items,
             access_tier=access_tier,
             back_to_subscriptions=is_renewal,
+            subscription_id=subscription_id,
         ),
     )
     await call.answer()
 
 
 @router.callback_query(F.data.startswith("buy:"))
+@router.callback_query(F.data.startswith("renewbuy:"))
+@router.callback_query(F.data.startswith("newbuy:"))
 async def buy(
     call: CallbackQuery,
     billing: BillingClient,
@@ -436,7 +482,14 @@ async def buy(
 ) -> None:
     if not isinstance(call.message, Message):
         return
-    plan_code = (call.data or "").split(":", 1)[1]
+    parts = (call.data or "").split(":")
+    subscription_id = None
+    if parts[0] == "renewbuy":
+        if len(parts) != 3 or not parts[1].isdigit():
+            await call.answer("Откройте список подписок заново", show_alert=True)
+            return
+        subscription_id = int(parts[1])
+    plan_code = parts[-1]
     try:
         items = await billing.plans(call.from_user.id)
         plan = next((item for item in items if item.code == plan_code), None)
@@ -446,10 +499,25 @@ async def buy(
         await billing.register(
             call.from_user.id, call.from_user.username, call.from_user.full_name
         )
+        if parts[0] == "buy" and await billing.subscriptions(call.from_user.id):
+            await dashboard.show_from_callback(
+                call.message,
+                call.from_user.id,
+                "У вас уже есть подписка. Создать новую отдельную подписку? "
+                "Это не продлит существующую ссылку.",
+                keyboards.confirm_new_subscription(plan_code),
+            )
+            await call.answer()
+            return
         order = await billing.create_order(
             call.from_user.id,
             plan_code,
             f"telegram:{call.from_user.id}:{uuid.uuid4()}",
+            **(
+                {"subscription_id": subscription_id}
+                if subscription_id is not None
+                else {}
+            ),
         )
     except BillingError:
         await call.answer("Не удалось создать платёж", show_alert=True)
@@ -462,7 +530,12 @@ async def buy(
         call.message,
         call.from_user.id,
         texts.payment(plan, order),
-        keyboards.payment(order["order_id"], checkout_url, plan.access_tier),
+        keyboards.payment(
+            order["order_id"],
+            checkout_url,
+            plan.access_tier,
+            subscription_id=subscription_id,
+        ),
     )
     await call.answer()
 
@@ -485,7 +558,14 @@ async def check_payment(
     checkout_url = order.get("checkout_url")
     markup = keyboards.main_only()
     if status == "pending" and checkout_url:
-        markup = keyboards.payment(order_id, checkout_url, order.get("access_tier"))
+        markup = keyboards.payment(
+            order_id,
+            checkout_url,
+            order.get("access_tier"),
+            subscription_id=order.get("subscription_id")
+            if order.get("operation") == "renew"
+            else None,
+        )
     await dashboard.show_from_callback(
         call.message,
         call.from_user.id,
@@ -1039,8 +1119,7 @@ async def admin_renew_to(
     subscriptions = [
         item
         for item in (customer or {}).get("subscriptions", [])
-        if item.get("status") in {"active", "expired"}
-        and item.get("subscription_url")
+        if item.get("status") in {"active", "expired"} and item.get("subscription_url")
     ]
     if not subscriptions:
         await call.answer("Нет подписки, которую можно продлить", show_alert=True)

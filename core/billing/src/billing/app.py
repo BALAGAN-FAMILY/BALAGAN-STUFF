@@ -217,7 +217,10 @@ def create_app(
             raise HTTPException(status_code=403, detail="test payments are restricted")
         try:
             order, checkout = BillingService(db, provider).create_order(
-                request.telegram_id, request.plan_code, request.idempotency_key
+                request.telegram_id,
+                request.plan_code,
+                request.idempotency_key,
+                subscription_id=request.subscription_id,
             )
         except PaymentProviderUnavailable as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -661,6 +664,7 @@ def _order(
         "order_id": order.id,
         "status": order.status,
         "operation": order.operation,
+        "subscription_id": order.subscription_id,
         "plan_code": order.plan_code,
         "access_tier": order.access_tier,
         "amount_rubles": order.amount_rubles,
