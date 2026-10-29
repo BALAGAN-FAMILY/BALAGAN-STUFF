@@ -341,7 +341,7 @@
               - inspect
               - --format
               - "{{ '{{' }}.State.Running{{ '}}' }}"
-              - "balagan-live-{{ item }}"
+              - "{{ core_release_runtime_containers[item] }}"
           loop: "{{ core_release_runtime_services }}"
           register: core_release_runtime_state
           changed_when: false
@@ -374,6 +374,17 @@
           retries: 12
           delay: 5
           until: core_release_rollback_core_health.status == 200
+          ignore_errors: true
+
+        - name: Wait for restored Billing health
+          ansible.builtin.uri:
+            url: "{{ core_release_health_checks.billing }}"
+            status_code: 200
+            return_content: false
+          register: core_release_rollback_billing_health
+          retries: 12
+          delay: 5
+          until: core_release_rollback_billing_health.status == 200
           ignore_errors: true
 
         - name: Stop release after rollback attempt

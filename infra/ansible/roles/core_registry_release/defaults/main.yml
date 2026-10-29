@@ -11,6 +11,11 @@ core_release_runtime_services:
   - billing
   - telegram_bot
   - family_bot
+core_release_runtime_containers:
+  core: balagan-live-core
+  billing: balagan-live-billing
+  telegram_bot: balagan-live-telegram-bot
+  family_bot: balagan-live-family-bot
 core_release_required_services:
   - postgres
   - core
