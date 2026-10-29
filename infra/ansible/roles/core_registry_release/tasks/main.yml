@@ -1,0 +1,420 @@
+---
+- name: Require an explicit GHCR release and the current Core topology
+  ansible.builtin.assert:
+    that:
+      - core_release_manifest_reference is defined
+      - core_release_manifest_reference is match('^ghcr\\.io/[a-z0-9][a-z0-9._-]*/balagan-core-release-manifest@sha256:[a-f0-9]{64}$')
+      - core_release_ghcr_username is defined
+      - core_release_ghcr_username | length > 0
+      - core_release_ghcr_token is defined
+      - core_release_ghcr_token | length > 0
+      - core_release_current_project_directory is defined
+      - core_release_current_compose_files is defined
+      - core_release_current_compose_files | length > 0
+      - core_release_network_backend is defined
+      - core_release_network_db_access is defined
+      - core_release_network_edge is defined
+      - core_release_network_egress is defined
+      - core_release_postgres_volume is defined
+      - core_release_telegram_bot_volume is defined
+      - core_release_family_bot_volume is defined
+    fail_msg: >-
+      Set the manifest digest, read-only GHCR credentials, current Compose topology,
+      external network names and volume names in an encrypted private vars file.
+  no_log: true
+
+- name: Check that the existing Core Compose files are present
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ core_release_current_compose_files }}"
+  register: core_release_current_compose_stats
+  changed_when: false
+
+- name: Require every existing Core Compose file
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isreg
+    fail_msg: "Current Core Compose file does not exist: {{ item.item }}"
+  loop: "{{ core_release_current_compose_stats.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Log in to GHCR for this release only
+  ansible.builtin.command:
+    argv:
+      - docker
+      - login
+      - "{{ core_release_registry }}"
+      - --username
+      - "{{ core_release_ghcr_username }}"
+      - --password-stdin
+    stdin: "{{ core_release_ghcr_token }}"
+  no_log: true
+
+- block:
+    - name: Create a private temporary workspace for the manifest
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: balagan-core-release-
+      register: core_release_tempdir
+      changed_when: false
+
+    - name: Pull the selected immutable release manifest
+      ansible.builtin.command:
+        argv:
+          - docker
+          - pull
+          - "{{ core_release_manifest_reference }}"
+      register: core_release_manifest_pull
+      changed_when: "'Downloaded newer image' in core_release_manifest_pull.stdout or 'Pull complete' in core_release_manifest_pull.stdout"
+
+    - name: Create a transient manifest container
+      ansible.builtin.command:
+        argv:
+          - docker
+          - create
+          - --name
+          - balagan-release-manifest-inspect
+          - "{{ core_release_manifest_reference }}"
+          # OCI manifest image is intentionally FROM scratch. The command is
+          # never started; it only makes `docker create` valid before docker cp.
+          - /release-manifest.json
+      register: core_release_manifest_container
+      changed_when: false
+
+    - name: Copy release manifest JSON from the OCI image
+      ansible.builtin.command:
+        argv:
+          - docker
+          - cp
+          - "{{ core_release_manifest_container.stdout }}:/release-manifest.json"
+          - "{{ core_release_tempdir.path }}/release-manifest.json"
+      changed_when: false
+
+    - name: Remove transient manifest container
+      ansible.builtin.command:
+        argv:
+          - docker
+          - rm
+          - -f
+          - "{{ core_release_manifest_container.stdout }}"
+      changed_when: false
+
+    - name: Read immutable release manifest
+      ansible.builtin.slurp:
+        src: "{{ core_release_tempdir.path }}/release-manifest.json"
+      register: core_release_manifest_raw
+      no_log: true
+
+    - name: Decode immutable release manifest
+      ansible.builtin.set_fact:
+        core_release_manifest: "{{ core_release_manifest_raw.content | b64decode | from_json }}"
+      no_log: true
+
+    - name: Validate release manifest identity and schema
+      ansible.builtin.assert:
+        that:
+          - core_release_manifest.schema_version == '1.0'
+          - core_release_manifest.revision is match('^[a-f0-9]{40}$')
+          - core_release_manifest.release == 'sha-' ~ core_release_manifest.revision
+          - core_release_manifest.images is mapping
+          - core_release_manifest.images.keys() | list | sort == ['billing', 'core', 'edge', 'family-bot', 'node-agent', 'postgres', 'telegram-bot', 'vpn-agent']
+        fail_msg: "The OCI manifest is malformed or does not describe the complete BALAGAN release."
+
+    - name: Require digest-pinned component references from the selected owner
+      ansible.builtin.assert:
+        that:
+          - item.value is match('^ghcr\\.io/' ~ core_release_ghcr_owner ~ '/balagan-' ~ item.key ~ '@sha256:[a-f0-9]{64}$') or (item.key == 'edge' and item.value is match('^nginx@sha256:[a-f0-9]{64}$'))
+        fail_msg: "Manifest image {{ item.key }} is not an expected immutable registry reference."
+      loop: "{{ core_release_manifest.images | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: Set release identifiers and application image references
+      ansible.builtin.set_fact:
+        core_release_id: "{{ core_release_manifest.release }}"
+        core_release_install_dir: "{{ core_release_base_dir }}/{{ core_release_manifest.release }}"
+        core_release_env_file: "{{ core_release_base_dir }}/{{ core_release_manifest.release }}/compose.env"
+        core_release_compose_files:
+          - "{{ core_release_base_dir }}/{{ core_release_manifest.release }}/docker-compose.json"
+        core_release_image_refs:
+          core: "{{ core_release_manifest.images.core }}"
+          billing: "{{ core_release_manifest.images.billing }}"
+          telegram_bot: "{{ core_release_manifest.images['telegram-bot'] }}"
+          family_bot: "{{ core_release_manifest.images['family-bot'] }}"
+        core_release_application_image_refs:
+          core: "{{ core_release_manifest.images.core }}"
+          billing: "{{ core_release_manifest.images.billing }}"
+          telegram_bot: "{{ core_release_manifest.images['telegram-bot'] }}"
+          family_bot: "{{ core_release_manifest.images['family-bot'] }}"
+
+    - name: Read images pinned by the current PostgreSQL and edge containers
+      ansible.builtin.command:
+        argv:
+          - docker
+          - inspect
+          - --format
+          - "{{ '{{' }}.Config.Image{{ '}}' }}"
+          - "balagan-live-{{ item }}"
+      loop:
+        - postgres
+        - edge
+      register: core_release_static_image_inspect
+      changed_when: false
+
+    - name: Require immutable current PostgreSQL and edge images
+      ansible.builtin.assert:
+        that:
+          - item.stdout is match('^(sha256:|.+@sha256:)[a-f0-9]{64}$')
+        fail_msg: "Current {{ item.item }} image is not immutable and cannot be retained safely."
+      loop: "{{ core_release_static_image_inspect.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Keep static infrastructure images outside the application rollout
+      ansible.builtin.set_fact:
+        core_release_static_images:
+          postgres: "{{ (core_release_static_image_inspect.results | selectattr('item', 'equalto', 'postgres') | first).stdout }}"
+          edge: "{{ (core_release_static_image_inspect.results | selectattr('item', 'equalto', 'edge') | first).stdout }}"
+
+    - name: Check that this immutable release has not been staged before
+      ansible.builtin.stat:
+        path: "{{ core_release_base_dir }}/{{ core_release_manifest.release }}"
+      register: core_release_existing_directory
+      changed_when: false
+
+    - name: Refuse to overwrite an existing release or its rollback evidence
+      ansible.builtin.assert:
+        that: not core_release_existing_directory.stat.exists
+        fail_msg: >-
+          Release directory already exists for {{ core_release_manifest.release }}.
+          Inspect or recover that attempt instead of overwriting its evidence.
+
+    - name: Complete Compose image references with retained infrastructure images
+      ansible.builtin.set_fact:
+        core_release_image_refs:
+          core: "{{ core_release_application_image_refs.core }}"
+          billing: "{{ core_release_application_image_refs.billing }}"
+          telegram_bot: "{{ core_release_application_image_refs.telegram_bot }}"
+          family_bot: "{{ core_release_application_image_refs.family_bot }}"
+          postgres: "{{ core_release_static_images.postgres }}"
+          edge: "{{ core_release_static_images.edge }}"
+
+    - name: Create immutable release directory
+      ansible.builtin.file:
+        path: "{{ core_release_install_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Save the selected manifest in the release directory
+      ansible.builtin.copy:
+        src: "{{ core_release_tempdir.path }}/release-manifest.json"
+        dest: "{{ core_release_install_dir }}/release-manifest.json"
+        owner: root
+        group: root
+        mode: "0600"
+        remote_src: true
+
+    - name: Create an empty Compose interpolation file
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ core_release_env_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Render application-only Compose release bundle
+      ansible.builtin.template:
+        src: docker-compose.json.j2
+        dest: "{{ core_release_install_dir }}/docker-compose.json"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Pull all application images before changing any container
+      ansible.builtin.command:
+        argv:
+          - docker
+          - pull
+          - "{{ item.value }}"
+      loop: "{{ core_release_application_image_refs | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      register: core_release_application_pulls
+      changed_when: true
+
+    - name: Verify every pulled application image retains its selected digest
+      ansible.builtin.command:
+        argv:
+          - docker
+          - image
+          - inspect
+          - --format
+          - "{{ '{{' }}json .RepoDigests{{ '}}' }}"
+          - "{{ item.value }}"
+      loop: "{{ core_release_application_image_refs | dict2items }}"
+      register: core_release_pulled_image_inspect
+      changed_when: false
+
+    - name: Require every pulled digest to match the selected manifest
+      ansible.builtin.assert:
+        that:
+          - item.item.value in item.stdout
+        fail_msg: "Docker did not retain the requested immutable image {{ item.item.key }}."
+      loop: "{{ core_release_pulled_image_inspect.results }}"
+      loop_control:
+        label: "{{ item.item.key }}"
+
+    - name: Run read-only release preflight against the staged bundle
+      ansible.builtin.include_role:
+        name: core_release_preflight
+
+    - name: Run the existing verified PostgreSQL backup before application rollout
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - start
+          - --wait
+          - "{{ core_release_backup_service }}"
+      changed_when: false
+
+    - name: Preserve current Compose sources for audit and manual recovery
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ core_release_install_dir }}/rollback-{{ ansible_loop.index0 }}.json"
+        owner: root
+        group: root
+        mode: "0600"
+        remote_src: true
+      loop: "{{ core_release_current_compose_files }}"
+      loop_control:
+        extended: true
+
+    - block:
+        - name: Update Core without recreating dependencies
+          ansible.builtin.command:
+            cmd: >-
+              docker compose -p {{ core_release_project_name | quote }}
+              --project-directory {{ core_release_install_dir | quote }}
+              --env-file {{ core_release_env_file | quote }}
+              -f {{ core_release_compose_files[0] | quote }}
+              up -d --no-build --no-deps core
+          changed_when: true
+
+        - name: Wait for Core health after update
+          ansible.builtin.uri:
+            url: "{{ core_release_health_checks.core }}"
+            status_code: 200
+            return_content: false
+          register: core_release_core_health
+          retries: 24
+          delay: 5
+          until: core_release_core_health.status == 200
+
+        - name: Update Billing without recreating dependencies
+          ansible.builtin.command:
+            cmd: >-
+              docker compose -p {{ core_release_project_name | quote }}
+              --project-directory {{ core_release_install_dir | quote }}
+              --env-file {{ core_release_env_file | quote }}
+              -f {{ core_release_compose_files[0] | quote }}
+              up -d --no-build --no-deps billing
+          changed_when: true
+
+        - name: Wait for Billing health after update
+          ansible.builtin.uri:
+            url: "{{ core_release_health_checks.billing }}"
+            status_code: 200
+            return_content: false
+          register: core_release_billing_health
+          retries: 24
+          delay: 5
+          until: core_release_billing_health.status == 200
+
+        - name: Update bots after the public APIs are healthy
+          ansible.builtin.command:
+            cmd: >-
+              docker compose -p {{ core_release_project_name | quote }}
+              --project-directory {{ core_release_install_dir | quote }}
+              --env-file {{ core_release_env_file | quote }}
+              -f {{ core_release_compose_files[0] | quote }}
+              up -d --no-build --no-deps telegram_bot family_bot
+          changed_when: true
+
+        - name: Require every application container to be running
+          ansible.builtin.command:
+            argv:
+              - docker
+              - inspect
+              - --format
+              - "{{ '{{' }}.State.Running{{ '}}' }}"
+              - "balagan-live-{{ item }}"
+          loop: "{{ core_release_runtime_services }}"
+          register: core_release_runtime_state
+          changed_when: false
+
+        - name: Verify application containers stayed running
+          ansible.builtin.assert:
+            that: item.stdout == 'true'
+            fail_msg: "Application container {{ item.item }} is not running after release {{ core_release_id }}."
+          loop: "{{ core_release_runtime_state.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+
+      rescue:
+        - name: Restore the previous application Compose sources
+          ansible.builtin.command:
+            cmd: >-
+              docker compose -p {{ core_release_project_name | quote }}
+              --project-directory {{ core_release_current_project_directory | quote }}
+              {% for compose_file in core_release_current_compose_files %}-f {{ compose_file | quote }} {% endfor %}
+              up -d --no-build --no-deps core billing telegram_bot family_bot
+          changed_when: true
+          ignore_errors: true
+
+        - name: Wait for restored Core health
+          ansible.builtin.uri:
+            url: "{{ core_release_health_checks.core }}"
+            status_code: 200
+            return_content: false
+          register: core_release_rollback_core_health
+          retries: 12
+          delay: 5
+          until: core_release_rollback_core_health.status == 200
+          ignore_errors: true
+
+        - name: Stop release after rollback attempt
+          ansible.builtin.fail:
+            msg: >-
+              Release {{ core_release_id }} failed. The previous application Compose
+              sources were reapplied; inspect the saved rollback files and health logs.
+
+  always:
+    - name: Remove temporary manifest container if a prior step failed
+      ansible.builtin.command:
+        argv:
+          - docker
+          - rm
+          - -f
+          - balagan-release-manifest-inspect
+      changed_when: false
+      failed_when: false
+
+    - name: Log out from GHCR after the release operation
+      ansible.builtin.command:
+        argv:
+          - docker
+          - logout
+          - "{{ core_release_registry }}"
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Remove temporary manifest workspace
+      ansible.builtin.file:
+        path: "{{ core_release_tempdir.path }}"
+        state: absent
+      when: core_release_tempdir is defined

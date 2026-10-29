@@ -1,0 +1,26 @@
+# Шаблон приватного Ansible Vault для управляемого Core release.
+# Не добавляйте этот файл с реальными значениями, GHCR token или путями production в Git.
+
+# Только неизменяемый digest из успешного Publish images workflow.
+core_release_manifest_reference: ghcr.io/balagan-family/balagan-core-release-manifest@sha256:replace-with-64-lowercase-hex-digest
+
+# Отдельный технический GitHub account/token с read:packages. Права write:packages
+# и repo на production не нужны.
+core_release_ghcr_username: replace-with-ghcr-reader
+core_release_ghcr_token: replace-with-read-packages-token
+
+# Текущая Compose v2 topology. Значения снимаются один раз с работающего Core и
+# затем хранятся только в Vault: release не создаёт сети, тома или конфиги.
+core_release_current_project_directory: /opt/balagan-releases/current-runtime
+core_release_current_compose_files:
+  - /opt/balagan-releases/current-runtime/docker-compose.json
+core_release_network_backend: balagan-live-backend
+core_release_network_db_access: balagan-live-db-access
+core_release_network_edge: balagan-live-edge
+core_release_network_egress: balagan-live-egress
+core_release_postgres_volume_key: live_pgdata
+core_release_postgres_volume: balagan-live_live_pgdata
+core_release_telegram_bot_volume_key: telegram_bot_state
+core_release_telegram_bot_volume: balagan-live_telegram_bot_state
+core_release_family_bot_volume_key: family_bot_state
+core_release_family_bot_volume: balagan-live_family_bot_state

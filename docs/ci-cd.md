@@ -1,8 +1,10 @@
 # GitHub Actions для BALAGAN
 
-Решение описано в [ADR 0020](adr/0020-github-actions-ci-release.md). Workflows
-живут в репозитории `Tim2la/BALAGAN-STUFF`; другое имя Git-remote на локальном
-компьютере не меняет целевой репозиторий GitHub Actions.
+Решения описаны в [ADR 0020](adr/0020-github-actions-ci-release.md),
+[ADR 0029](adr/0029-автоматическая-публикация-ghcr.md) и
+[ADR 0030](adr/0030-управляемый-ghcr-release-core.md). Workflows живут в
+`BALAGAN-FAMILY/BALAGAN-STUFF`; имя remote в локальной копии не меняет целевой
+репозиторий GitHub Actions.
 
 ## CI
 
@@ -35,11 +37,13 @@ Workflow использует `GITHUB_TOKEN`; персональный токе�
 не нужны. Если организация ограничивает Actions, нужно разрешить две
 закреплённые версии `actions/checkout` и `actions/setup-python`.
 
-Выпуск **не меняет работающие серверы**. Перед production rollout оператор
-извлекает manifest из GHCR, подставляет его digest-пиннинги в release bundle и
-запускает `preflight-core-release.yml`. Затем отдельный подтверждённый rollout
-выполняет backup, миграционный gate, health/smoke, последовательное обновление
-и проверенный rollback. Отключённые ноды не должны попадать в rollout.
+Выпуск **не меняет работающие серверы**. Для обычного application release
+оператор передаёт digest manifest и read-only `read:packages` credential в
+приватный Vault-файл, затем запускает `deploy-core-release.yml`. Playbook
+извлекает manifest, создаёт backup, проверяет Compose bundle и обновляет Core,
+Billing и ботов с health checks и rollback. PostgreSQL, Nginx, сети, volumes,
+on-host secrets и миграции не входят в этот путь. Они требуют отдельного,
+явно согласованного rollout.
 
 ## Локальная проверка
 

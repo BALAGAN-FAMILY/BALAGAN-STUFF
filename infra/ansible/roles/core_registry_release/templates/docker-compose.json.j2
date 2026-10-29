@@ -1,0 +1,93 @@
+{
+  "name": "{{ core_release_project_name }}",
+  "networks": {
+    "backend": {"external": true, "name": "{{ core_release_network_backend }}"},
+    "db-access": {"external": true, "name": "{{ core_release_network_db_access }}"},
+    "edge": {"external": true, "name": "{{ core_release_network_edge }}"},
+    "egress": {"external": true, "name": "{{ core_release_network_egress }}"}
+  },
+  "services": {
+    "postgres": {
+      "container_name": "balagan-live-postgres",
+      "env_file": ["{{ core_release_current_project_directory }}/private/postgres.env"],
+      "image": "{{ core_release_static_images.postgres }}",
+      "restart": "unless-stopped",
+      "mem_limit": "512m",
+      "ports": ["127.0.0.1:5433:5432"],
+      "networks": ["backend", "db-access"],
+      "volumes": [
+        "{{ core_release_postgres_volume_key }}:/var/lib/postgresql/data",
+        "{{ core_release_current_project_directory }}/config/init.sql:/docker-entrypoint-initdb.d/10-databases.sql:ro"
+      ],
+      "healthcheck": {
+        "test": ["CMD-SHELL", "pg_isready -U postgres -d balagan"],
+        "interval": "10s", "timeout": "5s", "retries": 5
+      },
+      "logging": {"driver": "json-file", "options": {"max-file": "3", "max-size": "10m"}}
+    },
+    "core": {
+      "container_name": "balagan-live-core",
+      "image": "{{ core_release_image_refs.core }}",
+      "env_file": ["{{ core_release_current_project_directory }}/private/core.env"],
+      "command": ["uvicorn", "control_plane.main:app", "--host", "0.0.0.0", "--port", "8080", "--ws-ping-interval", "30", "--ws-ping-timeout", "60", "--no-access-log"],
+      "restart": "unless-stopped", "mem_limit": "256m",
+      "ports": ["127.0.0.1:8080:8080"],
+      "networks": ["backend", "egress"],
+      "depends_on": {"postgres": {"condition": "service_healthy"}},
+      "volumes": ["{{ core_release_current_project_directory }}/config/core:/etc/balagan/core:ro"],
+      "logging": {"driver": "json-file", "options": {"max-file": "3", "max-size": "10m"}}
+    },
+    "billing": {
+      "container_name": "balagan-live-billing",
+      "image": "{{ core_release_image_refs.billing }}",
+      "env_file": ["{{ core_release_current_project_directory }}/private/billing.env"],
+      "command": ["uvicorn", "billing.main:app", "--host", "0.0.0.0", "--port", "8090", "--no-access-log"],
+      "restart": "unless-stopped", "mem_limit": "256m",
+      "ports": ["127.0.0.1:18090:8090"],
+      "networks": ["backend", "egress"],
+      "depends_on": {"postgres": {"condition": "service_healthy"}},
+      "logging": {"driver": "json-file", "options": {"max-file": "3", "max-size": "10m"}}
+    },
+    "telegram_bot": {
+      "container_name": "balagan-live-telegram-bot",
+      "image": "{{ core_release_image_refs.telegram_bot }}",
+      "env_file": ["{{ core_release_current_project_directory }}/private/telegram_bot.env"],
+      "restart": "unless-stopped", "mem_limit": "256m",
+      "networks": ["backend", "egress"],
+      "depends_on": {"postgres": {"condition": "service_healthy"}},
+      "volumes": ["{{ core_release_telegram_bot_volume_key }}:/var/lib/balagan-telegram-bot"],
+      "logging": {"driver": "json-file", "options": {"max-file": "3", "max-size": "10m"}}
+    },
+    "family_bot": {
+      "container_name": "balagan-live-family-bot",
+      "image": "{{ core_release_image_refs.family_bot }}",
+      "env_file": ["{{ core_release_current_project_directory }}/private/family_bot.env"],
+      "restart": "unless-stopped", "mem_limit": "256m",
+      "networks": ["backend", "egress"],
+      "depends_on": {"postgres": {"condition": "service_healthy"}},
+      "volumes": ["{{ core_release_family_bot_volume_key }}:/var/lib/family-bot"],
+      "logging": {"driver": "json-file", "options": {"max-file": "3", "max-size": "10m"}}
+    },
+    "edge": {
+      "container_name": "balagan-live-edge",
+      "image": "{{ core_release_static_images.edge }}",
+      "entrypoint": ["nginx"], "command": ["-g", "daemon off;"],
+      "restart": "unless-stopped", "read_only": true, "mem_limit": "96m",
+      "ports": ["0.0.0.0:443:443"],
+      "networks": {"backend": {}, "edge": {"aliases": ["balagan-edge"]}},
+      "depends_on": ["core", "billing"],
+      "tmpfs": ["/tmp"],
+      "volumes": [
+        "{{ core_release_current_project_directory }}/config/nginx.conf:/etc/nginx/nginx.conf:ro",
+        "{{ core_release_current_project_directory }}/config/acme:/var/www/acme:ro",
+        "{{ core_release_current_project_directory }}/config/tls:/etc/nginx/tls:ro"
+      ],
+      "logging": {"driver": "json-file", "options": {"max-file": "3", "max-size": "10m"}}
+    }
+  },
+  "volumes": {
+    "{{ core_release_postgres_volume_key }}": {"external": true, "name": "{{ core_release_postgres_volume }}"},
+    "{{ core_release_telegram_bot_volume_key }}": {"external": true, "name": "{{ core_release_telegram_bot_volume }}"},
+    "{{ core_release_family_bot_volume_key }}": {"external": true, "name": "{{ core_release_family_bot_volume }}"}
+  }
+}

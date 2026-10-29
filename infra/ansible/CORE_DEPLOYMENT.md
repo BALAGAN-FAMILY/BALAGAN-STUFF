@@ -69,7 +69,29 @@ ANSIBLE_CONFIG=infra/ansible/ansible.cfg ansible-playbook \
   --ask-vault-pass
 ```
 
-The actual release and rollback procedures are intentionally not included in
-this bootstrap playbook. They require a separately approved Compose v2 migration,
-a verified PostgreSQL backup and a release manifest for both the target and the
-previous known-good version. See ADR 0028.
+## Existing production Core: GHCR application release
+
+`playbooks/deploy-core-release.yml` updates only Core, Billing, Telegram Bot and
+Family Bot from an immutable `balagan-core-release-manifest` digest. It retains
+the active PostgreSQL and Nginx images, Docker networks, volumes, TLS/CA and
+private env-files. It does not run migrations.
+
+Create and encrypt a private vars file from
+`inventory/core-registry-release-vars.yml.example`. The GHCR credential needs
+only `read:packages`; the playbook logs out after pulling the selected images.
+
+```bash
+ANSIBLE_CONFIG=infra/ansible/ansible.cfg ansible-playbook --syntax-check \
+  -i /private/balagan/core-hosts.ini \
+  infra/ansible/playbooks/deploy-core-release.yml
+
+ANSIBLE_CONFIG=infra/ansible/ansible.cfg ansible-playbook \
+  -i /private/balagan/core-hosts.ini \
+  infra/ansible/playbooks/deploy-core-release.yml \
+  -e @/private/balagan/core-registry-release-vars.yml \
+  --ask-vault-pass
+```
+
+For a database migration, PostgreSQL change, Nginx/configuration change or a
+release whose compatibility is uncertain, stop and prepare a separate approved
+runbook. See ADR 0030.

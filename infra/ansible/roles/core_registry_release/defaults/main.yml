@@ -1,0 +1,26 @@
+---
+# This role changes application containers only. PostgreSQL, Docker networks,
+# named volumes, Nginx and on-host configuration remain outside its scope.
+core_release_registry: ghcr.io
+core_release_ghcr_owner: balagan-family
+core_release_base_dir: /opt/balagan-releases
+core_release_backup_service: balagan-core-backup.service
+core_release_project_name: balagan-live
+core_release_runtime_services:
+  - core
+  - billing
+  - telegram_bot
+  - family_bot
+core_release_required_services:
+  - postgres
+  - core
+  - billing
+  - telegram_bot
+  - family_bot
+  - edge
+core_release_health_checks:
+  core: http://127.0.0.1:8080/health
+  billing: http://127.0.0.1:18090/health
+core_release_env_allowed_modes:
+  - "0600"
+  - "0640"

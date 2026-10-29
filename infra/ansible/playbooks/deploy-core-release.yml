@@ -1,0 +1,7 @@
+---
+- name: Deploy a digest-pinned BALAGAN Core application release
+  hosts: core
+  become: true
+  gather_facts: false
+  roles:
+    - core_registry_release
