@@ -101,6 +101,15 @@ def test_node_healthcheck_has_valid_shell_syntax() -> None:
     assert "run -test" in source
 
 
+def test_node_smoke_runs_healthcheck_through_its_systemd_environment() -> None:
+    tasks = (ANSIBLE / "roles/node_smoke/tasks/main.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "Reload systemd before running the healthcheck" in tasks
+    assert "- systemctl\n      - start\n      - balagan-node-healthcheck.service" in tasks
+    assert "- /usr/local/sbin/balagan-node-healthcheck" not in tasks
+
+
 def test_one_click_node_deploy_has_valid_shell_syntax() -> None:
     subprocess.run([BASH, "-n", str(NODE_DEPLOY)], check=True)
     source = NODE_DEPLOY.read_text(encoding="utf-8")

@@ -56,10 +56,16 @@
     - src: "{{ node_healthcheck_timer_source }}"
       dest: balagan-node-healthcheck.timer
 
-- name: Run the complete local node smoke test
+- name: Reload systemd before running the healthcheck
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Run the complete local node smoke test through systemd
   ansible.builtin.command:
     argv:
-      - /usr/local/sbin/balagan-node-healthcheck
+      - systemctl
+      - start
+      - balagan-node-healthcheck.service
   changed_when: false
 
 - name: Enable periodic node health verification
@@ -67,4 +73,3 @@
     name: balagan-node-healthcheck.timer
     enabled: true
     state: started
-    daemon_reload: true
