@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import signal
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 from . import __version__
@@ -28,6 +30,8 @@ def parser() -> argparse.ArgumentParser:
     subcommands.add_parser("renew-certificate")
     subcommands.add_parser("run")
     subcommands.add_parser("subscription-edge")
+    compact = subcommands.add_parser("compact-journal")
+    compact.add_argument("--retention-hours", type=int, default=24)
     return result
 
 
@@ -44,6 +48,18 @@ def main(argv: list[str] | None = None) -> int:
             serve(journal)
         finally:
             journal.close()
+        return 0
+    if args.command == "compact-journal":
+        if args.retention_hours < 1:
+            parser().error("--retention-hours must be at least 1")
+        journal = CommandJournal(config.database_path)
+        try:
+            retired = journal.compact_retired_subscription_history(
+                retention=timedelta(hours=args.retention_hours)
+            )
+        finally:
+            journal.close()
+        print(json.dumps(retired, sort_keys=True))
         return 0
     return asyncio.run(_run(config))
 

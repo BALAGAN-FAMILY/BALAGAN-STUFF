@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import sqlite3
 import uuid
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -190,6 +191,86 @@ def test_result_ack_must_match_command(tmp_path: Path) -> None:
     assert journal.pending_outbound() == [message]
     assert journal.acknowledge_outbound_result(message_id, 7)
     assert journal.pending_outbound() == []
+    journal.close()
+
+
+def test_result_ack_discards_confirmed_subscription_command(tmp_path: Path, command_factory) -> None:
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    command = command_factory("subscription.upsert")
+    accepted = journal.accept(command)
+    journal.mark_result(accepted.command_id, _result(command))
+    message_id = str(uuid.uuid4())
+    journal.enqueue_outbound(
+        message_id,
+        {
+            "message_id": message_id,
+            "type": "command_result",
+            "payload": {"command_id": command["payload"]["command_id"]},
+        },
+    )
+
+    assert journal.acknowledge_outbound_result(
+        message_id, command["payload"]["command_id"]
+    )
+    assert journal.get(accepted.command_id) is None
+    assert journal.pending_outbound() == []
+    journal.close()
+
+
+def test_compaction_keeps_unacknowledged_subscription_result(
+    tmp_path: Path, command_factory
+) -> None:
+    journal = CommandJournal(tmp_path / "journal.sqlite3")
+    sent_command = command_factory("subscription.upsert")
+    pending_command = command_factory("subscription.upsert")
+    for command in (sent_command, pending_command):
+        accepted = journal.accept(command)
+        journal.mark_result(accepted.command_id, _result(command))
+        journal._connection.execute(
+            "UPDATE commands SET updated_at = '2020-01-01T00:00:00Z' "
+            "WHERE command_id = ?",
+            (accepted.command_id,),
+        )
+
+    sent_message_id = str(uuid.uuid4())
+    pending_message_id = str(uuid.uuid4())
+    journal.enqueue_outbound(
+        sent_message_id,
+        {
+            "message_id": sent_message_id,
+            "type": "command_result",
+            "payload": {"command_id": sent_command["payload"]["command_id"]},
+        },
+    )
+    journal.mark_outbound_sent(sent_message_id)
+    journal._connection.execute(
+        "UPDATE outbound_messages SET sent_at = '2020-01-01T00:00:00Z' "
+        "WHERE message_id = ?",
+        (sent_message_id,),
+    )
+    journal.enqueue_outbound(
+        pending_message_id,
+        {
+            "message_id": pending_message_id,
+            "type": "command_result",
+            "payload": {"command_id": pending_command["payload"]["command_id"]},
+        },
+    )
+
+    retired = journal.compact_retired_subscription_history(
+        retention=timedelta(hours=1)
+    )
+
+    assert retired == {"outbound_messages": 1, "subscription_commands": 1}
+    assert journal.get(str(sent_command["payload"]["command_id"])) is None
+    assert journal.get(str(pending_command["payload"]["command_id"])) is not None
+    assert journal.pending_outbound() == [
+        {
+            "message_id": pending_message_id,
+            "type": "command_result",
+            "payload": {"command_id": pending_command["payload"]["command_id"]},
+        }
+    ]
     journal.close()
 
 

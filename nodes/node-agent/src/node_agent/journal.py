@@ -639,10 +639,73 @@ class CommandJournal:
             ):
                 return False
             self._connection.execute(
-                "UPDATE outbound_messages SET sent_at = ? WHERE message_id = ?",
-                (_utc_now(), message_id),
+                "DELETE FROM outbound_messages WHERE message_id = ?", (message_id,)
+            )
+            # Subscription commands are additionally fenced by the durable
+            # per-token version in subscription_replicas.  Once Core has
+            # acknowledged their result, retaining their full body forever
+            # provides no replay protection but makes an edge node grow without
+            # bound whenever a subscription is refreshed.
+            self._connection.execute(
+                """DELETE FROM commands
+                WHERE command_id = ?
+                  AND command_type IN ('subscription.upsert', 'subscription.delete')
+                  AND status IN ('succeeded', 'failed', 'expired')""",
+                (str(command_id),),
             )
             return True
+
+    def compact_retired_subscription_history(
+        self, *, retention: timedelta
+    ) -> dict[str, int]:
+        """Remove confirmed history and reclaim SQLite space while offline.
+
+        Call this only when every process holding the journal is stopped. The
+        live subscription replica and all user-generation fences are retained.
+        """
+        cutoff = (datetime.now(UTC) - retention).isoformat().replace("+00:00", "Z")
+        with self._transaction():
+            pending_command_ids: set[str] = set()
+            for row in self._connection.execute(
+                "SELECT body_json FROM outbound_messages WHERE sent_at IS NULL"
+            ).fetchall():
+                try:
+                    body = json.loads(row["body_json"])
+                    command_id = body.get("payload", {}).get("command_id")
+                    if body.get("type") == "command_result" and isinstance(
+                        command_id, int
+                    ):
+                        pending_command_ids.add(str(command_id))
+                except (TypeError, json.JSONDecodeError):
+                    continue
+
+            retired_messages = self._connection.execute(
+                "DELETE FROM outbound_messages WHERE sent_at IS NOT NULL AND sent_at < ?",
+                (cutoff,),
+            ).rowcount
+            rows = self._connection.execute(
+                """SELECT command_id FROM commands
+                WHERE command_type IN ('subscription.upsert', 'subscription.delete')
+                  AND status IN ('succeeded', 'failed', 'expired')
+                  AND updated_at < ?""",
+                (cutoff,),
+            ).fetchall()
+            retired_commands = [
+                row["command_id"]
+                for row in rows
+                if row["command_id"] not in pending_command_ids
+            ]
+            self._connection.executemany(
+                "DELETE FROM commands WHERE command_id = ?",
+                [(command_id,) for command_id in retired_commands],
+            )
+
+        self._connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self._connection.execute("VACUUM")
+        return {
+            "outbound_messages": retired_messages,
+            "subscription_commands": len(retired_commands),
+        }
 
     def _update_status(self, command_id: str, status: Literal["running"]) -> None:
         with self._transaction():
