@@ -35,7 +35,7 @@ private key имеют 0600 и не попадают в Git. Core backup config:
 пишет только в `/var/backups/balagan-core` под отдельным `balagan-backup` account.
 SSH authorized_keys использует `restrict,command="/usr/bin/python3
 /usr/local/lib/balagan-ops/backup-receive.py"`; script/root-owned directory должны
-быть доступны account на чтение/исполнение. Retention на приёмнике — 30 суток.
+быть доступны account на чтение/исполнение. Retention на приёмнике — 7 суток.
 
 Core monitor config: `role=core`, `postgres`, `backup_directory`, `token`,
 `recipients`. Edge monitor дополнительно использует `role=edge`, `health_url`.

@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 DIRECTORY = Path("/var/backups/balagan-core")
+RETENTION_DAYS = 7
 
 
 def receive(command, stream, directory=DIRECTORY):
@@ -35,13 +36,13 @@ def receive(command, stream, directory=DIRECTORY):
         if digest.hexdigest() != expected or size == 0:
             raise ValueError("Backup checksum mismatch")
         os.replace(temporary, directory / filename)
-        # Keep thirty days; restrict pruning to our exact database dump names.
+        # Keep one week; restrict pruning to our exact database dump names.
         for item in directory.iterdir():
             if (
                 re.fullmatch(
                     r"(?:balagan|balagan_billing)-\d{8}T\d{6}Z\.dump", item.name
                 )
-                and item.stat().st_mtime < time.time() - 30 * 86400
+                and item.stat().st_mtime < time.time() - RETENTION_DAYS * 86400
             ):
                 item.unlink()
         print("Backup received and checksum verified")
