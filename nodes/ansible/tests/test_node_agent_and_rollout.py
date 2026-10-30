@@ -94,6 +94,7 @@ def test_node_healthcheck_has_valid_shell_syntax() -> None:
     assert "9443" in source
     assert "10443" in source
     assert "5443" in source
+    assert 'required_udp_data_ports="${BALAGAN_REQUIRED_UDP_DATA_PORTS-5443}"' in source
     assert "6443" in source
     assert "2053" in source
     assert "127\\.0\\.0\\.1:2054" in source
