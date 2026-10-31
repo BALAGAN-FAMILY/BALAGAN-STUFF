@@ -136,10 +136,21 @@ def test_container_restores_pair_without_network_or_docker_socket(tmp_path):
         )
         for _ in range(30):
             ready = subprocess.run(
-                ["docker", "exec", source, "pg_isready", "-U", "postgres"],
+                [
+                    "docker",
+                    "exec",
+                    source,
+                    "psql",
+                    "-U",
+                    "postgres",
+                    "-d",
+                    "postgres",
+                    "-Atc",
+                    "SELECT 1",
+                ],
                 capture_output=True,
             )
-            if ready.returncode == 0:
+            if ready.returncode == 0 and ready.stdout.strip() == b"1":
                 break
             time.sleep(1)
         else:
