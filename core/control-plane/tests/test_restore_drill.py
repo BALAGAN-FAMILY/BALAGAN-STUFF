@@ -172,7 +172,7 @@ def test_container_restores_pair_without_network_or_docker_socket(tmp_path):
                 ]
             )
             run(["docker", "cp", f"{source}:/tmp/{filename}", str(backup)])
-        result = run(
+        result = subprocess.run(
             [
                 "docker",
                 "run",
@@ -220,11 +220,39 @@ def test_container_restores_pair_without_network_or_docker_socket(tmp_path):
                 "BALAGAN_RESTORE_TIMEOUT_SECONDS=600",
                 image,
             ],
+            text=True,
             capture_output=True,
         )
+        if result.returncode:
+            pytest.fail(
+                "restore-drill container failed\n"
+                f"stdout:\n{result.stdout}\n"
+                f"stderr:\n{result.stderr}"
+            )
         report = json.loads(result.stdout)
         assert report["public_table_counts"] == {"balagan": 1, "balagan_billing": 1}
-        assert json.loads((state / "last-success.json").read_text()) == report
+        persisted_report = run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "--read-only",
+                "--cap-drop",
+                "ALL",
+                "--security-opt",
+                "no-new-privileges=true",
+                "--mount",
+                f"type=bind,src={state},dst=/state,readonly",
+                "--entrypoint",
+                "/bin/cat",
+                image,
+                "/state/last-success.json",
+            ],
+            capture_output=True,
+        )
+        assert json.loads(persisted_report.stdout) == report
         assert not list(work.iterdir())
     finally:
         subprocess.run(["docker", "rm", "--force", source], capture_output=True)
