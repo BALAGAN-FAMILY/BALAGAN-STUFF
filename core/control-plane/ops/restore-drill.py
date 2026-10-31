@@ -62,14 +62,18 @@ def require_pinned_image(image: str) -> None:
 
 
 def command(args: list[str], timeout: int, *, capture: bool = False) -> str:
-    result = subprocess.run(
-        args,
-        check=True,
-        text=True,
-        timeout=timeout,
-        stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-        stderr=subprocess.PIPE if capture else subprocess.DEVNULL,
-    )
+    try:
+        result = subprocess.run(
+            args,
+            check=True,
+            text=True,
+            timeout=timeout,
+            stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+    except subprocess.CalledProcessError as error:
+        executable = args[2] if args[:2] == ["gosu", "postgres"] else args[0]
+        raise DrillError(f"Database command failed: {executable}") from error
     return result.stdout.strip() if capture else ""
 
 
@@ -251,7 +255,7 @@ def main() -> int:
     try:
         print(json.dumps(restore(), sort_keys=True))
     except Exception as error:
-        print(f"Restore drill failed: {type(error).__name__}", file=sys.stderr)
+        print(f"Restore drill failed: {error}", file=sys.stderr)
         return 1
     return 0
 
