@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly BALAGAN isolated PostgreSQL restore drill
+
+[Timer]
+OnCalendar=Sun *-*-* 04:30:00
+RandomizedDelaySec=15m
+Persistent=true
+Unit=balagan-restore-drill.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,85 @@
+---
+- name: Require an immutable PostgreSQL 16 image for restore drill
+  ansible.builtin.assert:
+    that:
+      - backup_restore_drill_postgres_image is defined
+      - backup_restore_drill_postgres_image is match('^postgres:16(\\.[0-9]+)?@sha256:[0-9a-f]{64}$')
+    fail_msg: >-
+      backup_restore_drill_postgres_image must be a pinned postgres:16 digest.
+
+- name: Verify the off-host backup directory exists
+  ansible.builtin.stat:
+    path: "{{ backup_restore_drill_backup_directory }}"
+  register: backup_restore_drill_backup_directory_stat
+
+- name: Refuse setup without the existing backup receiver directory
+  ansible.builtin.assert:
+    that:
+      - backup_restore_drill_backup_directory_stat.stat.isdir | default(false)
+    fail_msg: >-
+      The existing off-host backup directory is absent; restore drill would have
+      no safe source dumps.
+
+- name: Create private restore drill state directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  loop:
+    - "{{ backup_restore_drill_state_directory }}"
+    - "{{ backup_restore_drill_work_directory }}"
+
+- name: Install restore drill script
+  ansible.builtin.copy:
+    src: "{{ backup_restore_drill_script_source }}"
+    dest: /usr/local/lib/balagan-ops/restore-drill.py
+    owner: root
+    group: root
+    mode: '0755'
+  notify: Reload restore drill systemd units
+
+- name: Install restore drill configuration
+  ansible.builtin.template:
+    src: restore-drill.json.j2
+    dest: /etc/balagan-ops/restore-drill.json
+    owner: root
+    group: root
+    mode: '0600'
+  notify: Reload restore drill systemd units
+
+- name: Install restore drill service
+  ansible.builtin.copy:
+    src: "{{ backup_restore_drill_service_source }}"
+    dest: /etc/systemd/system/balagan-restore-drill.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload restore drill systemd units
+
+- name: Install restore drill timer
+  ansible.builtin.copy:
+    src: "{{ backup_restore_drill_timer_source }}"
+    dest: /etc/systemd/system/balagan-restore-drill.timer
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload restore drill systemd units
+
+- name: Pull the pinned PostgreSQL image before enabling the timer
+  ansible.builtin.command:
+    argv:
+      - docker
+      - pull
+      - "{{ backup_restore_drill_postgres_image }}"
+  register: backup_restore_drill_pull
+  changed_when: "'Image is up to date' not in backup_restore_drill_pull.stdout"
+  no_log: true
+
+- name: Enable weekly restore drill timer
+  ansible.builtin.systemd:
+    name: balagan-restore-drill.timer
+    enabled: true
+    state: started
+    daemon_reload: true

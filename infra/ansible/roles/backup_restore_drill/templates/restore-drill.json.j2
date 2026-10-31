@@ -1,0 +1,8 @@
+{
+  "backup_directory": {{ backup_restore_drill_backup_directory | to_json }},
+  "state_directory": {{ backup_restore_drill_state_directory | to_json }},
+  "work_directory": {{ backup_restore_drill_work_directory | to_json }},
+  "postgres_image": {{ backup_restore_drill_postgres_image | to_json }},
+  "minimum_free_bytes": {{ backup_restore_drill_minimum_free_bytes | int }},
+  "timeout_seconds": {{ backup_restore_drill_timeout_seconds | int }}
+}

@@ -1,0 +1,4 @@
+---
+- name: Reload restore drill systemd units
+  ansible.builtin.systemd:
+    daemon_reload: true

@@ -1,0 +1,7 @@
+---
+- name: Install the isolated backup restore drill on the backup receiver
+  hosts: subscription_edge
+  become: true
+  gather_facts: true
+  roles:
+    - backup_restore_drill
