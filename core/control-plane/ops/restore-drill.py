@@ -165,14 +165,27 @@ def restore() -> dict[str, Any]:
 
     postgres = pwd.getpwnam("postgres")
     run_directory = work_root / ("run-" + secrets.token_hex(8))
+    input_directory = run_directory / "input"
     data_directory = run_directory / "data"
     socket_directory = run_directory / "socket"
     started = time.monotonic()
     postgres_started = False
     try:
-        for directory in (run_directory, data_directory, socket_directory):
+        for directory in (
+            run_directory,
+            data_directory,
+            socket_directory,
+        ):
             directory.mkdir(mode=0o700, parents=True, exist_ok=False)
             os.chown(directory, postgres.pw_uid, postgres.pw_gid)
+        input_directory.mkdir(mode=0o700, parents=True, exist_ok=False)
+        staged_dumps: dict[str, Path] = {}
+        for database, dump in dumps.items():
+            staged_dump = input_directory / dump.name
+            shutil.copyfile(dump, staged_dump)
+            os.chmod(staged_dump, 0o644)
+            staged_dumps[database] = staged_dump
+        os.chown(input_directory, postgres.pw_uid, postgres.pw_gid)
         command(
             postgres_command(
                 [
@@ -218,7 +231,8 @@ def restore() -> dict[str, Any]:
                 timeout,
             )
             command(
-                restore_command(database, dumps[database], socket_directory), timeout
+                restore_command(database, staged_dumps[database], socket_directory),
+                timeout,
             )
             tables[database] = public_table_count(database, socket_directory, timeout)
         result = {
