@@ -58,6 +58,15 @@ def test_container_has_no_network_or_published_ports(tmp_path):
     assert any("dst=/backups,readonly" in mount for mount in mounts)
 
 
+def test_restore_uses_postgres_role(tmp_path):
+    dump = write_dump(tmp_path, "balagan", "20261031T030000Z")
+
+    command = restore_drill.restore_command("drill", "balagan", dump)
+
+    assert command[command.index("-U") + 1] == "postgres"
+    assert command[-1] == "/backups/" + dump.name
+
+
 def test_free_space_reserves_at_least_six_gib(tmp_path):
     dumps = {
         database: write_dump(tmp_path, database, "20261031T030000Z")

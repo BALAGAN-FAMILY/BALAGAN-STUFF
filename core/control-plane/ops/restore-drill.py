@@ -149,6 +149,22 @@ def public_table_count(container: str, database: str, timeout: int) -> int:
     return count
 
 
+def restore_command(container: str, database: str, dump: Path) -> list[str]:
+    return [
+        "docker",
+        "exec",
+        container,
+        "pg_restore",
+        "--exit-on-error",
+        "--no-owner",
+        "--no-privileges",
+        "-U",
+        "postgres",
+        "--dbname=" + database,
+        "/backups/" + dump.name,
+    ]
+
+
 def write_report(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
@@ -192,20 +208,7 @@ def restore(
                 ["docker", "exec", container, "createdb", "-U", "postgres", database],
                 timeout,
             )
-            run(
-                [
-                    "docker",
-                    "exec",
-                    container,
-                    "pg_restore",
-                    "--exit-on-error",
-                    "--no-owner",
-                    "--no-privileges",
-                    "--dbname=" + database,
-                    "/backups/" + dumps[database].name,
-                ],
-                timeout,
-            )
+            run(restore_command(container, database, dumps[database]), timeout)
             tables[database] = public_table_count(container, database, timeout)
         result = {
             "completed_at": utc_now(),
