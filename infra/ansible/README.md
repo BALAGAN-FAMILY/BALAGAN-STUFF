@@ -33,8 +33,10 @@ Production inventory и ACME account email не хранятся в Git. Есл�
 `playbooks/install-restore-drill.yml` устанавливает еженедельную проверку только
 на существующем backup receiver subscription edge. Он не меняет Core, рабочий
 PostgreSQL, публичные listener'ы, контейнеры выдачи или backup receiver. В
-приватном inventory MSK1 должен входить в группу `subscription_edge`; также
-необходим digest неизменяемого образа PostgreSQL:
+приватном inventory MSK1 должен входить в группу `subscription_edge`; для
+одноразового inventory допустимо передать имя хоста через
+`backup_restore_drill_target`. Также необходим digest неизменяемого образа
+PostgreSQL:
 
 ```yaml
 backup_restore_drill_postgres_image: postgres:16@sha256:replace-with-64-lowercase-hex-digest

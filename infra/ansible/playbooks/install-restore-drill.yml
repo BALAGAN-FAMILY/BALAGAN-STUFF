@@ -1,6 +1,6 @@
 ---
 - name: Install the isolated backup restore drill on the backup receiver
-  hosts: subscription_edge
+  hosts: "{{ backup_restore_drill_target | default('subscription_edge') }}"
   become: true
   gather_facts: true
   roles:
