@@ -266,6 +266,8 @@ def test_container_restores_pair_without_network_or_docker_socket(tmp_path):
                 "--read-only",
                 "--cap-drop",
                 "ALL",
+                "--cap-add",
+                "DAC_OVERRIDE",
                 "--security-opt",
                 "no-new-privileges=true",
                 "--mount",
