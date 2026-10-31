@@ -17,6 +17,11 @@ spec = importlib.util.spec_from_file_location(
 restore_drill = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(restore_drill)
 
+POSTGRES_IMAGE = (
+    "postgres:16@sha256:"
+    "1beaa3084eee2676f20a9cd9928f0bf2c5bf674f8e49f81017912183d377c61c"
+)
+
 
 def write_dump(directory: Path, database: str, stamp: str) -> Path:
     path = directory / f"{database}-{stamp}.dump"
@@ -130,11 +135,15 @@ def test_container_restores_pair_without_network_or_docker_socket(tmp_path):
                 source,
                 "--env",
                 "POSTGRES_HOST_AUTH_METHOD=trust",
-                "postgres:16",
+                POSTGRES_IMAGE,
             ],
             capture_output=True,
         )
         for _ in range(30):
+            logs = subprocess.run(
+                ["docker", "logs", source],
+                capture_output=True,
+            )
             ready = subprocess.run(
                 [
                     "docker",
@@ -150,11 +159,15 @@ def test_container_restores_pair_without_network_or_docker_socket(tmp_path):
                 ],
                 capture_output=True,
             )
-            if ready.returncode == 0 and ready.stdout.strip() == b"1":
+            initialized = (
+                b"PostgreSQL init process complete; ready for start up."
+                in logs.stdout + logs.stderr
+            )
+            if initialized and ready.returncode == 0 and ready.stdout.strip() == b"1":
                 break
             time.sleep(1)
         else:
-            raise AssertionError("Synthetic PostgreSQL did not become ready")
+            raise AssertionError("Synthetic PostgreSQL did not finish initialization")
         for database in restore_drill.DATABASES:
             run(["docker", "exec", source, "createdb", "-U", "postgres", database])
             run(
