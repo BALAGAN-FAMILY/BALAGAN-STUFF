@@ -102,6 +102,20 @@ jobs:
           json.dump(data, open(path, "w", encoding="utf-8"), indent=2, sort_keys=True)
           PY
           done
+          repository="ghcr.io/${owner}/balagan-restore-drill"
+          metadata="$RUNNER_TEMP/balagan-restore-drill-metadata.json"
+          docker buildx build \
+            --push \
+            --file core/control-plane/ops/Dockerfile.restore-drill \
+            --tag "${repository}:sha-${GITHUB_SHA}" \
+            --tag "${repository}:main" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --metadata-file "$metadata" \
+            core/control-plane/ops
+          restore_drill_digest="$(jq -er '."containerimage.digest"' "$metadata")"
+          [[ "$restore_drill_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "Restore drill: \`${repository}@${restore_drill_digest}\`" >> "$GITHUB_STEP_SUMMARY"
           python3 - "$manifest" <<'PY'
           import json
           import sys

@@ -1,0 +1,21 @@
+[Unit]
+Description=BALAGAN isolated PostgreSQL restore drill
+After=docker.service
+Requires=docker.service
+ConditionPathIsDirectory={{ backup_restore_drill_backup_directory }}
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+ExecStart=/usr/bin/docker run --rm --name balagan-restore-drill --network none --pull never --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID --security-opt no-new-privileges=true --mount type=bind,src={{ backup_restore_drill_backup_directory }},dst=/backups,readonly --mount type=bind,src={{ backup_restore_drill_state_directory }},dst=/state --mount type=bind,src={{ backup_restore_drill_work_directory }},dst=/work --tmpfs /tmp:rw,noexec,nosuid,size=64m --tmpfs /var/run/postgresql:rw,noexec,nosuid,size=16m --env PYTHONDONTWRITEBYTECODE=1 --env BALAGAN_RESTORE_BACKUP_DIRECTORY=/backups --env BALAGAN_RESTORE_STATE_DIRECTORY=/state --env BALAGAN_RESTORE_WORK_DIRECTORY=/work --env BALAGAN_RESTORE_IMAGE_REFERENCE={{ backup_restore_drill_image }} --env BALAGAN_RESTORE_MINIMUM_FREE_BYTES={{ backup_restore_drill_minimum_free_bytes }} --env BALAGAN_RESTORE_TIMEOUT_SECONDS={{ backup_restore_drill_timeout_seconds }} {{ backup_restore_drill_image }}
+TimeoutStartSec=20min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths={{ backup_restore_drill_backup_directory }}
+ReadWritePaths={{ backup_restore_drill_state_directory }} {{ backup_restore_drill_work_directory }}
+
+[Install]
+WantedBy=multi-user.target

@@ -1,15 +1,9 @@
-"""Restore the newest complete off-host backup pair in an isolated PostgreSQL.
-
-The drill never connects to the production network or publishes a port.  It is
-intentionally a host-side operations script: its configuration is root-owned
-and it only needs Docker plus the backup receiver directory.
-"""
+"""Restore the newest off-host backup pair inside this disposable container."""
 
 # ruff: noqa: S603, S607
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
@@ -18,7 +12,6 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -27,12 +20,15 @@ DATABASES = ("balagan", "balagan_billing")
 DUMP_PATTERN = re.compile(
     r"^(?P<database>balagan|balagan_billing)-(?P<stamp>\d{8}T\d{6}Z)\.dump$"
 )
+IMAGE_PATTERN = re.compile(
+    r"^ghcr\.io/balagan-family/balagan-restore-drill@sha256:[0-9a-f]{64}$"
+)
 MINIMUM_FREE_BYTES = 6 * 1024**3
 DEFAULT_TIMEOUT_SECONDS = 600
 
 
 class DrillError(RuntimeError):
-    """The backup pair cannot be safely restored and verified."""
+    """The selected backup pair cannot be restored safely."""
 
 
 def utc_now() -> str:
@@ -54,52 +50,20 @@ def load_latest_pair(directory: Path) -> tuple[str, dict[str, Path]]:
 
 
 def required_free_bytes(dumps: dict[str, Path], configured_minimum: int) -> int:
-    """Reserve room for expanded data and Docker's temporary restore files."""
     if configured_minimum < MINIMUM_FREE_BYTES:
         raise DrillError("Configured free-space threshold is below the safety minimum")
     expanded_size = sum(path.stat().st_size for path in dumps.values()) * 4
     return max(configured_minimum, expanded_size)
 
 
-def require_pinned_postgres_image(image: str) -> None:
-    if not re.fullmatch(r"postgres:16(?:\.\d+)?@sha256:[0-9a-f]{64}", image):
-        raise DrillError("PostgreSQL image must be a postgres:16 immutable digest")
+def require_pinned_image(image: str) -> None:
+    if not IMAGE_PATTERN.fullmatch(image):
+        raise DrillError("Restore drill image must be an immutable GHCR digest")
 
 
-def docker_command(
-    container: str,
-    image: str,
-    backup_directory: Path,
-    work_directory: Path,
-) -> list[str]:
-    """Build a container command with no network and no published ports."""
-    return [
-        "docker",
-        "run",
-        "--detach",
-        "--name",
-        container,
-        "--network",
-        "none",
-        "--pull",
-        "never",
-        "--security-opt",
-        "no-new-privileges:true",
-        "--mount",
-        f"type=bind,src={work_directory},dst=/var/lib/postgresql/data",
-        "--mount",
-        f"type=bind,src={backup_directory},dst=/backups,readonly",
-        "--tmpfs",
-        "/tmp:rw,noexec,nosuid,size=64m",  # noqa: S108 -- Docker tmpfs mount, not host path.
-        "--env",
-        "POSTGRES_HOST_AUTH_METHOD=trust",
-        image,
-    ]
-
-
-def run(command: list[str], timeout: int, *, capture: bool = False) -> str:
+def command(args: list[str], timeout: int, *, capture: bool = False) -> str:
     result = subprocess.run(
-        command,
+        args,
         check=True,
         text=True,
         timeout=timeout,
@@ -109,37 +73,42 @@ def run(command: list[str], timeout: int, *, capture: bool = False) -> str:
     return result.stdout.strip() if capture else ""
 
 
-def wait_for_postgres(
-    container: str, timeout: int, sleep: Callable[[float], None]
-) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        result = subprocess.run(
-            ["docker", "exec", container, "pg_isready", "-U", "postgres"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        if result.returncode == 0:
-            return
-        sleep(1)
-    raise DrillError("Timed out waiting for isolated PostgreSQL")
+def postgres_command(args: list[str]) -> list[str]:
+    return ["gosu", "postgres", *args]
 
 
-def public_table_count(container: str, database: str, timeout: int) -> int:
-    output = run(
+def restore_command(database: str, dump: Path, socket_directory: Path) -> list[str]:
+    return postgres_command(
         [
-            "docker",
-            "exec",
-            container,
-            "psql",
+            "pg_restore",
+            "--exit-on-error",
+            "--no-owner",
+            "--no-privileges",
+            "-h",
+            str(socket_directory),
             "-U",
             "postgres",
-            "-d",
-            database,
-            "-Atc",
-            "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname='public'",
-        ],
+            "--dbname=" + database,
+            str(dump),
+        ]
+    )
+
+
+def public_table_count(database: str, socket_directory: Path, timeout: int) -> int:
+    output = command(
+        postgres_command(
+            [
+                "psql",
+                "-h",
+                str(socket_directory),
+                "-U",
+                "postgres",
+                "-d",
+                database,
+                "-Atc",
+                "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname='public'",
+            ]
+        ),
         timeout,
         capture=True,
     )
@@ -147,22 +116,6 @@ def public_table_count(container: str, database: str, timeout: int) -> int:
     if count == 0:
         raise DrillError(f"Restored database {database} has no public tables")
     return count
-
-
-def restore_command(container: str, database: str, dump: Path) -> list[str]:
-    return [
-        "docker",
-        "exec",
-        container,
-        "pg_restore",
-        "--exit-on-error",
-        "--no-owner",
-        "--no-privileges",
-        "-U",
-        "postgres",
-        "--dbname=" + database,
-        "/backups/" + dump.name,
-    ]
 
 
 def write_report(path: Path, payload: dict[str, Any]) -> None:
@@ -173,18 +126,27 @@ def write_report(path: Path, payload: dict[str, Any]) -> None:
     temporary.replace(path)
 
 
-def restore(
-    config: dict[str, Any], *, sleep: Callable[[float], None] = time.sleep
-) -> dict[str, Any]:
-    backup_directory = Path(config["backup_directory"]).resolve(strict=True)
-    state_directory = Path(config["state_directory"]).resolve()
-    work_root = Path(config["work_directory"]).resolve()
-    image = str(config["postgres_image"])
-    timeout = int(config.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS))
-    minimum_free = int(config.get("minimum_free_bytes", MINIMUM_FREE_BYTES))
+def required_path(name: str) -> Path:
+    value = os.environ.get(name)
+    if not value:
+        raise DrillError(f"Missing required runtime setting: {name}")
+    return Path(value).resolve()
+
+
+def restore() -> dict[str, Any]:
+    backup_directory = required_path("BALAGAN_RESTORE_BACKUP_DIRECTORY")
+    state_directory = required_path("BALAGAN_RESTORE_STATE_DIRECTORY")
+    work_root = required_path("BALAGAN_RESTORE_WORK_DIRECTORY")
+    image = os.environ.get("BALAGAN_RESTORE_IMAGE_REFERENCE", "")
+    timeout = int(
+        os.environ.get("BALAGAN_RESTORE_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS)
+    )
+    minimum_free = int(
+        os.environ.get("BALAGAN_RESTORE_MINIMUM_FREE_BYTES", MINIMUM_FREE_BYTES)
+    )
     if timeout < 60:
         raise DrillError("Restore timeout must be at least 60 seconds")
-    require_pinned_postgres_image(image)
+    require_pinned_image(image)
     stamp, dumps = load_latest_pair(backup_directory)
     required = required_free_bytes(dumps, minimum_free)
     free = shutil.disk_usage(work_root).free
@@ -193,23 +155,66 @@ def restore(
             f"Insufficient disk space for restore drill: need {required}, have {free}"
         )
 
-    container = "balagan-restore-drill-" + secrets.token_hex(8)
-    run_directory = work_root / container
+    import pwd
+
+    postgres = pwd.getpwnam("postgres")
+    run_directory = work_root / ("run-" + secrets.token_hex(8))
+    data_directory = run_directory / "data"
+    socket_directory = run_directory / "socket"
     started = time.monotonic()
+    postgres_started = False
     try:
-        run_directory.mkdir(mode=0o700, parents=False)
-        run(
-            docker_command(container, image, backup_directory, run_directory), timeout
+        for directory in (run_directory, data_directory, socket_directory):
+            directory.mkdir(mode=0o700, parents=True, exist_ok=False)
+            os.chown(directory, postgres.pw_uid, postgres.pw_gid)
+        command(
+            postgres_command(
+                [
+                    "initdb",
+                    "-D",
+                    str(data_directory),
+                    "--auth-local=trust",
+                    "--auth-host=reject",
+                ]
+            ),
+            timeout,
         )
-        wait_for_postgres(container, timeout, sleep)
+        command(
+            postgres_command(
+                [
+                    "pg_ctl",
+                    "-D",
+                    str(data_directory),
+                    "-o",
+                    "-c listen_addresses='' -c unix_socket_directories='"
+                    + str(socket_directory)
+                    + "'",
+                    "-w",
+                    "start",
+                ]
+            ),
+            timeout,
+        )
+        postgres_started = True
         tables: dict[str, int] = {}
         for database in DATABASES:
-            run(
-                ["docker", "exec", container, "createdb", "-U", "postgres", database],
+            command(
+                postgres_command(
+                    [
+                        "createdb",
+                        "-h",
+                        str(socket_directory),
+                        "-U",
+                        "postgres",
+                        database,
+                    ]
+                ),
                 timeout,
             )
-            run(restore_command(container, database, dumps[database]), timeout)
-            tables[database] = public_table_count(container, database, timeout)
+            command(
+                restore_command(database, dumps[database], socket_directory), timeout
+            )
+            tables[database] = public_table_count(database, socket_directory, timeout)
         result = {
             "completed_at": utc_now(),
             "duration_seconds": round(time.monotonic() - started, 2),
@@ -230,24 +235,21 @@ def restore(
         )
         raise
     finally:
-        subprocess.run(
-            ["docker", "rm", "--force", container],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
+        if postgres_started:
+            subprocess.run(
+                postgres_command(
+                    ["pg_ctl", "-D", str(data_directory), "-m", "fast", "-w", "stop"]
+                ),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
         shutil.rmtree(run_directory, ignore_errors=True)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--config", default="/etc/balagan-ops/restore-drill.json", type=Path
-    )
-    args = parser.parse_args()
     try:
-        config = json.loads(args.config.read_text(encoding="utf-8"))
-        print(json.dumps(restore(config), sort_keys=True))
+        print(json.dumps(restore(), sort_keys=True))
     except Exception as error:
         print(f"Restore drill failed: {type(error).__name__}", file=sys.stderr)
         return 1

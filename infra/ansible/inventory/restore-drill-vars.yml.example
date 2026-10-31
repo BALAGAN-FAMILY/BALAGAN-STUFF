@@ -1,0 +1,6 @@
+# Шаблон приватного Ansible Vault для restore drill на backup receiver.
+# Реальные digest, GHCR token и inventory не добавлять в Git.
+
+backup_restore_drill_image: ghcr.io/balagan-family/balagan-restore-drill@sha256:replace-with-64-lowercase-hex-digest
+backup_restore_drill_ghcr_username: replace-with-ghcr-reader
+backup_restore_drill_ghcr_token: replace-with-read-packages-token

@@ -4,9 +4,7 @@ backup_restore_drill_state_directory: /var/lib/balagan-ops/restore-drill
 backup_restore_drill_work_directory: /var/lib/balagan-ops/restore-drill/work
 backup_restore_drill_minimum_free_bytes: 6442450944
 backup_restore_drill_timeout_seconds: 600
-backup_restore_drill_script_source: >-
-  {{ playbook_dir }}/../../../core/control-plane/ops/restore-drill.py
 backup_restore_drill_service_source: >-
-  {{ playbook_dir }}/../../../core/control-plane/ops/balagan-restore-drill.service
+  {{ playbook_dir }}/../../../core/control-plane/ops/balagan-restore-drill.service.j2
 backup_restore_drill_timer_source: >-
   {{ playbook_dir }}/../../../core/control-plane/ops/balagan-restore-drill.timer

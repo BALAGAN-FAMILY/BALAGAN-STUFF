@@ -35,22 +35,29 @@ Production inventory и ACME account email не хранятся в Git. Есл�
 PostgreSQL, публичные listener'ы, контейнеры выдачи или backup receiver. В
 приватном inventory MSK1 должен входить в группу `subscription_edge`; для
 одноразового inventory допустимо передать имя хоста через
-`backup_restore_drill_target`. Также необходим digest неизменяемого образа
-PostgreSQL:
+`backup_restore_drill_target`. Также необходимы digest образа из GHCR и
+read-only технические учётные данные GHCR:
 
 ```yaml
-backup_restore_drill_postgres_image: postgres:16@sha256:replace-with-64-lowercase-hex-digest
+backup_restore_drill_image: ghcr.io/balagan-family/balagan-restore-drill@sha256:replace-with-64-lowercase-hex-digest
+backup_restore_drill_ghcr_username: vault-value
+backup_restore_drill_ghcr_token: vault-value
 ```
 
 Playbook отклонит изменяемый tag и хост без существующего receiver
-`/var/backups/balagan-core`. Он скачивает выбранный образ и включает таймер на
-воскресенье 04:30 по Москве; первый restore автоматически не
-запускается. После проверки вывода playbook оператор может запустить первую
+`/var/backups/balagan-core`. Он скачивает выбранный неизменяемый образ из GHCR и
+включает таймер на воскресенье 04:30 по Москве; первый restore автоматически
+не запускается. После проверки вывода playbook оператор может запустить первую
 проверку:
 
 ```bash
+cp infra/ansible/inventory/restore-drill-vars.yml.example \
+  /path/to/private-restore-drill-vars.yml
+ansible-vault encrypt /path/to/private-restore-drill-vars.yml
+
 ANSIBLE_CONFIG=infra/ansible/ansible.cfg ansible-playbook \
   -i /path/to/private-inventory.ini \
+  -e @/path/to/private-restore-drill-vars.yml \
   infra/ansible/playbooks/install-restore-drill.yml
 
 ansible subscription_edge -i /path/to/private-inventory.ini -b \

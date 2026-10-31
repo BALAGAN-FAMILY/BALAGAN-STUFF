@@ -1,11 +1,15 @@
 ---
-- name: Require an immutable PostgreSQL 16 image for restore drill
+- name: Require an immutable GHCR restore drill image
   ansible.builtin.assert:
     that:
-      - backup_restore_drill_postgres_image is defined
-      - backup_restore_drill_postgres_image is match('^postgres:16(\\.[0-9]+)?@sha256:[0-9a-f]{64}$')
+      - backup_restore_drill_image is defined
+      - backup_restore_drill_image is match('^ghcr\\.io/balagan-family/balagan-restore-drill@sha256:[0-9a-f]{64}$')
+      - backup_restore_drill_ghcr_username is defined
+      - backup_restore_drill_ghcr_username | length > 0
+      - backup_restore_drill_ghcr_token is defined
+      - backup_restore_drill_ghcr_token | length > 0
     fail_msg: >-
-      backup_restore_drill_postgres_image must be a pinned postgres:16 digest.
+      A pinned restore drill image and read-only GHCR credentials are required.
 
 - name: Verify the off-host backup directory exists
   ansible.builtin.stat:
@@ -31,26 +35,8 @@
     - "{{ backup_restore_drill_state_directory }}"
     - "{{ backup_restore_drill_work_directory }}"
 
-- name: Install restore drill script
-  ansible.builtin.copy:
-    src: "{{ backup_restore_drill_script_source }}"
-    dest: /usr/local/lib/balagan-ops/restore-drill.py
-    owner: root
-    group: root
-    mode: '0755'
-  notify: Reload restore drill systemd units
-
-- name: Install restore drill configuration
-  ansible.builtin.template:
-    src: restore-drill.json.j2
-    dest: /etc/balagan-ops/restore-drill.json
-    owner: root
-    group: root
-    mode: '0600'
-  notify: Reload restore drill systemd units
-
 - name: Install restore drill service
-  ansible.builtin.copy:
+  ansible.builtin.template:
     src: "{{ backup_restore_drill_service_source }}"
     dest: /etc/systemd/system/balagan-restore-drill.service
     owner: root
@@ -67,15 +53,41 @@
     mode: '0644'
   notify: Reload restore drill systemd units
 
-- name: Pull the pinned PostgreSQL image before enabling the timer
-  ansible.builtin.command:
-    argv:
-      - docker
-      - pull
-      - "{{ backup_restore_drill_postgres_image }}"
-  register: backup_restore_drill_pull
-  changed_when: "'Image is up to date' not in backup_restore_drill_pull.stdout"
-  no_log: true
+- name: Authenticate and pull the pinned restore drill image
+  when: not ansible_check_mode
+  block:
+    - name: Log in to GHCR with the read-only account
+      ansible.builtin.command:
+        argv:
+          - docker
+          - login
+          - ghcr.io
+          - --username
+          - "{{ backup_restore_drill_ghcr_username }}"
+          - --password-stdin
+      args:
+        stdin: "{{ backup_restore_drill_ghcr_token }}"
+      changed_when: false
+      no_log: true
+
+    - name: Pull the pinned restore drill image
+      ansible.builtin.command:
+        argv:
+          - docker
+          - pull
+          - "{{ backup_restore_drill_image }}"
+      register: backup_restore_drill_pull
+      changed_when: "'Downloaded newer image' in backup_restore_drill_pull.stdout or 'Pull complete' in backup_restore_drill_pull.stdout"
+      no_log: true
+  always:
+    - name: Remove the temporary GHCR login
+      ansible.builtin.command:
+        argv:
+          - docker
+          - logout
+          - ghcr.io
+      changed_when: false
+      no_log: true
 
 - name: Enable weekly restore drill timer
   ansible.builtin.systemd:

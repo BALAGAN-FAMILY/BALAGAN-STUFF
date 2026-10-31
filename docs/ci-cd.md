@@ -26,6 +26,9 @@
 
 Каждый push в `main` запускает `Publish images`. Workflow полностью выполняет
 тот же CI, затем отправляет образы в GHCR с тегами `sha-<полный SHA>` и `main`.
+Отдельно публикуется `balagan-restore-drill`: он не входит в manifest Core,
+поскольку запускается systemd timer'ом на backup receiver, но Ansible принимает
+его только по immutable digest.
 После этого он публикует OCI-образ `balagan-core-release-manifest`: в нём лежит
 JSON со всеми точными ссылками `repository@sha256:...` для этого коммита.
 

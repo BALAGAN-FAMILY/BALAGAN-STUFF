@@ -1,0 +1,13 @@
+FROM postgres:16@sha256:1beaa3084eee2676f20a9cd9928f0bf2c5bf674f8e49f81017912183d377c61c
+
+USER root
+
+RUN apt-get update \
+    && apt-get install --no-install-recommends --yes python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY restore-drill.py /usr/local/bin/balagan-restore-drill
+
+RUN chmod 0555 /usr/local/bin/balagan-restore-drill
+
+ENTRYPOINT ["python3", "/usr/local/bin/balagan-restore-drill"]
