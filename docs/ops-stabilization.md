@@ -54,7 +54,8 @@ timer — ежедневно в 03:00 по времени сервера с rand
 контейнере без сети, портов и Docker socket, восстанавливает обе базы и удаляет временные
 данные. Отчёт доступен только root в
 `/var/lib/balagan-ops/restore-drill/last-success.json`; при неуспехе создаётся
-`last-failure.json`. Не восстанавливать dump поверх production. Архивная
+`last-failure.json`. Рабочий каталог временной базы принадлежит UID/GID 999
+(`postgres` внутри образа), а state-каталог остаётся root-only. Не восстанавливать dump поверх production. Архивная
 проверка `pg_restore -l` и SHA-256 передачи сами по себе не доказывают полный
 restore.
 

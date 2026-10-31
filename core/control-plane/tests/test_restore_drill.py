@@ -108,6 +108,7 @@ def test_container_restores_pair_without_network_or_docker_socket(tmp_path):
     work = tmp_path / "work"
     for directory in (backup, state, work):
         directory.mkdir()
+    work.chmod(0o777)
     ops_directory = Path(__file__).parents[1] / "ops"
 
     def run(args: list[str], **kwargs) -> subprocess.CompletedProcess[str]:

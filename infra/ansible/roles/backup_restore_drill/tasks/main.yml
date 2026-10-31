@@ -24,16 +24,21 @@
       The existing off-host backup directory is absent; restore drill would have
       no safe source dumps.
 
-- name: Create private restore drill state directories
+- name: Create private restore drill state directory
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ backup_restore_drill_state_directory }}"
     state: directory
     owner: root
     group: root
     mode: '0700'
-  loop:
-    - "{{ backup_restore_drill_state_directory }}"
-    - "{{ backup_restore_drill_work_directory }}"
+
+- name: Create private PostgreSQL-owned restore drill work directory
+  ansible.builtin.file:
+    path: "{{ backup_restore_drill_work_directory }}"
+    state: directory
+    owner: "{{ backup_restore_drill_postgres_uid }}"
+    group: "{{ backup_restore_drill_postgres_gid }}"
+    mode: '0700'
 
 - name: Install restore drill service
   ansible.builtin.template:

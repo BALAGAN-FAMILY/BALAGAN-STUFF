@@ -164,8 +164,6 @@ def restore() -> dict[str, Any]:
     import pwd
 
     postgres = pwd.getpwnam("postgres")
-    os.chown(work_root, postgres.pw_uid, postgres.pw_gid)
-    os.chmod(work_root, 0o700)
     run_directory = work_root / ("run-" + secrets.token_hex(8))
     data_directory = run_directory / "data"
     socket_directory = run_directory / "socket"

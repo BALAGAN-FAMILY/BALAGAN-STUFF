@@ -2,6 +2,8 @@
 backup_restore_drill_backup_directory: /var/backups/balagan-core
 backup_restore_drill_state_directory: /var/lib/balagan-ops/restore-drill
 backup_restore_drill_work_directory: /var/lib/balagan-ops/restore-drill/work
+backup_restore_drill_postgres_uid: '999'
+backup_restore_drill_postgres_gid: '999'
 backup_restore_drill_minimum_free_bytes: 6442450944
 backup_restore_drill_timeout_seconds: 600
 backup_restore_drill_service_source: >-
