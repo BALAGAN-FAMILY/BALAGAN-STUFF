@@ -73,7 +73,9 @@ def command(args: list[str], timeout: int, *, capture: bool = False) -> str:
         )
     except subprocess.CalledProcessError as error:
         executable = args[2] if args[:2] == ["gosu", "postgres"] else args[0]
-        raise DrillError(f"Database command failed: {executable}") from error
+        detail = (error.stderr or "").strip().splitlines()
+        suffix = f": {detail[-1]}" if detail else ""
+        raise DrillError(f"Database command failed: {executable}{suffix}") from error
     return result.stdout.strip() if capture else ""
 
 
