@@ -1,0 +1,14 @@
+[Unit]
+Description=BALAGAN operational monitor
+After=docker.service network-online.target
+Wants=network-online.target
+OnFailure=balagan-ops-alert@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {{ core_release_ops_monitor_directory }}/ops-monitor.py
+TimeoutStartSec=20min
+UMask=0077
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true

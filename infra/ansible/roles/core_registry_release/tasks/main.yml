@@ -260,6 +260,155 @@
       loop_control:
         label: "{{ item.item.key }}"
 
+    - name: Check whether a managed monitor configuration already exists
+      ansible.builtin.stat:
+        path: "{{ core_release_ops_monitor_config_directory }}/monitor.json"
+      register: core_release_ops_monitor_config_stat
+      changed_when: false
+
+    - name: Check whether the legacy monitor configuration is available
+      ansible.builtin.stat:
+        path: "{{ core_release_legacy_ops_runtime }}"
+      register: core_release_legacy_ops_runtime_stat
+      changed_when: false
+
+    - name: Require a monitor configuration before changing its runtime
+      ansible.builtin.assert:
+        that:
+          - >-
+            (core_release_ops_monitor_config_stat.stat.exists and
+            core_release_ops_monitor_config_stat.stat.isreg) or
+            (core_release_legacy_ops_runtime_stat.stat.exists and
+            core_release_legacy_ops_runtime_stat.stat.isreg)
+        fail_msg: >-
+          Neither the managed nor the legacy monitor configuration is available.
+          Restore its configuration before changing the monitor service.
+
+    - name: Select the existing monitor configuration source
+      ansible.builtin.set_fact:
+        core_release_ops_monitor_config_source: >-
+          {{ core_release_ops_monitor_config_directory ~ '/monitor.json'
+             if (core_release_ops_monitor_config_stat.stat.exists and
+                 core_release_ops_monitor_config_stat.stat.isreg)
+             else core_release_legacy_ops_runtime }}
+      no_log: true
+
+    - name: Read the existing monitor configuration without logging its secret
+      ansible.builtin.slurp:
+        src: "{{ core_release_ops_monitor_config_source }}"
+      register: core_release_legacy_ops_runtime_raw
+      no_log: true
+
+    - name: Extract the existing monitor configuration
+      ansible.builtin.set_fact:
+        core_release_ops_monitor_config: >-
+          {{ (core_release_legacy_ops_runtime_raw.content | b64decode | from_json)
+             if (core_release_ops_monitor_config_stat.stat.exists and
+                 core_release_ops_monitor_config_stat.stat.isreg)
+             else (core_release_legacy_ops_runtime_raw.content | b64decode | from_json).monitor }}
+      no_log: true
+
+    - name: Create root-only monitor directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: "{{ core_release_ops_monitor_directory }}", mode: "0755" }
+        - { path: "{{ core_release_ops_monitor_config_directory }}", mode: "0700" }
+        - { path: "{{ core_release_ops_monitor_state_directory }}", mode: "0700" }
+
+    - name: Migrate monitor configuration to its stable root-only location
+      ansible.builtin.copy:
+        content: "{{ core_release_ops_monitor_config | to_nice_json }}\n"
+        dest: "{{ core_release_ops_monitor_config_directory }}/monitor.json"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Check whether the existing monitor state needs migration
+      ansible.builtin.stat:
+        path: "{{ core_release_ops_monitor_state_directory }}/monitor-state.json"
+      register: core_release_ops_monitor_state_stat
+      changed_when: false
+
+    - name: Check whether the legacy monitor state is available
+      ansible.builtin.stat:
+        path: "{{ core_release_legacy_ops_state }}"
+      register: core_release_legacy_ops_state_stat
+      changed_when: false
+
+    - name: Preserve active incident state during monitor migration
+      ansible.builtin.copy:
+        src: "{{ core_release_legacy_ops_state }}"
+        dest: "{{ core_release_ops_monitor_state_directory }}/monitor-state.json"
+        owner: root
+        group: root
+        mode: "0600"
+        remote_src: true
+      when:
+        - not core_release_ops_monitor_state_stat.stat.exists
+        - core_release_legacy_ops_state_stat.stat.exists
+
+    - name: Remove a leftover monitor source container
+      ansible.builtin.command:
+        argv:
+          - docker
+          - rm
+          - -f
+          - balagan-release-ops-monitor-inspect
+      changed_when: false
+      failed_when: false
+
+    - name: Create a transient Core image container for the monitor source
+      ansible.builtin.command:
+        argv:
+          - docker
+          - create
+          - --name
+          - balagan-release-ops-monitor-inspect
+          - "{{ core_release_image_refs.core }}"
+      register: core_release_ops_monitor_container
+      changed_when: false
+
+    - name: Install the monitor source from the selected immutable Core image
+      ansible.builtin.command:
+        argv:
+          - docker
+          - cp
+          - "{{ core_release_ops_monitor_container.stdout }}:/app/ops/ops-monitor.py"
+          - "{{ core_release_ops_monitor_directory }}/ops-monitor.py"
+      changed_when: true
+
+    - name: Set monitor source ownership and permissions
+      ansible.builtin.file:
+        path: "{{ core_release_ops_monitor_directory }}/ops-monitor.py"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install monitor systemd units
+      ansible.builtin.template:
+        src: "{{ item.source }}"
+        dest: "/etc/systemd/system/{{ item.destination }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - { source: balagan-ops-monitor.service.j2, destination: balagan-ops-monitor.service }
+        - { source: balagan-ops-monitor.timer.j2, destination: balagan-ops-monitor.timer }
+        - { source: "balagan-ops-alert@.service.j2", destination: "balagan-ops-alert@.service" }
+
+    - name: Enable the managed monitor timer
+      ansible.builtin.systemd:
+        name: balagan-ops-monitor.timer
+        enabled: true
+        state: restarted
+        daemon_reload: true
+
     - name: Run read-only release preflight against the staged bundle
       ansible.builtin.include_role:
         name: core_release_preflight
@@ -430,6 +579,16 @@
           - rm
           - -f
           - balagan-release-manifest-inspect
+      changed_when: false
+      failed_when: false
+
+    - name: Remove temporary monitor source container if a prior step failed
+      ansible.builtin.command:
+        argv:
+          - docker
+          - rm
+          - -f
+          - balagan-release-ops-monitor-inspect
       changed_when: false
       failed_when: false
 

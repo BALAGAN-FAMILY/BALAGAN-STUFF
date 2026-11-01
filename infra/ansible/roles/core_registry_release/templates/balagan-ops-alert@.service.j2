@@ -1,0 +1,10 @@
+[Unit]
+Description=BALAGAN operational alert for %I
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {{ core_release_ops_monitor_directory }}/ops-monitor.py --failure-unit %I
+TimeoutStartSec=30s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true

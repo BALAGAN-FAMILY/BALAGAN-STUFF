@@ -1,0 +1,10 @@
+[Unit]
+Description=BALAGAN operational monitor timer
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec={{ core_release_ops_monitor_interval_seconds }}s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

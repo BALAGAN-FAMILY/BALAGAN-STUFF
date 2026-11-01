@@ -3,11 +3,15 @@
 # ruff: noqa: S603, S310
 
 import json
+import re
 import shutil
 import subprocess
 import time
 from pathlib import Path
 from urllib.request import Request, urlopen
+
+
+RECOVERY_STABLE_SECONDS = 6 * 60
 
 
 def command(args):
@@ -126,12 +130,20 @@ def check(config, state_path):
     for key in sorted(set(current) | set(state)):
         previous = state.get(key, {})
         if key in current:
-            if now - previous.get("sent", 0) > 6 * 3600:
+            previous.pop("recovery_started_at", None)
+            if not previous or now - previous.get("sent", 0) > 6 * 3600:
                 notify(config, "⚠️ BALAGAN / " + config["role"] + "\n" + current[key])
                 state[key] = {"sent": now}
+            elif key in state:
+                state[key] = previous
         else:
-            notify(config, "✅ BALAGAN / " + config["role"] + "\nВосстановлено: " + key)
-            state.pop(key, None)
+            recovery_started_at = previous.get("recovery_started_at")
+            if recovery_started_at is None:
+                previous["recovery_started_at"] = now
+                state[key] = previous
+            elif now - recovery_started_at >= RECOVERY_STABLE_SECONDS:
+                notify(config, "✅ BALAGAN / " + config["role"] + "\nВосстановлено: " + key)
+                state.pop(key, None)
     state_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temporary = state_path.with_suffix(".tmp")
     temporary.write_text(json.dumps(state))
@@ -144,5 +156,17 @@ if __name__ == "__main__":
     config = json.loads(Path("/etc/balagan-ops/monitor.json").read_text())
     if "--test" in sys.argv:
         notify(config, "✅ BALAGAN: проверка оповещений на " + config["role"])
+    elif len(sys.argv) == 3 and sys.argv[1] == "--failure-unit":
+        unit = sys.argv[2]
+        if re.fullmatch(r"balagan-[A-Za-z0-9_.@-]+", unit) is None:
+            raise SystemExit("invalid failed unit")
+        notify(
+            config,
+            "⚠️ BALAGAN / "
+            + config["role"]
+            + "\nОшибка службы: "
+            + unit
+            + "\nПроверьте журнал службы; секреты в уведомление не включены.",
+        )
     else:
         check(config, Path("/var/lib/balagan-ops/monitor-state.json"))

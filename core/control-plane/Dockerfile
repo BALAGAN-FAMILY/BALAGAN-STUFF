@@ -10,6 +10,7 @@ COPY pyproject.toml README.md /app/
 COPY src /app/src
 COPY alembic.ini /app/alembic.ini
 COPY migrations /app/migrations
+COPY ops /app/ops
 RUN python -m pip install --no-cache-dir .
 
 USER balaganshik

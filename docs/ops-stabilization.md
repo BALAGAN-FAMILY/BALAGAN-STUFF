@@ -28,6 +28,9 @@ Ops scripts находятся в `core/control-plane/ops`:
 - `backup-container.py`: обе БД, проверка pg_restore, передача SSH с SHA-256;
 - `backup-receive.py`: restricted forced command `put <filename> <sha256>`;
 - `ops-monitor.py`: checks, Telegram incident/recovery, повтор через шесть часов.
+  Восстановление уведомляется только после шести минут непрерывно успешных
+  проверок: краткий reconnect не закрывает инцидент и не создаёт новую пару
+  сообщений.
 
 Runtime configuration хранится в `/etc/balagan-ops` (root 0700), JSON файлы и
 private key имеют 0600 и не попадают в Git. Core backup config: `directory`,
@@ -47,6 +50,11 @@ timer — ежедневно в 03:00 по времени сервера с rand
 `balagan-ops-monitor.timer` запускает проверку каждые две минуты. Проверяются:
 ошибка backup service, свежесть копий обеих БД (30 часов), диск (85%), выдача
 старше пяти минут и heartbeat активных нод старше трёх минут.
+
+Скрипт мониторинга извлекается из digest-прикреплённого Core image во время
+Ansible release; его конфигурация и state остаются root-only на Core. При первом
+таком rollout существующие runtime config и state безопасно переносятся из
+предыдущего staging runtime, после чего systemd больше от него не зависит.
 
 Для rehearsal раз в неделю запускается `balagan-restore-drill.timer` на MSK1.
 Он выбирает только последнюю полную пару dump с одной UTC-меткой, проверяет

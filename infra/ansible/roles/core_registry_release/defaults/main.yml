@@ -29,3 +29,11 @@ core_release_health_checks:
 core_release_env_allowed_modes:
   - "0600"
   - "0640"
+core_release_control_ws_ping_interval_seconds: 300
+core_release_control_ws_ping_timeout_seconds: 60
+core_release_ops_monitor_directory: /usr/local/lib/balagan-ops
+core_release_ops_monitor_config_directory: /etc/balagan-ops
+core_release_ops_monitor_state_directory: /var/lib/balagan-ops
+core_release_ops_monitor_interval_seconds: 120
+core_release_legacy_ops_runtime: /opt/balagan-staging-20261013/ops-preparation/runtime.json
+core_release_legacy_ops_state: /opt/balagan-staging-20261013/ops-preparation/monitor-state.json
