@@ -18,6 +18,10 @@ from .dashboard import Dashboard
 router = Router()
 
 
+class PurchaseStates(StatesGroup):
+    waiting_promo = State()
+
+
 class AdminStates(StatesGroup):
     waiting_search = State()
     waiting_grant_target = State()
@@ -383,9 +387,11 @@ async def callback_plans(
     call: CallbackQuery,
     billing: BillingClient,
     dashboard: Dashboard,
+    state: FSMContext,
 ) -> None:
     if not isinstance(call.message, Message):
         return
+    await state.clear()
     await dashboard.show_from_callback(
         call.message,
         call.from_user.id,
@@ -401,6 +407,7 @@ async def callback_tier_plans(
     call: CallbackQuery,
     billing: BillingClient,
     dashboard: Dashboard,
+    state: FSMContext,
 ) -> None:
     if not isinstance(call.message, Message):
         return
@@ -428,6 +435,7 @@ async def callback_tier_plans(
     if access_tier not in {"standard", "regions"}:
         await call.answer("Тариф не найден", show_alert=True)
         return
+    await state.clear()
     try:
         items = await billing.plans(call.from_user.id)
         if subscription_id is not None:
@@ -470,6 +478,72 @@ async def callback_tier_plans(
         ),
     )
     await call.answer()
+
+
+@router.callback_query(F.data == "promo:enter")
+async def promo_entry_start(
+    call: CallbackQuery,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    if not isinstance(call.message, Message):
+        return
+    await state.set_state(PurchaseStates.waiting_promo)
+    await dashboard.show_from_callback(
+        call.message,
+        call.from_user.id,
+        texts.promo_entry_prompt(),
+        keyboards.promo_entry_cancel(),
+    )
+    await call.answer()
+
+
+@router.message(PurchaseStates.waiting_promo)
+async def promo_entry_finish(
+    message: Message,
+    billing: BillingClient,
+    dashboard: Dashboard,
+    state: FSMContext,
+) -> None:
+    if not _private(message):
+        return
+    user = message.from_user
+    assert user is not None
+    code = (message.text or "").strip()
+    await dashboard.delete_user_message(message)
+    if not code or len(code) > 64 or any(character.isspace() for character in code):
+        await dashboard.show_from_message(
+            message,
+            user.id,
+            texts.promo_entry_prompt(error=True),
+            keyboards.promo_entry_cancel(),
+        )
+        return
+    try:
+        result = await billing.apply_promo(user.id, code)
+        discount = result.get("discount")
+        if not discount:
+            raise BillingError("discount promo not found")
+    except BillingError:
+        await dashboard.show_from_message(
+            message,
+            user.id,
+            texts.promo_entry_prompt(error=True),
+            keyboards.promo_entry_cancel(),
+        )
+        return
+    await state.clear()
+    await dashboard.show_from_message(
+        message,
+        user.id,
+        texts.choose_plan(
+            notice=(
+                f"✅ Промокод применён: скидка "
+                f"<b>{int(discount['discount_percent'])}%</b>."
+            ),
+        ),
+        keyboards.tier_buttons(),
+    )
 
 
 @router.callback_query(F.data.startswith("buy:"))

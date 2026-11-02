@@ -413,8 +413,14 @@ def tier_buttons() -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton(
-                    text="🛡 Для регионов",
+                    text="🛡 Без границ",
                     callback_data="tier:regions",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🏷 Ввести промокод",
+                    callback_data="promo:enter",
                 )
             ],
             [InlineKeyboardButton(text="« Главное меню", callback_data="goto:main")],
@@ -468,6 +474,14 @@ def plan_buttons(
             [InlineKeyboardButton(text="« Выбор тарифа", callback_data="goto:buy")]
         )
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def promo_entry_cancel() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="« К выбору тарифа", callback_data="goto:buy")]
+        ]
+    )
 
 
 def confirm_new_subscription(plan_code: str) -> InlineKeyboardMarkup:

@@ -7,6 +7,7 @@ from test_handler_scenarios import (
     FakeBilling,
     FakeCall,
     FakeDashboard,
+    FakeState,
     _callback_message,
 )
 
@@ -49,7 +50,7 @@ async def test_selected_subscription_survives_duration_checkout_and_back(selecte
         if button.callback_data == f"renew:{selected_id}:regions"
     )
     await callback_tier_plans(
-        FakeCall(_callback_message(), callback), billing, dashboard
+        FakeCall(_callback_message(), callback), billing, dashboard, FakeState()
     )
     duration_callback = dashboard.markups[-1].inline_keyboard[0][0].callback_data
     assert duration_callback == f"renewbuy:{selected_id}:reg_m1"
@@ -78,7 +79,10 @@ async def test_legacy_buttons_never_silently_buy_new_subscription():
     billing = RenewalBilling()
     dashboard = FakeDashboard()
     await callback_tier_plans(
-        FakeCall(_callback_message(), "renew:regions"), billing, dashboard
+        FakeCall(_callback_message(), "renew:regions"),
+        billing,
+        dashboard,
+        FakeState(),
     )
     assert (
         dashboard.markups[-1].inline_keyboard[0][0].callback_data == "renew:11:regions"
@@ -103,7 +107,7 @@ async def test_foreign_subscription_does_not_open_renewal_menu():
     billing = RenewalBilling()
     dashboard = FakeDashboard()
     call = FakeCall(_callback_message(), "renew:99:regions")
-    await callback_tier_plans(call, billing, dashboard)
+    await callback_tier_plans(call, billing, dashboard, FakeState())
     assert call.answers[-1][1] is True
     assert not dashboard.markups
 

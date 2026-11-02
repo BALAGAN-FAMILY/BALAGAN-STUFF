@@ -46,7 +46,8 @@ def test_tariff_buttons_use_billing_prices() -> None:
     first_step = tier_buttons()
     assert [row[0].text for row in first_step.inline_keyboard] == [
         "⚡ Обычный VPN",
-        "🛡 Для регионов",
+        "🛡 Без границ",
+        "🏷 Ввести промокод",
         "« Главное меню",
     ]
     assert [row[0].callback_data for row in first_step.inline_keyboard[:2]] == [
@@ -227,7 +228,7 @@ def test_instructions_cover_purchase_import_and_mobile_profile() -> None:
     assert "1. В разделе «💳 Оплата»" in INSTRUCTIONS
     assert "Happ или Anywhere" in INSTRUCTIONS
     assert "вставьте ссылку из буфера обмена" in INSTRUCTIONS
-    assert "профиль «Белые списки»" in INSTRUCTIONS
+    assert "профиль «Обход»" in INSTRUCTIONS
     assert "Мой VPN" not in INSTRUCTIONS
     assert "Hiddify" not in INSTRUCTIONS
 
@@ -342,7 +343,7 @@ def test_multiple_subscriptions_move_copy_buttons_to_subscriptions_page() -> Non
     assert "plan_code" not in rendered
     assert "Подписка 1" in rendered
     assert "Тариф: <b>Обычный 3 мес</b>" in rendered
-    assert "Тариф: <b>Регионы 12 мес</b>" in rendered
+    assert "Тариф: <b>Без границ 12 мес</b>" in rendered
     assert "скопировать или продлить подписку" in rendered
 
 
