@@ -92,8 +92,9 @@ def subscriptions_list(items: list[dict]) -> str:
     return "\n\n".join(lines)
 
 
-def choose_plan() -> str:
-    return (
+def choose_plan(*, notice: str | None = None) -> str:
+    prefix = f"{notice}\n\n" if notice else ""
+    return prefix + (
         "<b>Выберите тариф</b>\n\n"
         "<b>⚡ Обычный VPN</b>\n"
         "Для Wi‑Fi и мобильного интернета там, где связь работает без "

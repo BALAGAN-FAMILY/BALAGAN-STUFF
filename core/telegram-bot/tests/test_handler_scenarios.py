@@ -350,7 +350,7 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
     call = FakeCall(_callback_message())
 
     await callback_main(call, billing, settings, dashboard, state)
-    await callback_plans(call, billing, dashboard)
+    await callback_plans(call, billing, dashboard, state)
     tier_call = FakeCall(_callback_message(), "tier:regions")
     await callback_tier_plans(tier_call, billing, dashboard, state)
     await callback_instructions(call, billing, dashboard)
@@ -367,36 +367,32 @@ async def test_all_public_callback_scenarios_edit_current_card() -> None:
         "3 месяца · 810 ₽ · −10%",
         "6 месяцев · 1440 ₽ · −20%",
     ]
-    assert tier_keyboard.inline_keyboard[3][0].text == "🏷 Ввести промокод"
-
     legacy_my = FakeCall(_callback_message(), "goto:my")
     await callback_main(legacy_my, billing, settings, dashboard, state)
     assert dashboard.messages[-1][1].startswith("<b>Главное меню")
 
 
-async def test_promo_button_preserves_selected_renewal_subscription() -> None:
+async def test_promo_button_returns_to_tier_selection_with_discount() -> None:
     billing = FakeBilling()
     dashboard = FakeDashboard()
     state = FakeState()
-    call = FakeCall(_callback_message(), "promo:enter:regions:42")
+    call = FakeCall(_callback_message(), "promo:enter")
 
     await promo_entry_start(call, dashboard, state)
 
-    assert state.data == {
-        "promo_access_tier": "regions",
-        "promo_subscription_id": 42,
-    }
-    assert dashboard.markups[-1].inline_keyboard[0][0].callback_data == (
-        "renew:42:regions"
-    )
+    assert dashboard.markups[-1].inline_keyboard[0][0].callback_data == "goto:buy"
 
     await promo_entry_finish(_message("LARIN"), billing, dashboard, state)
 
     assert billing.promos[-1] == (123_456_789, "LARIN")
     assert "скидка <b>15%</b>" in dashboard.messages[-1][1]
     keyboard = dashboard.markups[-1]
-    assert keyboard.inline_keyboard[0][0].callback_data == "renewbuy:42:reg_m1"
-    assert keyboard.inline_keyboard[-1][0].callback_data == "goto:subscriptions"
+    assert [row[0].callback_data for row in keyboard.inline_keyboard] == [
+        "tier:standard",
+        "tier:regions",
+        "promo:enter",
+        "goto:main",
+    ]
 
 
 async def test_live_payment_is_available_to_public_user_and_can_be_checked() -> None:
