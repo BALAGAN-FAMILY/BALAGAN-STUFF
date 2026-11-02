@@ -413,7 +413,7 @@ def tier_buttons() -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton(
-                    text="🛡 Для регионов",
+                    text="🛡 Без границ",
                     callback_data="tier:regions",
                 )
             ],
@@ -455,6 +455,15 @@ def plan_buttons(
                 )
             ]
         )
+    promo_target = str(subscription_id) if subscription_id is not None else "new"
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="🏷 Ввести промокод",
+                callback_data=f"promo:enter:{access_tier}:{promo_target}",
+            )
+        ]
+    )
     if back_to_subscriptions:
         rows.append(
             [
@@ -468,6 +477,21 @@ def plan_buttons(
             [InlineKeyboardButton(text="« Выбор тарифа", callback_data="goto:buy")]
         )
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def promo_entry_cancel(
+    access_tier: str, subscription_id: int | None = None
+) -> InlineKeyboardMarkup:
+    callback = (
+        _renewal_callback(access_tier, subscription_id)
+        if subscription_id is not None
+        else f"tier:{access_tier}"
+    )
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="« Назад к срокам", callback_data=callback)]
+        ]
+    )
 
 
 def confirm_new_subscription(plan_code: str) -> InlineKeyboardMarkup:
