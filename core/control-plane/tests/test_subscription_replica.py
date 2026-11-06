@@ -16,9 +16,45 @@ from control_plane.models import (
     utcnow,
 )
 from control_plane.services import CoreService, token_hash
-from control_plane.subscription_replica import reconcile_subscriptions
+from control_plane.subscription_replica import (
+    latest_replica_command,
+    reconcile_subscriptions,
+)
 
 from .helpers import TEST_FERNET_KEY, capability_payload, validate_control_message
+
+
+def test_latest_replica_command_compares_latest_command_per_type(
+    session_factory, settings
+) -> None:
+    settings = settings.model_copy(update={"subscription_replica_node_name": "msk1"})
+    with session_factory() as session:
+        core = CoreService(
+            session,
+            public_url=settings.public_url,
+            config_cipher=ConfigCipher(TEST_FERNET_KEY),
+        )
+        node = core.register_node("msk1")
+        user, _ = core.create_user()
+        assert reconcile_subscriptions(session, core, settings) == 1
+        upsert = session.scalar(select(Command).where(Command.node_id == node.id))
+        assert upsert is not None
+        delete = Command(
+            node_id=node.id,
+            subscription_id=user.id,
+            subscription_generation=user.generation,
+            command_type="subscription.delete",
+            desired_revision=node.desired_revision + 1,
+            payload={},
+            deadline=utcnow() + timedelta(minutes=1),
+        )
+        session.add(delete)
+        session.flush()
+
+        assert (
+            latest_replica_command(session, node_id=node.id, subscription_id=user.id)
+            == delete
+        )
 
 
 def test_legacy_token_and_header_changes_replicate_without_plaintext(

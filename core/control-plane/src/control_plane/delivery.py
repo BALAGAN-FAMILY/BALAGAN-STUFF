@@ -4,9 +4,14 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .config import Settings
-from .models import Command, InboundInstance, Node, Subscription, UserAssignment
+from .models import InboundInstance, Node, Subscription, UserAssignment
 from .services import CoreService
-from .subscription_replica import _digest, reconcile_subscriptions, render_subscription
+from .subscription_replica import (
+    _digest,
+    latest_replica_command,
+    reconcile_subscriptions,
+    render_subscription,
+)
 
 
 def delivery_status(
@@ -43,15 +48,8 @@ def delivery_status(
     )
     if node is None or not snapshot.content.strip():
         return {"ready": False, "reason": "edge_pending"}
-    latest = session.scalar(
-        select(Command)
-        .where(
-            Command.node_id == node.id,
-            Command.subscription_id == subscription.id,
-            Command.command_type.in_(["subscription.upsert", "subscription.delete"]),
-        )
-        .order_by(Command.id.desc())
-        .limit(1)
+    latest = latest_replica_command(
+        session, node_id=node.id, subscription_id=subscription.id
     )
     if latest is not None and latest.status == "succeeded":
         payload = latest.payload.get("payload", {})

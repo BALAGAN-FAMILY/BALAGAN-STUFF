@@ -39,6 +39,30 @@ class SubscriptionSnapshot:
     structural_digest: str
 
 
+def latest_replica_command(
+    session: Session, *, node_id: int, subscription_id: int
+) -> Command | None:
+    """Return the most recent edge command without defeating the replica index."""
+    commands = [
+        session.scalar(
+            select(Command)
+            .where(
+                Command.node_id == node_id,
+                Command.subscription_id == subscription_id,
+                Command.command_type == command_type,
+            )
+            .order_by(Command.id.desc())
+            .limit(1)
+        )
+        for command_type in ("subscription.upsert", "subscription.delete")
+    ]
+    return max(
+        (command for command in commands if command is not None),
+        key=lambda command: command.id,
+        default=None,
+    )
+
+
 def _digest(content: str, headers: dict[str, str], *, ignore_traffic: bool) -> str:
     stable_headers = headers.copy()
     if ignore_traffic and "subscription-userinfo" in stable_headers:
@@ -159,18 +183,7 @@ def reconcile_subscriptions(
         deleted = token.revoked_at is not None or user.status == "deleted"
         snapshot = None if deleted else render_subscription(service, settings, user)
         digest = "deleted" if snapshot is None else snapshot.digest
-        last = session.scalar(
-            select(Command)
-            .where(
-                Command.node_id == node.id,
-                Command.subscription_id == user.id,
-                Command.command_type.in_(
-                    ["subscription.upsert", "subscription.delete"]
-                ),
-            )
-            .order_by(Command.id.desc())
-            .limit(1)
-        )
+        last = latest_replica_command(session, node_id=node.id, subscription_id=user.id)
         last_payload: dict[str, Any] = last.payload.get("payload", {}) if last else {}
         last_digest = last_payload.get("digest")
         if (
