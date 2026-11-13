@@ -1,0 +1,4 @@
+---
+cloudflared_config_path: /etc/cloudflared/config.yml
+cloudflared_yandex_hostname: yandex-fra1.balaganet.online
+cloudflared_yandex_service: http://127.0.0.1:8080

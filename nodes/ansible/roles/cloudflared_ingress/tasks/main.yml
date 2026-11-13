@@ -1,0 +1,26 @@
+---
+- name: Validate Cloudflare Tunnel ingress declaration
+  ansible.builtin.assert:
+    that:
+      - cloudflared_yandex_hostname is match('^[a-z0-9][a-z0-9.-]{2,252}$')
+      - cloudflared_yandex_service is match('^http://(127\\.0\\.0\\.1|localhost|\\[::1\\]):[0-9]{2,5}$')
+    fail_msg: The Cloudflare ingress must use a valid hostname and loopback HTTP service.
+
+- name: Add Yandex origin ingress to the locally managed UK tunnel
+  ansible.builtin.blockinfile:
+    path: "{{ cloudflared_config_path }}"
+    marker: "# {mark} BALAGAN YANDEX CDN"
+    insertbefore: '^  - service: http_status:404$'
+    block: |
+      {{ '  ' }}- hostname: {{ cloudflared_yandex_hostname }}
+      {{ '    ' }}service: {{ cloudflared_yandex_service }}
+      {{ '    ' }}originRequest:
+      {{ '      ' }}httpHostHeader: {{ cloudflared_yandex_hostname }}
+      {{ '      ' }}connectTimeout: 10s
+      {{ '      ' }}tcpKeepAlive: 30s
+  notify: Restart cloudflared
+
+- name: Validate locally managed Cloudflare Tunnel configuration
+  ansible.builtin.command:
+    argv: [cloudflared, --config, "{{ cloudflared_config_path }}", tunnel, ingress, validate]
+  changed_when: false

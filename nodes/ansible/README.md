@@ -103,6 +103,32 @@ Docker Compose-проектом `/opt/balagan/node/docker-compose.yml`. Конт
 x-ui и не публикуют дополнительные порты Docker. `x-ui` остаётся отдельным
 systemd-сервисом.
 
+При добавлении агента на уже работающую ноду можно включить
+`vpn_agent_preserve_local_token: true`. Роль тогда сохраняет существующий
+локальный токен совместимости и пересобирает только образ `vpn-agent`: Node
+Agent продолжает работу и сам замечает новый descriptor не позднее следующего
+сканирования каталога.
+
+Если у ноды есть legacy inbound, которым пока управляет не этот репозиторий,
+используется `playbooks/add-xhttp-yandex-cloudflare.yml`. В приватных vars
+`xui_inbound_instances` содержит только новый inbound для безопасного создания
+в x-ui, а `vpn_agent_deployment_instances_template` — полный набор уже работающих и
+нового адаптеров. Playbook переносит выделенный x-ui ID нового inbound в
+конфигурацию его адаптера. Так Ansible не перезаписывает transport-настройки legacy
+inbound в x-ui, но хранит полный состав локальных адаптеров декларативно.
+
+Для Yandex CDN origin на Cloudflare Tunnel используется
+`playbooks/configure-yandex-cdn-origin.yml`. Он добавляет отдельный HTTP-only
+virtual host на `127.0.0.1:8080`; upstream всегда loopback-only, а остальные
+пути отвечают `404`. Публичный TLS завершается до него на Cloudflare и Yandex
+CDN, поэтому сертификат на origin для этого маршрута не требуется.
+
+На UK-туннеле маршруты управляются локальным `cloudflared`, а не Dashboard.
+`playbooks/configure-yandex-cloudflared-ingress.yml` вставляет только маршрут
+Yandex перед завершающим `http_status:404`, валидирует ingress и перезапускает
+`cloudflared` после изменения. CNAME hostname в DNS Cloudflare должен указывать
+на tunnel ID UK-ноды.
+
 Enrollment выполняется одноразовой командой внутри контейнера только при
 отсутствии `node-id`; identity и SQLite journal сохраняются в bind mount
 `/var/lib/balagan/node-agent`. За семь дней до истечения Node Agent сам

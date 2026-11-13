@@ -1,0 +1,24 @@
+---
+- name: Add a Yandex-to-Cloudflare XHTTP inbound without rewriting existing inbounds
+  hosts: vpn_nodes
+  become: true
+  gather_facts: false
+  serial: 1
+  max_fail_percentage: 0
+  any_errors_fatal: true
+  tasks:
+    - name: Create the declared Yandex XHTTP inbound in x-ui
+      ansible.builtin.include_role:
+        name: xui_inbounds
+
+    - name: Merge allocated x-ui inbound IDs into adapter declarations
+      ansible.builtin.set_fact:
+        vpn_agent_deployment_instances: >-
+          {{ (vpn_agent_deployment_instances_template | rejectattr('instance_id', 'equalto', item.instance_id) | list) + [item] }}
+      loop: "{{ vpn_agent_resolved_instances }}"
+      loop_control:
+        label: "{{ item.instance_id }}"
+
+    - name: Deploy all declared local compatibility adapters
+      ansible.builtin.include_role:
+        name: vpn_agent

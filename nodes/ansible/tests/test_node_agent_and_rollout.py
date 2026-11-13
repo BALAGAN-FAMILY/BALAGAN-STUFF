@@ -141,7 +141,9 @@ def test_node_agent_certificate_rotation_is_automatic() -> None:
     assert "restart: unless-stopped" in compose
     node_agent_definition = compose.split("{% for agent", maxsplit=1)[0]
     assert ":/etc/vpn-agents:ro" in node_agent_definition
-    assert "--force-recreate" in deploy_tasks
+    assert "build\n      - \"vpn_agent_" in deploy_tasks
+    assert "Start local vpn-agent containers without restarting Node Agent" in deploy_tasks
+    assert "--force-recreate" not in deploy_tasks
 
 
 def test_private_node_bundle_generator_creates_deployable_unique_node(

@@ -1,2 +1,4 @@
 release/runtime-variants/**/*.patch text eol=lf -whitespace
 nodes/ops/*.sh text eol=lf
+*.py text eol=lf
+nodes/ansible/bin/* text eol=lf

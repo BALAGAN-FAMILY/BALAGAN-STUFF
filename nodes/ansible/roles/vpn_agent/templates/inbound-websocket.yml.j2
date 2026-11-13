@@ -1,0 +1,21 @@
+{{ ansible_managed | comment }}
+inbound:
+  id: {{ agent.inbound.id }}
+  protocol: {{ agent.inbound.protocol | to_json }}
+  listen:
+    host: {{ agent.inbound.listen.host | to_json }}
+    port: {{ agent.inbound.listen.port }}
+  public:
+    host: {{ agent.inbound.public.host | to_json }}
+    port: {{ agent.inbound.public.port }}
+  network: "ws"
+  security: {{ agent.inbound.security | to_json }}
+  tls:
+    sni: {{ agent.inbound.tls.sni | to_json }}
+  websocket:
+    host: {{ agent.inbound.websocket.host | to_json }}
+    path: {{ agent.inbound.websocket.path | to_json }}
+  client:
+{% for key, value in agent.inbound.client.items() if value is not none and value != '' %}
+    {{ key }}: {{ value | to_json }}
+{% endfor %}

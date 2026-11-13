@@ -1,0 +1,10 @@
+---
+- name: Configure Yandex CDN ingress in the locally managed UK Cloudflare Tunnel
+  hosts: vpn_nodes
+  become: true
+  gather_facts: false
+  serial: 1
+  max_fail_percentage: 0
+  any_errors_fatal: true
+  roles:
+    - cloudflared_ingress

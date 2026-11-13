@@ -15,4 +15,6 @@ node_agent_descriptor_dir: /etc/balagan/node-agent/inbounds.d
 vpn_agent_descriptor_dir: /etc/balagan/node-agent/inbounds.d
 vpn_agent_local_backend_url: http://127.0.0.1:9080
 vpn_agent_local_token_file: /etc/vpn-agents/secrets/node_agent_token
+vpn_agent_preserve_local_token: false
 vpn_agent_instances: []
+vpn_agent_deployment_instances: []

@@ -1,11 +1,18 @@
 ---
+- name: Select effective vpn-agent declarations
+  ansible.builtin.set_fact:
+    vpn_agent_effective_instances: >-
+      {{ vpn_agent_deployment_instances
+         if (vpn_agent_deployment_instances | default([]) | length > 0)
+         else (vpn_agent_resolved_instances | default(vpn_agent_instances)) }}
+
 - name: Select enabled vpn-agent instances
   ansible.builtin.set_fact:
     vpn_agent_active_instances: >-
-      {{ ((vpn_agent_resolved_instances | default(vpn_agent_instances)) | rejectattr('enabled', 'defined') | list)
-         + ((vpn_agent_resolved_instances | default(vpn_agent_instances)) | selectattr('enabled', 'defined') | selectattr('enabled', 'equalto', true) | list) }}
+      {{ ((vpn_agent_effective_instances | rejectattr('enabled', 'defined') | list)
+         + (vpn_agent_effective_instances | selectattr('enabled', 'defined') | selectattr('enabled', 'equalto', true) | list)) }}
     vpn_agent_inactive_instances: >-
-      {{ (vpn_agent_resolved_instances | default(vpn_agent_instances)) | selectattr('enabled', 'defined') | rejectattr('enabled', 'equalto', true) | list }}
+      {{ vpn_agent_effective_instances | selectattr('enabled', 'defined') | rejectattr('enabled', 'equalto', true) | list }}
 
 - name: Validate Docker vpn-agent declarations
   ansible.builtin.assert:
@@ -71,6 +78,7 @@
     group: "10001"
     mode: "0640"
   no_log: true
+  when: not (vpn_agent_preserve_local_token | bool)
 
 - name: Allow the unprivileged Docker adapters to read local x-ui credentials
   ansible.builtin.file:
@@ -146,9 +154,15 @@
     group: root
     mode: "0644"
 
-- name: Build node agent images with Docker
+- name: Build legacy vpn-agent image with Docker
   ansible.builtin.command:
-    argv: [docker, compose, -f, "{{ vpn_agent_compose_dir }}/docker-compose.yml", build]
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ vpn_agent_compose_dir }}/docker-compose.yml"
+      - build
+      - "vpn_agent_{{ (vpn_agent_active_instances | first).service_id | default((vpn_agent_active_instances | first).instance_id) | replace('-', '_') }}"
   changed_when: true
 
 - name: Stop and disable all legacy vpn-agent systemd instances
@@ -161,9 +175,9 @@
   changed_when: false
   failed_when: false
 
-- name: Start Node Agent and all local vpn-agent containers
+- name: Start local vpn-agent containers without restarting Node Agent
   ansible.builtin.command:
-    argv: [docker, compose, -f, "{{ vpn_agent_compose_dir }}/docker-compose.yml", up, -d, --force-recreate, --remove-orphans]
+    argv: [docker, compose, -f, "{{ vpn_agent_compose_dir }}/docker-compose.yml", up, -d, --remove-orphans]
   changed_when: true
 
 - name: Remove legacy vpn-agent systemd units
