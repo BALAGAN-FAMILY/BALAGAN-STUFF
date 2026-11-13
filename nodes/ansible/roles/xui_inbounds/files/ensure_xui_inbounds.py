@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import subprocess
+import sys
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -22,22 +23,39 @@ XHTTP_MANAGED_SETTINGS = (
     "mode",
     "scMaxBufferedPosts",
     "scMaxEachPostBytes",
+    "scMinPostsIntervalMs",
     "scStreamUpServerSecs",
+    "serverMaxHeaderBytes",
     "noSSEHeader",
+    "noGRPCHeader",
+    "enableXmux",
     "xPaddingBytes",
     "xPaddingObfsMode",
     "xPaddingKey",
     "xPaddingHeader",
     "xPaddingPlacement",
     "xPaddingMethod",
+    "sessionIDPlacement",
+    "sessionIDKey",
+    "sessionIDTable",
+    "sessionIDLength",
+    "seqPlacement",
+    "seqKey",
+    "uplinkDataPlacement",
+    "uplinkDataKey",
+    "uplinkChunkSize",
     "uplinkHTTPMethod",
+    "headers",
+    "xmux",
 )
 SOCKOPT_INTEGER_SETTINGS = (
     "tcpKeepAliveIdle",
     "tcpKeepAliveInterval",
     "tcpUserTimeout",
 )
+SOCKOPT_STRING_SETTINGS = ("tcpcongestion",)
 HTTP_HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+SOCKOPT_VALUE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
 def _as_object(value: Any) -> dict[str, Any]:
@@ -213,7 +231,6 @@ def _build_stream(
             for key, value in declared_xhttp.items()
             if key in XHTTP_MANAGED_SETTINGS and value not in (None, "")
         }
-        xhttp.setdefault("scMaxBufferedPosts", 30)
         stream["xhttpSettings"] = xhttp
         if instance.get("profile") == "xhttp-cdn":
             xhttp.setdefault("uplinkHTTPMethod", "OPTIONS")
@@ -286,6 +303,13 @@ def _build_stream(
             continue
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
             raise EnsureError(f"sockopt.{key} must be a positive integer")
+        managed_sockopt[key] = value
+    for key in SOCKOPT_STRING_SETTINGS:
+        value = declared_sockopt.get(key)
+        if value in (None, ""):
+            continue
+        if not isinstance(value, str) or not SOCKOPT_VALUE.fullmatch(value):
+            raise EnsureError(f"sockopt.{key} must be a safe non-empty value")
         managed_sockopt[key] = value
     if managed_sockopt:
         stream["sockopt"] = managed_sockopt
@@ -374,6 +398,7 @@ def _managed_signature(inbound: dict[str, Any]) -> dict[str, Any]:
     signature["sockopt"] = {
         "trustedXForwardedFor": list(sockopt.get("trustedXForwardedFor") or []),
         **{key: sockopt.get(key) for key in SOCKOPT_INTEGER_SETTINGS},
+        **{key: sockopt.get(key) for key in SOCKOPT_STRING_SETTINGS},
     }
     if security == "reality":
         settings = stream.get("realitySettings") or {}
@@ -545,7 +570,11 @@ def _write_private_json(path: Path, value: dict[str, Any]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--xui-config", required=True, type=Path)
-    parser.add_argument("--desired", required=True, type=Path)
+    parser.add_argument(
+        "--desired",
+        required=True,
+        help="path to the desired JSON declaration, or - to read it from stdin",
+    )
     parser.add_argument("--state", required=True, type=Path)
     parser.add_argument("--xray-binary", required=True)
     parser.add_argument("--tls-certificate", required=True)
@@ -553,7 +582,9 @@ def main() -> int:
     args = parser.parse_args()
 
     config = json.loads(args.xui_config.read_text())
-    desired = json.loads(args.desired.read_text())
+    desired = json.loads(
+        sys.stdin.read() if args.desired == "-" else Path(args.desired).read_text()
+    )
     saved_state = json.loads(args.state.read_text()) if args.state.exists() else {}
     changed, instances, state = ensure(
         XuiApi(config),

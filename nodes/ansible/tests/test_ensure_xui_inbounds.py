@@ -311,6 +311,57 @@ def test_cdn_defaults_to_options_with_older_private_inventory() -> None:
     assert stream["xhttpSettings"]["uplinkHTTPMethod"] == "OPTIONS"
 
 
+def test_cdn_xhttp_keeps_advanced_transport_settings_without_defaults() -> None:
+    xhttp = {
+        "path": "/yandex-origin",
+        "mode": "packet-up",
+        "noGRPCHeader": True,
+        "noSSEHeader": True,
+        "seqKey": "chunk_id",
+        "seqPlacement": "query",
+        "serverMaxHeaderBytes": 32768,
+        "uplinkDataKey": "data",
+        "uplinkDataPlacement": "cookie",
+        "uplinkHTTPMethod": "GET",
+        "xPaddingBytes": "100-1000",
+        "xPaddingHeader": "X-Velichnik",
+        "xPaddingKey": "call-id",
+        "xPaddingMethod": "tokenish",
+        "xPaddingObfsMode": True,
+        "xPaddingPlacement": "queryInHeader",
+        "xmux": {
+            "cMaxReuseTimes": "1000",
+            "hKeepAlivePeriod": 20000,
+            "hMaxRequestTimes": "600-900",
+            "hMaxReusableSecs": "300-600",
+            "maxConcurrency": "16-32",
+            "maxConnections": 0,
+        },
+    }
+    instance = {
+        "profile": "xhttp-cdn",
+        "inbound": {
+            "network": "xhttp",
+            "security": "none",
+            "public": {"host": "cdn.example", "port": 443},
+            "xhttp": xhttp,
+            "client": {"alpn": "h2", "fingerprint": "random"},
+            "sockopt": {
+                "tcpcongestion": "bbr",
+                "trustedXForwardedFor": ["CF-Connecting-IP"],
+            },
+        },
+    }
+
+    stream, _ = MODULE._build_stream(
+        instance, {}, {}, "/unused/xray", "/cert.pem", "/key.pem"
+    )
+
+    assert stream["xhttpSettings"] == xhttp
+    assert "scMaxBufferedPosts" not in stream["xhttpSettings"]
+    assert stream["sockopt"] == instance["inbound"]["sockopt"]
+
+
 def test_cdn_xhttp_trusts_forwarded_for_from_loopback_proxy_idempotently() -> None:
     instance = _xhttp_instance(8003)
     instance["instance_id"] = "node-xhttp-cdn"
