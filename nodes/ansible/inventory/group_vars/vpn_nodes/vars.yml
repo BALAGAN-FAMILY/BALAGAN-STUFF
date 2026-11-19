@@ -83,6 +83,11 @@ vpn_agent_instances:
         xPaddingPlacement: queryInHeader
         xPaddingMethod: tokenish
         uplinkHTTPMethod: OPTIONS
+      public_probe:
+        url: https://cdn.example/api-test
+        expected_status: 400
+        timeout_seconds: 8
+        cache_seconds: 15
       sockopt:
         trustedXForwardedFor:
           - X-Forwarded-For

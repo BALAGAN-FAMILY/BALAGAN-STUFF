@@ -123,6 +123,28 @@ virtual host на `127.0.0.1:8080`; upstream всегда loopback-only, а ос
 пути отвечают `404`. Публичный TLS завершается до него на Cloudflare и Yandex
 CDN, поэтому сертификат на origin для этого маршрута не требуется.
 
+Если Xray слушает скрытый путь, `yandex_cdn_origin_public_path` добавляет один
+точный публичный alias и переписывает его URI на `yandex_cdn_origin_path` перед
+loopback upstream. Query-строка сохраняется — это важно для XHTTP session/seq
+параметров. Alias и скрытый путь обязаны различаться.
+
+Для CDN-inbound в `vpn_agent_instances` следует объявлять `public_probe`:
+
+```yaml
+public_probe:
+  url: https://cdn-vpn-node.example/api-test
+  expected_status: 400
+  timeout_seconds: 8
+  cache_seconds: 15
+```
+
+Это отрицательная проверка: оператор сначала фиксирует фактический ответ
+обычного HTTP-запроса к XHTTP (обычно `400` или `404`) в `expected_status`.
+Агент проверяет полный путь DNS → CDN → tunnel → Nginx → Xray. При ином статусе
+его `/health` возвращает `503`; Node Agent публикует inbound как `degraded`, и
+Core не назначает такой inbound новым подпискам. Уже опубликованные ссылки не
+переписываются и могут восстановиться сами после следующей успешной проверки.
+
 На UK-туннеле маршруты управляются локальным `cloudflared`, а не Dashboard.
 `playbooks/configure-yandex-cloudflared-ingress.yml` вставляет только маршрут
 Yandex перед завершающим `http_status:404`, валидирует ingress и перезапускает

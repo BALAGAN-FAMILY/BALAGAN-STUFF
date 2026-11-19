@@ -4,10 +4,12 @@
     that:
       - yandex_cdn_origin_hostname is match('^[a-z0-9][a-z0-9.-]{2,252}$')
       - yandex_cdn_origin_path is match('^/[A-Za-z0-9/_-]+$')
+      - yandex_cdn_origin_public_path | length == 0 or yandex_cdn_origin_public_path is match('^/[A-Za-z0-9/_-]+$')
+      - yandex_cdn_origin_public_path != yandex_cdn_origin_path
       - yandex_cdn_origin_upstream_host in ['127.0.0.1', '::1', 'localhost']
       - yandex_cdn_origin_upstream_port | int >= 1024
       - yandex_cdn_origin_upstream_port | int <= 65535
-    fail_msg: The Yandex origin must use a valid hostname, path and loopback upstream.
+    fail_msg: The Yandex origin must use valid distinct paths and a loopback upstream.
 
 - name: Install Yandex CDN origin virtual host
   ansible.builtin.template:

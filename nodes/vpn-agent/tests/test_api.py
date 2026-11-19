@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -7,7 +8,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from vpn_agent.api import _select_native_client_uri, create_app
-from vpn_agent.config import Settings, load_settings
+from vpn_agent.config import PublicProbeConfig, Settings, load_settings
 from vpn_agent.xui_client import XUINotFoundError
 
 UUID = "550e8400-e29b-41d4-a716-446655440000"
@@ -98,6 +99,53 @@ def test_health_requires_no_auth(client):
     resp = client.get("/health")
     assert resp.status_code == 200
     assert resp.json() == {"status": "ok"}
+
+
+def test_health_checks_the_public_cdn_route(settings, xui_mock, monkeypatch):
+    inbound = replace(
+        settings.inbound,
+        public_probe=PublicProbeConfig(
+            url="https://cdn.example/api-test", expected_status=400
+        ),
+    )
+    app = create_app(replace(settings, inbound=inbound), xui_mock)
+
+    class Response:
+        status_code = 400
+
+    requested: list[str] = []
+
+    def fake_get(url, **kwargs):
+        requested.append(url)
+        assert kwargs["allow_redirects"] is False
+        return Response()
+
+    monkeypatch.setattr("vpn_agent.api.requests.get", fake_get)
+    with TestClient(app) as probe_client:
+        response = probe_client.get("/health")
+
+    assert response.status_code == 200
+    assert requested == ["https://cdn.example/api-test"]
+
+
+def test_health_reports_degraded_when_public_cdn_route_fails(settings, xui_mock, monkeypatch):
+    inbound = replace(
+        settings.inbound,
+        public_probe=PublicProbeConfig(
+            url="https://cdn.example/api-test", expected_status=400
+        ),
+    )
+    app = create_app(replace(settings, inbound=inbound), xui_mock)
+
+    class Response:
+        status_code = 502
+
+    monkeypatch.setattr("vpn_agent.api.requests.get", lambda *args, **kwargs: Response())
+    with TestClient(app) as probe_client:
+        response = probe_client.get("/health")
+
+    assert response.status_code == 503
+    assert "expected 400" in response.json()["detail"]
 
 
 def test_users_endpoint_requires_auth(client):

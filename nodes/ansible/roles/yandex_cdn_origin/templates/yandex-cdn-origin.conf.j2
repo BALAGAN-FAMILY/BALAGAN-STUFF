@@ -24,6 +24,27 @@ server {
         proxy_send_timeout 3600s;
     }
 
+{% if yandex_cdn_origin_public_path | length > 0 %}
+    # Yandex preserves the client URI.  Translate only the declared public
+    # XHTTP path to the private Xray path; query parameters are retained.
+    location = {{ yandex_cdn_origin_public_path }} {
+        proxy_pass http://{{ yandex_cdn_origin_upstream_host }}:{{ yandex_cdn_origin_upstream_port }}{{ yandex_cdn_origin_path }};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_pass_request_headers on;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_cache off;
+        access_log off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+{% endif %}
+
     location / {
         return 404;
     }

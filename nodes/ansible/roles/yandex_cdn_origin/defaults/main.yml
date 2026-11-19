@@ -1,5 +1,6 @@
 ---
 yandex_cdn_origin_hostname: yandex-fra1.balaganet.online
 yandex_cdn_origin_path: /api-test
+yandex_cdn_origin_public_path: ""
 yandex_cdn_origin_upstream_host: 127.0.0.1
 yandex_cdn_origin_upstream_port: 8005

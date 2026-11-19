@@ -15,6 +15,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -231,6 +232,22 @@ class ClientParams:
 
 
 @dataclass(frozen=True)
+class PublicProbeConfig:
+    """Negative HTTP probe for an edge in front of an inbound.
+
+    A plain HTTP request without an XHTTP session has a stable, configured
+    response. This gives the agent a non-invasive way to verify
+    DNS/TLS/CDN/tunnel/Nginx/Xray end-to-end without creating a synthetic VPN
+    client or affecting user traffic.
+    """
+
+    url: str
+    expected_status: int = 400
+    timeout_seconds: int = 8
+    cache_seconds: int = 15
+
+
+@dataclass(frozen=True)
 class InboundConfig:
     id: int
     protocol: str
@@ -245,6 +262,7 @@ class InboundConfig:
     hysteria: HysteriaParams | None = None
     tls: TlsParams | None = None
     client: ClientParams | None = None
+    public_probe: PublicProbeConfig | None = None
 
     @classmethod
     def load(cls, path: Path) -> InboundConfig:
@@ -408,6 +426,49 @@ class InboundConfig:
                 label=_optional_str(c, "label", path, prefix="inbound.client."),
             )
 
+        public_probe = None
+        if "public_probe" in inbound:
+            probe = _require(inbound, "public_probe", path, prefix="inbound.")
+            if not isinstance(probe, dict):
+                raise ConfigError(
+                    f"{path}: поле 'inbound.public_probe' должно быть объектом"
+                )
+            probe_url = _require_str(
+                probe, "url", path, prefix="inbound.public_probe."
+            )
+            parsed_probe_url = urlsplit(probe_url)
+            if (
+                parsed_probe_url.scheme != "https"
+                or not parsed_probe_url.hostname
+                or parsed_probe_url.username is not None
+                or parsed_probe_url.password is not None
+            ):
+                raise ConfigError(
+                    f"{path}: inbound.public_probe.url должен быть HTTPS URL без учётных данных"
+                )
+            expected_status = probe.get("expected_status", 400)
+            timeout_seconds = probe.get("timeout_seconds", 8)
+            cache_seconds = probe.get("cache_seconds", 15)
+            for key, value, minimum, maximum in (
+                ("expected_status", expected_status, 100, 599),
+                ("timeout_seconds", timeout_seconds, 1, 30),
+                ("cache_seconds", cache_seconds, 1, 300),
+            ):
+                if (
+                    isinstance(value, bool)
+                    or not isinstance(value, int)
+                    or not minimum <= value <= maximum
+                ):
+                    raise ConfigError(
+                        f"{path}: inbound.public_probe.{key} должен быть integer в диапазоне {minimum}..{maximum}"
+                    )
+            public_probe = PublicProbeConfig(
+                url=probe_url,
+                expected_status=expected_status,
+                timeout_seconds=timeout_seconds,
+                cache_seconds=cache_seconds,
+            )
+
         network = _require_str(inbound, "network", path, prefix="inbound.")
         security = _require_str(inbound, "security", path, prefix="inbound.")
 
@@ -440,6 +501,7 @@ class InboundConfig:
             hysteria=hysteria,
             tls=tls,
             client=client,
+            public_probe=public_probe,
         )
 
 

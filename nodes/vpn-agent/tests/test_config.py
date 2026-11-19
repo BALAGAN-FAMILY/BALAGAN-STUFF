@@ -158,3 +158,16 @@ def test_http_api_rejects_non_loopback_and_string_port(base_dir, xui_config_path
         load_settings(
             base_dir=base_dir, agent_type="vless", xui_config_path=xui_config_path
         )
+
+
+def test_public_probe_must_be_an_https_url(base_dir, xui_config_path):
+    _write_valid_agent(base_dir, "vless")
+    inbound_path = base_dir / "vless" / "inbound.yml"
+    data = yaml.safe_load(inbound_path.read_text())
+    data["inbound"]["public_probe"] = {"url": "http://cdn.example/api-test"}
+    inbound_path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="HTTPS URL"):
+        load_settings(
+            base_dir=base_dir, agent_type="vless", xui_config_path=xui_config_path
+        )

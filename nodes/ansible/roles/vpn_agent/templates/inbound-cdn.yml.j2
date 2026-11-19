@@ -14,6 +14,12 @@ inbound:
 {% for key, value in agent.inbound.xhttp.items() if value is not none and value != '' %}
     {{ key }}: {{ value | to_json }}
 {% endfor %}
+{% if agent.inbound.public_probe is defined %}
+  public_probe:
+{% for key, value in agent.inbound.public_probe.items() if value is not none %}
+    {{ key }}: {{ value | to_json }}
+{% endfor %}
+{% endif %}
 {% if agent.inbound.sockopt is defined %}
   sockopt: {{ agent.inbound.sockopt | to_json }}
 {% endif %}

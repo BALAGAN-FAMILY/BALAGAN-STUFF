@@ -19,8 +19,11 @@ import asyncio
 import logging
 import uuid as uuid_module
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
+import requests
 from fastapi import Depends, FastAPI, HTTPException, status
 from pydantic import BaseModel, field_validator
 
@@ -30,6 +33,54 @@ from .config import Settings
 from .xui_client import XUIAPIError, XUIClient, XUIConnectionError, XUINotFoundError
 
 logger = logging.getLogger("vpn_agent.api")
+
+
+@dataclass(slots=True)
+class _PublicProbeCache:
+    checked_at: float = 0.0
+    error: str | None = None
+
+
+class _PublicProbe:
+    """Run and briefly cache the externally visible CDN health probe."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._config = settings.inbound.public_probe
+        self._cache = _PublicProbeCache()
+        self._lock = asyncio.Lock()
+
+    async def error(self) -> str | None:
+        if self._config is None:
+            return None
+        if monotonic() - self._cache.checked_at < self._config.cache_seconds:
+            return self._cache.error
+        async with self._lock:
+            if monotonic() - self._cache.checked_at < self._config.cache_seconds:
+                return self._cache.error
+            self._cache.error = await asyncio.to_thread(self._check)
+            self._cache.checked_at = monotonic()
+            return self._cache.error
+
+    def _check(self) -> str | None:
+        assert self._config is not None
+        try:
+            response = requests.get(
+                self._config.url,
+                timeout=self._config.timeout_seconds,
+                allow_redirects=False,
+                headers={
+                    "Cache-Control": "no-cache",
+                    "User-Agent": "balagan-cdn-health/1",
+                },
+            )
+        except requests.RequestException as exc:
+            return f"public CDN probe request failed: {type(exc).__name__}"
+        if response.status_code != self._config.expected_status:
+            return (
+                "public CDN probe returned "
+                f"HTTP {response.status_code}, expected {self._config.expected_status}"
+            )
+        return None
 
 
 def _select_native_client_uri(
@@ -173,6 +224,7 @@ def create_app(settings: Settings, xui: XUIClient) -> FastAPI:
     app = FastAPI(title=f"vpn-agent ({settings.agent_type})", lifespan=lifespan)
     app.state.settings = settings
     app.state.xui = xui
+    public_probe = _PublicProbe(settings)
 
     def _map_xui_error(exc: XUIAPIError) -> HTTPException:
         if isinstance(exc, XUINotFoundError):
@@ -187,6 +239,13 @@ def create_app(settings: Settings, xui: XUIClient) -> FastAPI:
 
     @app.get("/health", response_model=HealthResponse)
     async def health() -> HealthResponse:
+        probe_error = await public_probe.error()
+        if probe_error is not None:
+            logger.warning("agent %s is degraded: %s", settings.agent.id, probe_error)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=probe_error,
+            )
         return HealthResponse()
 
     @app.get(

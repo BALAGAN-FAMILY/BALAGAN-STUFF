@@ -180,6 +180,14 @@ def test_render_parse_schema_load_and_golden_uri(tmp_path: Path) -> None:
                 "hMaxReusableSecs": "60-120",
                 "hKeepAlivePeriod": 15,
             }
+            assert inbound_document["inbound"]["public_probe"] == {
+                "url": "https://cdn.example/api-test",
+                "expected_status": 400,
+                "timeout_seconds": 8,
+                "cache_seconds": 15,
+            }
+            assert settings.inbound.public_probe is not None
+            assert settings.inbound.public_probe.expected_status == 400
         if agent["profile"] == "vless-tcp":
             assert inbound_document["inbound"]["listen"]["port"] == 10443
             assert query["flow"] == ["xtls-rprx-vision"]
