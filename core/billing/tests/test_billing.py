@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
-from sqlalchemy import BigInteger, create_engine, select
+from sqlalchemy import BigInteger, create_engine, func, select
 from sqlalchemy.pool import StaticPool
 
 from billing.app import create_app
@@ -40,6 +40,10 @@ class FakeCore:
         self.create_url: str | None = None
         self.refresh_requests: list[dict] = []
         self.ready = True
+        self.deleted_subscriptions: set[int] = set()
+
+    def get_subscription_status(self, subscription_id: int) -> str:
+        return "deleted" if subscription_id in self.deleted_subscriptions else "active"
 
     def is_subscription_ready(self, subscription_id: int) -> bool:
         return self.ready
@@ -126,6 +130,60 @@ def setup_billing():
         seed_plans(session)
     provider = TestProvider("https://billing.example", "synthetic-signing-key")
     return engine, sessions, provider
+
+
+def test_deleted_core_subscription_disappears_and_cannot_be_renewed() -> None:
+    engine, sessions, _ = setup_billing()
+    with sessions() as session:
+        session.add(Customer(telegram_id=853951359))
+        session.add(
+            Subscription(
+                telegram_id=853951359,
+                status="expired",
+                plan_code="std_m1",
+                subscription_url="https://core.example/subscriptions/old",
+                core_subscription_id=59,
+                expires_at=now_utc() - timedelta(days=30),
+                issued_by="test",
+            )
+        )
+        session.commit()
+        subscription_id = session.scalar(select(Subscription.id))
+    settings = Settings(
+        app_env="test",
+        database_url="sqlite+pysqlite://",
+        public_url="https://billing.example",
+        service_api_key="service-key",
+        provider="test",
+        test_signing_key="synthetic-signing-key",
+        core_admin_key="core-key",
+        test_payer_ids=[853951359],
+    )
+    core = FakeCore()
+    core.deleted_subscriptions.add(59)
+    client = TestClient(create_app(settings, engine=engine, core_client=core))
+    headers = {"X-Service-Key": "service-key"}
+    renewal = client.post(
+        "/api/v1/orders",
+        headers=headers,
+        json={
+            "telegram_id": 853951359,
+            "plan_code": "std_m1",
+            "subscription_id": subscription_id,
+            "idempotency_key": "deleted-renewal",
+        },
+    )
+    assert renewal.status_code == 409
+    assert (
+        client.get("/api/v1/customers/853951359/subscriptions", headers=headers).json()
+        == []
+    )
+    customer = client.get("/api/v1/customers/853951359", headers=headers).json()
+    assert customer["subscription_count"] == 0
+    with sessions() as session:
+        assert session.get(Subscription, subscription_id).status == "deleted"
+        assert session.scalar(select(func.count()).select_from(Order)) == 0
+    engine.dispose()
 
 
 def test_seeded_tariffs_have_two_access_tiers_and_exact_discounts() -> None:
