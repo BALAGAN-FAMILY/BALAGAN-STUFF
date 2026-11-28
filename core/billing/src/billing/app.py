@@ -216,7 +216,7 @@ def create_app(
         ):
             raise HTTPException(status_code=403, detail="test payments are restricted")
         try:
-            order, checkout = BillingService(db, provider).create_order(
+            order, checkout = BillingService(db, provider, core).create_order(
                 request.telegram_id,
                 request.plan_code,
                 request.idempotency_key,
@@ -233,7 +233,7 @@ def create_app(
         item = db.scalar(select(Customer).where(Customer.telegram_id == telegram_id))
         if item is None:
             raise HTTPException(status_code=404, detail="customer not found")
-        _attach_subscriptions(db, item)
+        _attach_subscriptions(db, item, core, provider)
         return _customer(item)
 
     @app.get(
@@ -243,14 +243,8 @@ def create_app(
     def customer_subscriptions(
         telegram_id: int, db: Session = Depends(session)
     ) -> list[dict]:
-        items = db.scalars(
-            select(Subscription)
-            .where(
-                Subscription.telegram_id == telegram_id,
-                Subscription.status != "suspended",
-            )
-            .order_by(Subscription.created_at.desc())
-        )
+        items = BillingService(db, provider, core).visible_subscriptions(telegram_id)
+        items = [item for item in items if item.status != "suspended"]
         return [_subscription(item) for item in items]
 
     @app.get("/api/v1/orders/{order_id}", dependencies=[Depends(auth)])
@@ -463,7 +457,7 @@ def create_app(
         if request.actor_telegram_id != actor_telegram_id:
             raise HTTPException(status_code=403, detail="administrator mismatch")
         try:
-            order = BillingService(db, provider).create_admin_renewal_order(
+            order = BillingService(db, provider, core).create_admin_renewal_order(
                 request.telegram_id,
                 request.subscription_id,
                 request.plan_code,
@@ -530,7 +524,7 @@ def create_app(
         item = BillingService(db, provider).find_customer(query)
         if item is None:
             raise HTTPException(status_code=404, detail="customer not found")
-        _attach_subscriptions(db, item)
+        _attach_subscriptions(db, item, core, provider)
         return _customer(item, include_private=True)
 
     @app.post(
@@ -557,7 +551,7 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=502, detail="Core unavailable") from exc
-        _attach_subscriptions(db, item)
+        _attach_subscriptions(db, item, core, provider)
         return _customer(item, include_private=False)
 
     @app.post(
@@ -758,12 +752,12 @@ def _customer(customer: Customer, *, include_private: bool = True) -> dict:
     return data
 
 
-def _attach_subscriptions(db: Session, customer: Customer) -> None:
-    customer.__dict__["_subscriptions"] = list(
-        db.scalars(
-            select(Subscription).where(Subscription.telegram_id == customer.telegram_id)
-        )
-    )
+def _attach_subscriptions(
+    db: Session, customer: Customer, core: CoreClient, provider: PaymentProvider
+) -> None:
+    customer.__dict__["_subscriptions"] = BillingService(
+        db, provider, core
+    ).visible_subscriptions(customer.telegram_id)
 
 
 def _subscription(item: Subscription) -> dict:

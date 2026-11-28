@@ -28,6 +28,16 @@ class CoreClient:
         response.raise_for_status()
         return _user(response.json())
 
+    def get_subscription_status(self, subscription_id: int) -> str:
+        response = self.http.get(f"/api/v1/subscriptions/{subscription_id}")
+        if response.status_code == 404:
+            return "deleted"
+        response.raise_for_status()
+        status = response.json().get("status")
+        if status not in {"active", "suspended", "deleting", "deleted"}:
+            raise ValueError("unexpected Core subscription status")
+        return status
+
     def create_user(
         self,
         *,

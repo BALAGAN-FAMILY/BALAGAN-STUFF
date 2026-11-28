@@ -43,9 +43,58 @@ EXPIRY_REMINDER_HOURS = (24, 6, 1)
 
 
 class BillingService:
-    def __init__(self, session: Session, provider: PaymentProvider) -> None:
+    def __init__(
+        self,
+        session: Session,
+        provider: PaymentProvider,
+        core: CoreClient | None = None,
+    ) -> None:
         self.session = session
         self.provider = provider
+        self.core = core
+
+    def visible_subscriptions(self, telegram_id: int) -> list[Subscription]:
+        items = list(
+            self.session.scalars(
+                select(Subscription)
+                .where(
+                    Subscription.telegram_id == telegram_id,
+                    Subscription.status != "deleted",
+                )
+                .order_by(Subscription.created_at.desc())
+            )
+        )
+        visible = []
+        changed = False
+        for item in items:
+            expired = item.status == "expired" or (
+                item.expires_at is not None and _aware(item.expires_at) <= now_utc()
+            )
+            if (
+                expired
+                and item.core_subscription_id is not None
+                and self.core is not None
+            ):
+                status = self.core.get_subscription_status(item.core_subscription_id)
+                if status == "deleted":
+                    item.status = "deleted"
+                    changed = True
+                    continue
+                if status == "deleting":
+                    continue
+            visible.append(item)
+        if changed:
+            self.session.commit()
+        return visible
+
+    def _ensure_core_renewable(self, subscription: Subscription) -> None:
+        if self.core is None:
+            return
+        if subscription.core_subscription_id is None:
+            raise BillingError("Core subscription link is unavailable")
+        status = self.core.get_subscription_status(subscription.core_subscription_id)
+        if status not in {"active", "suspended"}:
+            raise BillingError("subscription no longer exists in Core")
 
     def upsert_customer(
         self,
@@ -194,6 +243,11 @@ class BillingService:
                 )
             ):
                 raise BillingError("idempotency key belongs to a different order")
+            if subscription_id is not None:
+                subscription = self.session.get(Subscription, subscription_id)
+                if subscription is None:
+                    raise BillingError("subscription not found")
+                self._ensure_core_renewable(subscription)
             return previous, self._checkout(previous)
         plan = self.session.scalar(select(Plan).where(Plan.code == plan_code))
         if plan is None or not plan.active:
@@ -275,6 +329,7 @@ class BillingService:
             or not subscription.subscription_url
         ):
             raise BillingError("subscription is not provisioned")
+        self._ensure_core_renewable(subscription)
         plan = self.session.scalar(
             select(Plan).where(Plan.code == subscription.plan_code)
         )
@@ -503,6 +558,10 @@ class BillingService:
             )
         )
         if previous is not None:
+            subscription = self.session.get(Subscription, subscription_id)
+            if subscription is None:
+                raise BillingError("subscription not found")
+            self._ensure_core_renewable(subscription)
             return previous
         subscription = self.session.scalar(
             select(Subscription)
@@ -521,6 +580,7 @@ class BillingService:
             or not subscription.subscription_url
         ):
             raise BillingError("subscription is not provisioned")
+        self._ensure_core_renewable(subscription)
         plan = self.session.scalar(select(Plan).where(Plan.code == plan_code))
         if plan is None or not plan.active:
             raise BillingError("plan not found")
