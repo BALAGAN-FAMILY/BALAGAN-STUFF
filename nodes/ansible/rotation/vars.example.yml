@@ -14,6 +14,10 @@ rotation_images:
     context_archive: /private/build/node-agent.tar.gz
     context_sha256: REPLACE_WITH_64_HEX
 rotation_test:
+  egress_balancer_tag: Helsinki-most
+  egress_file: /private/test-egress.json
+  egress_sha256: REPLACE_WITH_64_HEX
+  candidate_ip: REPLACE_WITH_CANDIDATE_IPV4
   hostname: random-test.example.invalid
   certificate: /private/test/fullchain.pem
   private_key: /private/test/privkey.pem

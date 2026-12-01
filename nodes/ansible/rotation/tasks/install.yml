@@ -1,7 +1,7 @@
 ---
 - name: Install Ubuntu 24 runtime dependencies
   ansible.builtin.apt:
-    name: [ca-certificates, python3, python3-yaml, sqlite3, nginx, libnginx-mod-stream, docker.io, docker-compose-v2, unzip, tar]
+    name: [ca-certificates, curl, python3, python3-yaml, sqlite3, nginx, libnginx-mod-stream, docker.io, docker-compose-v2, unzip, tar]
     state: present
     update_cache: true
     cache_valid_time: 3600

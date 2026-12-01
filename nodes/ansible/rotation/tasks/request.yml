@@ -6,7 +6,7 @@
     content: >-
       {{ {'rotation_id': rotation_id, 'work_dir': rotation_work_dir,
           'database': rotation_database, 'profiles': rotation_profiles,
-          'images': rotation_images, 'test': rotation_test | default({}),
+          'images': rotation_images, 'test': rotation_test | default({}) | combine({'egress_config_file': rotation_work_dir ~ '/test-egress.json'}),
           'archive': rotation_work_dir ~ '/capture.tar.gz',
           'archive_sha256': rotation_archive_checksum | default(''),
           'xui_version': rotation_xui_release.version | string,

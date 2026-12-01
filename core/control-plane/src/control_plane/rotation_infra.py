@@ -619,6 +619,9 @@ class InfrastructureBackend:
 
     def provision(self, operation, journal: Journal) -> dict[str, Any]:
         self.source(operation)
+        journal.once(
+            "test_egress", lambda: self.capture_test_egress(operation, journal)
+        )
         network = self.network_inputs(operation, journal)
         selected = journal.data["network"]
         inputs = dict(self.manifest.terraform["inputs"])
@@ -665,11 +668,74 @@ class InfrastructureBackend:
         ):
             raise InfrastructureError("INVALID_TEST_SUBSCRIPTION_RECEIPT")
         self.check_subscription(url)
+        try:
+            probe = read_json(
+                journal.root / "artifacts" / journal.id / "test-vpn-check.json"
+            )
+            verified = (
+                probe.get("rotation_id") == journal.id
+                and probe.get("egress_sha256") == journal.data["test_egress"]["sha256"]
+                and {p.get("transport") for p in probe.get("passed", [])}
+                == {"tcp", "xhttp"}
+                and len(probe.get("passed", [])) == 2
+                and all(
+                    p.get("http_status") == 200
+                    and p.get("exit_ip") != candidate["ip"]
+                    and ipaddress.IPv4Address(p.get("exit_ip", "")).is_global
+                    for p in probe.get("passed", [])
+                )
+            )
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            verified = False
+        if not verified:
+            raise InfrastructureError("TEST_HELSINKI_NOT_VERIFIED")
         return {
             **candidate,
             "hostname": journal.data["test_hostname"],
             "url": url,
             "network": selected,
+        }
+
+    def capture_test_egress(self, operation, journal: Journal) -> dict[str, str]:
+        import base64
+        import hashlib
+
+        source = self.source(operation)
+        balancer = self.manifest.ansible["vars"]["rotation_test"].get(
+            "egress_balancer_tag"
+        )
+        if not isinstance(balancer, str) or not balancer:
+            raise InfrastructureError("TEST_EGRESS_BALANCER_REQUIRED")
+        script = self.manifest.repository / "nodes/ansible/rotation/scripts/egress.py"
+        program = base64.b64encode(script.read_bytes()).decode()
+        result = command(
+            [
+                "ssh",
+                *self.ssh_options(source, journal),
+                "-p",
+                str(source.get("ssh_port", 22)),
+                "root@" + source["ssh_host"],
+                "python3 -c \"import base64;exec(base64.b64decode('"
+                + program
+                + "'))\"",
+            ],
+            cwd=journal.root,
+            timeout=60,
+            stdin=json.dumps(
+                {"database": "/etc/x-ui/x-ui.db", "balancer_tag": balancer}
+            ),
+        )
+        try:
+            exported = json.loads(result)
+            if exported["schema_version"] != 1 or exported["balancer_tag"] != balancer:
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            raise InfrastructureError("TEST_EGRESS_EXPORT_INVALID") from None
+        path = journal.root / "test-egress.json"
+        write_private(path, exported)
+        return {
+            "file": str(path),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         }
 
     def issue_test_certificate(self, journal: Journal) -> dict[str, str]:
@@ -855,6 +921,9 @@ class InfrastructureBackend:
             **variables["rotation_test"],
             "hostname": journal.data["test_hostname"],
             **journal.data.get("test_tls", {}),
+            "egress_file": journal.data["test_egress"]["file"],
+            "egress_sha256": journal.data["test_egress"]["sha256"],
+            "candidate_ip": candidate["ip"],
         }
         variables["rotation_capture_ssh_args"] = self.ssh_options(source, journal)
         write_private(journal.root / "vars.json", variables)
@@ -959,6 +1028,7 @@ class InfrastructureBackend:
         for path in (
             journal.root / "artifacts" / journal.id / "bootstrap.json",
             journal.root / "vars.json",
+            journal.root / "test-egress.json",
         ):
             if path.is_symlink() or not path.resolve().is_relative_to(
                 journal.root.resolve()

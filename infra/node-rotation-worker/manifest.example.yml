@@ -43,6 +43,7 @@ ansible:
   ssh_private_key: /run/rotation/id_ed25519
   vars:
     rotation_test:
+      egress_balancer_tag: Helsinki-most
       core_url: https://isolated-test-core.example.invalid
       enrollment_token: ''
     rotation_images:

@@ -39,7 +39,7 @@
     owner: root
     group: root
     mode: "0700"
-  loop: [snapshot.py, runtime.py]
+  loop: [snapshot.py, runtime.py, egress.py, vpn_probe.py]
 
 - name: Create private controller receipt directory
   ansible.builtin.file:

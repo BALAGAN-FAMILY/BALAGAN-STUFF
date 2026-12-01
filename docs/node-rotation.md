@@ -115,3 +115,17 @@ allocation pool. Private/IPv6-only/неоднозначные IPv4 сети не
 выбора. После исчерпания всего актуального пула операция останавливается, а не
 начинает бесконечные платные повторы. Явный network_discovery: static оставлен
 для контролируемых rehearsal. Решение описано в ADR 0033.
+
+## Helsinki на тестовом этапе
+
+До аренды worker читает только Helsinki outbounds из source xrayTemplateConfig
+через read-only SSH. Пользователи source и production identity не переносятся.
+Тестовые self-steal inbound используют эти выходы с fallback blackhole вместо
+direct; WireGuard исключён из параллельного теста из-за roaming одного peer.
+Прямых пользовательских маршрутов на тесте нет. Перед выдачей ссылки matching
+Xray-клиент проверяет HTTPS через оба native URI и публичный выходной IPv4,
+отличный от IP кандидата. Ошибка удерживает операцию в failed до recovery.
+
+Доставка ссылки worker→Core→family-бот→Telegram не доказывает, что Node Agent
+кандидата установил mTLS WSS. Последнее проверяется отдельно с изолированным
+Core при наличии CA/enrollment token; обязательным gate оно пока не является.

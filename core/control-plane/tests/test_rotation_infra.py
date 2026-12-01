@@ -638,8 +638,11 @@ def test_test_cleanup_scrubs_private_receipts_and_keeps_production_snapshot(mani
 
 
 @pytest.mark.parametrize("bad_receipt", [False, True])
+@pytest.mark.parametrize(
+    "bad_probe", [None, "missing", "transport", "direct", "hash", "malformed"]
+)
 def test_provision_requires_owned_native_receipt_and_readiness_order(
-    manifest, monkeypatch, bad_receipt
+    manifest, monkeypatch, bad_receipt, bad_probe
 ):
     backend = InfrastructureBackend(manifest)
     op = operation()
@@ -647,6 +650,11 @@ def test_provision_requires_owned_native_receipt_and_readiness_order(
     calls = []
     dns, _, _ = dns_server()
     monkeypatch.setattr(backend, "dns", lambda: dns)
+    monkeypatch.setattr(
+        backend,
+        "capture_test_egress",
+        lambda *args: {"file": "private-egress", "sha256": "test-egress-hash"},
+    )
     monkeypatch.setattr(
         Terraform, "provision", lambda *args: {"id": "candidate", "ip": "192.0.2.22"}
     )
@@ -668,6 +676,31 @@ def test_provision_requires_owned_native_receipt_and_readiness_order(
                 + "/sub/native-token",
             },
         )
+        write_private(
+            journal.root / "artifacts" / journal.id / "test-vpn-check.json",
+            {
+                "rotation_id": journal.id,
+                "egress_sha256": "test-egress-hash",
+                "passed": [
+                    {"transport": "tcp", "http_status": 200, "exit_ip": "1.1.1.1"},
+                    {"transport": "xhttp", "http_status": 200, "exit_ip": "1.1.1.1"},
+                ],
+            },
+        )
+        path = journal.root / "artifacts" / journal.id / "test-vpn-check.json"
+        if bad_probe == "missing":
+            path.unlink()
+        elif bad_probe:
+            probe = read_json(path)
+            if bad_probe == "transport":
+                probe["passed"].pop()
+            elif bad_probe == "direct":
+                probe["passed"][0]["exit_ip"] = "192.0.2.22"
+            elif bad_probe == "hash":
+                probe["egress_sha256"] = "wrong"
+            elif bad_probe == "malformed":
+                probe["passed"][0]["exit_ip"] = "invalid-ip"
+            write_private(path, probe)
         return True
 
     monkeypatch.setattr(backend, "playbook", bootstrap)
@@ -690,6 +723,9 @@ def test_provision_requires_owned_native_receipt_and_readiness_order(
         ):
             backend.provision(op, journal)
         assert calls == ["certificate", "candidate_ssh", "bootstrap"]
+    elif bad_probe:
+        with pytest.raises(InfrastructureError, match="TEST_HELSINKI_NOT_VERIFIED"):
+            backend.provision(op, journal)
     else:
         result = backend.provision(op, journal)
         assert result["url"].endswith("/sub/native-token")

@@ -9,6 +9,20 @@
   tasks:
     - ansible.builtin.import_tasks: tasks/validate.yml
 
+    - name: Require fixed Helsinki transit and candidate IPv4 for full-path test
+      ansible.builtin.assert:
+        that:
+          - rotation_test.egress_file | length > 0
+          - rotation_test.egress_sha256 is match('^[a-f0-9]{64}$')
+          - rotation_test.candidate_ip == ansible_host
+
+    - name: Copy only selected Helsinki egress without production clients
+      ansible.builtin.copy:
+        src: "{{ rotation_test.egress_file }}"
+        dest: "{{ rotation_work_dir }}/test-egress.json"
+        mode: "0600"
+      no_log: true
+
     - name: Validate isolated test inputs
       ansible.builtin.assert:
         that:
@@ -142,6 +156,30 @@
     - name: Restrict controller bootstrap receipt
       ansible.builtin.file:
         path: "{{ rotation_artifact_dir }}/{{ rotation_id }}/bootstrap.json"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+    - name: Require actual HTTPS transit through both native test connections
+      ansible.builtin.command:
+        argv: [python3, "{{ rotation_work_dir }}/scripts/vpn_probe.py", --work-dir, "{{ rotation_work_dir }}", --candidate-ip, "{{ rotation_candidate_address }}", --rotation-id, "{{ rotation_id }}"]
+      changed_when: true
+      no_log: true
+      register: rotation_test_transit
+      until: rotation_test_transit.rc == 0
+      retries: 3
+      delay: 5
+
+    - name: Fetch full-path check receipt
+      ansible.builtin.fetch:
+        src: "{{ rotation_work_dir }}/test-vpn-check.json"
+        dest: "{{ rotation_artifact_dir }}/{{ rotation_id }}/test-vpn-check.json"
+        flat: true
+      no_log: true
+
+    - name: Restrict controller full-path check receipt
+      ansible.builtin.file:
+        path: "{{ rotation_artifact_dir }}/{{ rotation_id }}/test-vpn-check.json"
         mode: "0600"
       delegate_to: localhost
       become: false

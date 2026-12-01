@@ -115,6 +115,13 @@ def compose(plan, base, services, production=False):
 
 def bootstrap(plan):
     work = Path(plan['work_dir'])
+    egress_path = Path(plan['test']['egress_config_file'])
+    egress_hash = digest(egress_path.read_bytes())
+    if egress_hash != plan['test']['egress_sha256']:
+        raise IntegrityError('TEST_EGRESS_CHECKSUM_MISMATCH')
+    egress = json.loads(egress_path.read_text())
+    if egress.get('schema_version') != 1:
+        raise IntegrityError('TEST_EGRESS_EXPORT_INVALID')
     if (work / 'promotion.json').exists() or (work / 'imported.json').exists():
         raise IntegrityError('ALREADY_PROMOTED')
     base = work / 'test'
@@ -123,6 +130,8 @@ def bootstrap(plan):
         state = json.loads(state_file.read_text())
         if state['hostname'] != plan['test']['hostname']:
             raise IntegrityError('TEST_HOSTNAME_CHANGED')
+        if state.get('egress_sha256') != egress_hash:
+            raise IntegrityError('TEST_EGRESS_CHANGED')
     else:
         private, public = key_pair()
         state = {'hostname': plan['test']['hostname'], 'uuid': str(uuid.uuid4()),
@@ -130,6 +139,7 @@ def bootstrap(plan):
                  'panel_username': 'rotation-test', 'panel_password': secrets.token_urlsafe(32),
                  'panel_base_path': '/' + secrets.token_urlsafe(24) + '/',
                  'agent_token': secrets.token_urlsafe(32), 'subscription_token': secrets.token_urlsafe(32)}
+        state['egress_sha256'] = egress_hash
         private_json(state_file, state)
     if not (base / 'database-ready').exists():
         if Path(plan['database']).exists():
@@ -186,6 +196,10 @@ def bootstrap(plan):
                 db.execute('UPDATE settings SET value=? WHERE key=?', (value, key))
                 if not db.execute('SELECT 1 FROM settings WHERE key=?', (key,)).fetchone():
                     insert(db, 'settings', {'key': key, 'value': value})
+            value = json.dumps(egress['template'])
+            db.execute("UPDATE settings SET value=? WHERE key='xrayTemplateConfig'", (value,))
+            if not db.execute("SELECT 1 FROM settings WHERE key='xrayTemplateConfig'").fetchone():
+                insert(db, 'settings', {'key': 'xrayTemplateConfig', 'value': value})
             db.commit()
         write(base / 'database-ready', 'ready\n')
     hostname = state['hostname']
@@ -392,7 +406,7 @@ def cleanup(plan):
     work = Path(plan['work_dir'])
     if not (work / 'promotion.json').exists():
         raise IntegrityError('CLEANUP_REQUIRES_COMPLETED_PROMOTION')
-    for name in ('test', 'subscriptions', 'test-state.json', 'bootstrap.json'):
+    for name in ('test', 'subscriptions', 'test-state.json', 'bootstrap.json', 'test-egress.json', 'test-vpn-check.json'):
         path = work / name
         if path.is_dir():
             shutil.rmtree(path)
