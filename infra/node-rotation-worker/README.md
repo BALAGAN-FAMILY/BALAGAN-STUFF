@@ -138,3 +138,9 @@ Bootstrap копирует его на кандидата, заменяет dire
 Полный production snapshot и исходная маршрутизация не меняются до approve.
 Выдача preview требует test-vpn-check.json с успешными HTTPS/exit-IPv4
 проверками обоих native self-steal URI. Это отдельный gate от mTLS WSS.
+
+Worker для новых VPS запускается только на Core. В inputs обязателен
+core_ssh_ipv4 (фактический глобальный IPv4 Core, не адрес Cloudflare). Перед
+арендой он проверяется, SSH ingress вычисляется как ровно Core/32. Оператор
+подключается `ssh -J root@CORE_IPV4 root@CANDIDATE_IPV4`; свои приватные ключи
+на Core копировать не нужно. При недоступном Core остаётся консоль OpenStack.

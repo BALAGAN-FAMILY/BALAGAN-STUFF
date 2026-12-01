@@ -18,7 +18,8 @@ Terraform не управляет DNS, действующей нодой, про
 | `subnet_id` | string | ID её IPv4 subnet. |
 | `subnet_cidr` | string/null | Опциональный ожидаемый IPv4 CIDR subnet; по умолчанию читается из OpenStack. |
 | `ssh_public_keys` | map(string) | Ровно четыре различных публичных ключа: `mirox`, `mirox-wsl`, `sanya-voron`, `core`. |
-| `ssh_allowed_cidrs` | set(string) | Непустой список IPv4 CIDR для SSH; `/0` запрещён. |
+| `core_ssh_ipv4` | string | Фактический IPv4 Core; единственный SSH-источник `/32`. |
+| `ssh_allowed_cidrs` | set(string) | Устаревший input: пустой либо ровно Core `/32`. |
 | `xui_panel_port` | number/null | TCP-порт панели; по умолчанию `null`, правило отсутствует. |
 | `xui_allowed_cidrs` | set(string) | IPv4 CIDR доступа к панели, обязательны при заданном порте; `/0` запрещён. |
 
@@ -91,7 +92,7 @@ Cloudcore запрещает tenant задавать `fixed_ips`, `fixed_ips.sub
 Security policy сети сохраняет настройки port security; модуль её не изменяет.
 VPS подключается только через этот один порт; автоматического выбора NIC нет.
 На порту явно назначена выделенная security group, её default rules удалены. Входящие
-правила: TCP 80/443 и UDP 443 публично; TCP 22 только `ssh_allowed_cidrs`; панель
+правила: TCP 80/443 и UDP 443 публично; TCP 22 только с `core_ssh_ipv4/32`; панель
 только на `xui_panel_port` из `xui_allowed_cidrs`. Исходящий IPv4 разрешён для
 VPN и node-initiated WSS; правил IPv6 нет. Neutron может автоматически назначить
 IPv6; postcondition допускает его, но требует ровно один IPv4 в CIDR проверенной
@@ -175,3 +176,8 @@ Mirror/CLI config находятся вне репозитория и не ну�
 Terraform выбирает network по UUID, фильтрует external/ACTIVE и сверяет имя и
 подсеть. Названия Internet-08, Internet-19 и Unlisted-Internet-08 разрешены.
 Для существующей попытки используются исходные tfvars и копия модуля.
+
+Новые VPS доступны по SSH только через Core (ADR 0035). Worker работает на Core;
+оператор использует `ssh -J root@CORE_IPV4 root@CANDIDATE_IPV4`. Ключи остаются
+на машине оператора, agent forwarding не нужен. Tailscale не устанавливается.
+Дополнительные SSH CIDR отклоняются; IPv6 не открывает обходной SSH-путь.

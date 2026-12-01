@@ -10,7 +10,7 @@ locals {
     subnet_id         = var.subnet_id
     subnet_cidr       = var.subnet_cidr
     ssh_public_keys   = var.ssh_public_keys
-    ssh_allowed_cidrs = sort(tolist(var.ssh_allowed_cidrs))
+    core_ssh_ipv4     = var.core_ssh_ipv4
     xui_panel_port    = var.xui_panel_port
     xui_allowed_cidrs = sort(tolist(var.xui_allowed_cidrs))
   }))
@@ -145,7 +145,7 @@ resource "openstack_networking_secgroup_rule_v2" "egress_ipv4" {
 }
 
 resource "openstack_networking_secgroup_rule_v2" "ssh" {
-  for_each = var.ssh_allowed_cidrs
+  for_each = toset(["${var.core_ssh_ipv4}/32"])
 
   direction         = "ingress"
   ethertype         = "IPv4"

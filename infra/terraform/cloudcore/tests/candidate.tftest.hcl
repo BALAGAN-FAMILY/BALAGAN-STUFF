@@ -60,7 +60,8 @@ variables {
   subnet_id    = "33333333-3333-4333-8333-333333333333"
   subnet_cidr  = "203.0.113.0/24"
 
-  ssh_allowed_cidrs = ["198.51.100.7/32", "192.0.2.0/28"]
+  core_ssh_ipv4     = "198.51.100.7"
+  ssh_allowed_cidrs = ["198.51.100.7/32"]
   ssh_public_keys = {
     mirox       = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMq6xbkJbdzm5TROG6tb70ONSeBPiP0Lnt3WR5xIZx5d mirox"
     mirox-wsl   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJZUmloRaSJluH5nJwPcaMVdA11fc3AUN6WQma9kkO0g mirox-wsl"
@@ -101,10 +102,10 @@ run "candidate_plan" {
 
   assert {
     condition = (
-      length(openstack_networking_secgroup_rule_v2.ssh) == 2 &&
+      length(openstack_networking_secgroup_rule_v2.ssh) == 1 &&
       alltrue([for rule in openstack_networking_secgroup_rule_v2.ssh :
         rule.ethertype == "IPv4" && rule.direction == "ingress" && rule.protocol == "tcp" &&
-        rule.port_range_min == 22 && rule.port_range_max == 22 && contains(var.ssh_allowed_cidrs, rule.remote_ip_prefix)
+        rule.port_range_min == 22 && rule.port_range_max == 22 && rule.remote_ip_prefix == "${var.core_ssh_ipv4}/32"
       ]) &&
       length(openstack_networking_secgroup_rule_v2.xui) == 0
     )
@@ -261,12 +262,15 @@ run "reject_public_ssh" {
   expect_failures = [var.ssh_allowed_cidrs]
 }
 
-run "reject_empty_ssh_allowlist" {
+run "core_only_without_legacy_allowlist" {
   command = plan
   variables {
     ssh_allowed_cidrs = []
   }
-  expect_failures = [var.ssh_allowed_cidrs]
+  assert {
+    condition     = length(openstack_networking_secgroup_rule_v2.ssh) == 1 && one(values(openstack_networking_secgroup_rule_v2.ssh)).remote_ip_prefix == "${var.core_ssh_ipv4}/32"
+    error_message = "Пустой legacy input оставляет ровно Core/32."
+  }
 }
 
 run "reject_ipv6_ssh" {
@@ -413,10 +417,28 @@ run "reject_changed_inputs_in_same_attempt" {
   command = plan
 
   variables {
-    ssh_allowed_cidrs = ["192.0.2.1/32"]
+    core_ssh_ipv4     = "192.0.2.1"
+    ssh_allowed_cidrs = []
   }
 
   expect_failures = [terraform_data.attempt]
+}
+
+run "reject_second_ssh_source" {
+  command = plan
+  variables {
+    ssh_allowed_cidrs = ["198.51.100.7/32", "192.0.2.1/32"]
+  }
+  expect_failures = [var.ssh_allowed_cidrs]
+}
+
+run "reject_core_hostname" {
+  command = plan
+  variables {
+    core_ssh_ipv4     = "core.example.invalid"
+    ssh_allowed_cidrs = []
+  }
+  expect_failures = [var.core_ssh_ipv4]
 }
 
 run "reject_missing_ipv4" {
