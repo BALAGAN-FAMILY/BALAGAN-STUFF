@@ -72,12 +72,13 @@ async def test_get_subscription_returns_none_on_404(client: BackendClient, respx
 
 
 async def test_get_subscription_returns_subscription(client: BackendClient, respx_ctx):
+    expires_at = datetime.now(timezone.utc) + timedelta(days=30)
     payload = {
         "id": "cccc-0000",
         "user_id": "aaaa-0000",
         "status": "active",
         "started_at": "2026-01-01T00:00:00+00:00",
-        "expires_at": "2026-12-01T00:00:00+00:00",
+        "expires_at": expires_at.isoformat(),
     }
     respx_ctx.get("/api/v1/users/123/subscription").mock(return_value=Response(200, json=payload))
     sub = await client.get_subscription(123)

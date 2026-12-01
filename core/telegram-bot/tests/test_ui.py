@@ -377,14 +377,15 @@ def test_suspended_or_expired_customer_has_no_copy_button() -> None:
 
 
 def test_suspended_subscription_remains_visible_with_stopped_status() -> None:
+    expires_at = datetime.now(UTC) + timedelta(days=30)
     suspended = {
         "subscription_url": "https://core.example/subscriptions/secret",
         "entitlement_status": "suspended",
-        "entitlement_expires_at": "2026-12-01T00:00:00+00:00",
+        "entitlement_expires_at": expires_at.isoformat(),
     }
     rendered = main_menu_text(suspended)
     assert "⛔ VPN остановлен администратором" in rendered
-    assert "01.12.2026" not in rendered
+    assert expires_at.strftime("%d.%m.%Y") not in rendered
     assert "Срок подписки" not in rendered
     assert "Подписок пока нет" in subscriptions_list([])
     assert active_subscription_url(suspended) is None
