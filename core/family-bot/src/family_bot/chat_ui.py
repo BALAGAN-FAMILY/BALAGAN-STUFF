@@ -23,6 +23,37 @@ class ChatUI:
             "CREATE TABLE IF NOT EXISTS screens "
             "(chat_id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL)"
         )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS rotation_notifications "
+            "(chat_id INTEGER PRIMARY KEY, operation_id TEXT NOT NULL, "
+            "status TEXT NOT NULL, test_ready INTEGER NOT NULL)"
+        )
+        self.db.commit()
+        self.locks: dict[int, asyncio.Lock] = {}
+
+    def lock(self, chat_id: int) -> asyncio.Lock:
+        return self.locks.setdefault(chat_id, asyncio.Lock())
+
+    def rotation_notified(
+        self, chat_id: int, operation_id: str, status: str, test_ready: bool
+    ) -> bool:
+        row = self.db.execute(
+            "SELECT operation_id, status, test_ready FROM rotation_notifications "
+            "WHERE chat_id = ?",
+            (chat_id,),
+        ).fetchone()
+        return row == (operation_id, status, int(test_ready))
+
+    def mark_rotation(
+        self, chat_id: int, operation_id: str, status: str, test_ready: bool
+    ) -> None:
+        self.db.execute(
+            "INSERT INTO rotation_notifications VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(chat_id) DO UPDATE SET "
+            "operation_id = excluded.operation_id, status = excluded.status, "
+            "test_ready = excluded.test_ready",
+            (chat_id, operation_id, status, int(test_ready)),
+        )
         self.db.commit()
 
     def close(self) -> None:
@@ -36,28 +67,41 @@ class ChatUI:
             logger.info("Telegram declined message cleanup in chat %s", chat_id)
 
     async def show(self, message: Message, text: str, **kwargs: Any) -> None:
+        obsolete = set()
+        if message.from_user and message.from_user.is_bot:
+            obsolete.add(message.message_id)
+        await self.notify(
+            message.bot, message.chat.id, text, obsolete=obsolete, **kwargs
+        )
+
+    async def notify(
+        self,
+        bot: Bot,
+        chat_id: int,
+        text: str,
+        *,
+        obsolete: set[int] | None = None,
+        **kwargs: Any,
+    ) -> None:
         previous = self.db.execute(
-            "SELECT message_id FROM screens WHERE chat_id = ?", (message.chat.id,)
+            "SELECT message_id FROM screens WHERE chat_id = ?", (chat_id,)
         ).fetchone()
-        sent = await message.answer(text, **kwargs)
+        sent = await bot.send_message(chat_id, text, **kwargs)
         self.db.execute(
             "INSERT INTO screens (chat_id, message_id) VALUES (?, ?) "
             "ON CONFLICT(chat_id) DO UPDATE SET message_id = excluded.message_id",
-            (message.chat.id, sent.message_id),
+            (chat_id, sent.message_id),
         )
         self.db.commit()
-        obsolete = {previous[0]} if previous else set()
-        if message.from_user and message.from_user.is_bot:
-            obsolete.add(message.message_id)
+        obsolete = (obsolete or set()) | ({previous[0]} if previous else set())
         for message_id in obsolete - {sent.message_id}:
-            await self.delete(message.bot, message.chat.id, message_id)
+            await self.delete(bot, chat_id, message_id)
 
 
 class CleanChatMiddleware(BaseMiddleware):
     def __init__(self, ui: ChatUI, admins: frozenset[int]) -> None:
         self.ui = ui
         self.admins = admins
-        self.locks: dict[int, asyncio.Lock] = {}
 
     async def __call__(
         self,
@@ -77,8 +121,7 @@ class CleanChatMiddleware(BaseMiddleware):
             if isinstance(event, CallbackQuery):
                 await event.answer("Нет доступа", show_alert=True)
             return None
-        lock = self.locks.setdefault(message.chat.id, asyncio.Lock())
-        async with lock:
+        async with self.ui.lock(message.chat.id):
             try:
                 return await handler(event, data)
             finally:

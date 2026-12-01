@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[3]
 @pytest.mark.parametrize(
     "directory,key,head",
     [
-        ("control-plane", "BALAGAN_CORE_DATABASE_URL", "0017"),
+        ("control-plane", "BALAGAN_CORE_DATABASE_URL", "0018"),
         ("billing", "BALAGAN_BILLING_DATABASE_URL", "billing_0015"),
     ],
 )

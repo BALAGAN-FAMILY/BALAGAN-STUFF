@@ -69,6 +69,7 @@ jobs:
           )
           PY
           components=(
+            "rotation-worker|.|infra/node-rotation-worker/Dockerfile"
             "core|core/control-plane|core/control-plane/Dockerfile"
             "billing|core/billing|core/billing/Dockerfile"
             "telegram-bot|core/telegram-bot|core/telegram-bot/Dockerfile"

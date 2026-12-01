@@ -1,0 +1,52 @@
+---
+- name: Capture source through read-only SSH without remote writes or Ansible uploads
+  hosts: rotation_source
+  gather_facts: false
+  become: false
+  vars_files: [defaults.yml]
+  tasks:
+    - name: Validate fixed source and controller capture boundary
+      ansible.builtin.assert:
+        that:
+          - groups['rotation_source'] | length == 1
+          - rotation_id is match('^[A-Za-z0-9_-]{1,100}$')
+          - rotation_artifact_dir is match('^/[^\n]+$')
+          - hostvars[inventory_hostname].ansible_host != rotation_candidate_address
+      delegate_to: localhost
+
+    - name: Create private controller capture directory
+      ansible.builtin.file:
+        path: "{{ rotation_artifact_dir }}/{{ rotation_id }}"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+
+    - name: Write private controller capture request
+      ansible.builtin.copy:
+        dest: "{{ rotation_artifact_dir }}/{{ rotation_id }}/capture-request.json"
+        mode: "0600"
+        content: >-
+          {{ {'rotation_id': rotation_id, 'database': rotation_database, 'journal': rotation_journal,
+              'paths': rotation_capture_paths + rotation_capture_extra_paths,
+              'profiles': rotation_profiles, 'node_container': rotation_source_node_container,
+              'require_stopped': rotation_capture_require_stopped | default(true) | bool,
+              'ssh_host': hostvars[inventory_hostname].ansible_host,
+              'ssh_user': hostvars[inventory_hostname].ansible_user | default('root'),
+              'ssh_port': hostvars[inventory_hostname].ansible_port | default(22),
+              'ssh_args': rotation_capture_ssh_args + (['-i', hostvars[inventory_hostname].ansible_ssh_private_key_file] if hostvars[inventory_hostname].ansible_ssh_private_key_file is defined else [])} | to_nice_json }}
+      delegate_to: localhost
+      no_log: true
+
+    - name: Stream full SQLite snapshots and source files to controller
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/scripts/snapshot.py"
+          - capture
+          - --request
+          - "{{ rotation_artifact_dir }}/{{ rotation_id }}/capture-request.json"
+          - --archive
+          - "{{ rotation_artifact_dir }}/{{ rotation_id }}/{{ 'capture' if rotation_capture_require_stopped | default(true) | bool else 'capture-preview' }}.tar.gz"
+      delegate_to: localhost
+      changed_when: true
+      no_log: true

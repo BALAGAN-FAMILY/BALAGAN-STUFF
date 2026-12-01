@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .gateway import NodeGateway
 from .models import Command, CommandOutbox, utcnow
+from .rotation_fencing import command_dispatch_fenced, lock_node
 
 
 class CommandDispatcher:
@@ -36,6 +37,9 @@ class CommandDispatcher:
         now = utcnow()
         messages: list[dict[str, Any]] = []
         with self.session_factory() as session:
+            lock_node(session, database_node_id)
+            if command_dispatch_fenced(session, database_node_id):
+                return []
             retry_reserve = min(5, limit // 5)
             pending = session.execute(
                 select(CommandOutbox, Command)

@@ -30,6 +30,7 @@ from .models import (
     UserAssignment,
     utcnow,
 )
+from .rotation_fencing import command_creation_fenced, lock_node
 from .subscription_presentation import SubscriptionEntry
 
 TERMINAL_COMMAND_STATES = frozenset({"succeeded", "failed", "expired"})
@@ -919,6 +920,22 @@ class CoreService:
                     published=True,
                 )
                 self.session.add(current)
+            else:
+                # A successful readback with identical content is still fresh
+                # evidence for the new desired revision (e.g. identity handoff).
+                for previous in self.session.scalars(
+                    select(ClientConfig).where(
+                        ClientConfig.assignment_id == assignment.id,
+                        ClientConfig.id != current.id,
+                        ClientConfig.published.is_(True),
+                    )
+                ):
+                    previous.published = False
+                current.produced_revision = max(
+                    current.produced_revision, command.desired_revision
+                )
+                current.published = True
+                current.updated_at = utcnow()
 
         if command.status == "retrying":
             delay = self._retry_delay(command.attempt_count)
@@ -1026,6 +1043,9 @@ class CoreService:
 
     def reconcile(self, now: datetime | None = None) -> int:
         moment = now or utcnow()
+        # Same lock order as fanout and rotation approval; no old-target work can
+        # be created between checking the fence and publishing a command.
+        self.session.execute(select(Node.id).order_by(Node.id).with_for_update()).all()
         assignments = self.session.execute(
             select(UserAssignment, InboundInstance, Subscription)
             .join(
@@ -1053,6 +1073,8 @@ class CoreService:
             tuple[str, str, int, str], list[tuple[UserAssignment, InboundInstance]]
         ] = defaultdict(list)
         for assignment, inbound, user in assignments:
+            if command_creation_fenced(self.session, inbound.node_id):
+                continue
             command_type = {
                 "active": "user.enable"
                 if assignment.actual_status == "suspended"
@@ -1109,14 +1131,23 @@ class CoreService:
         existing_only: bool = False,
         tombstone_generation: bool = False,
         command_ids: list[int] | None = None,
+        node_ids: set[int] | None = None,
     ) -> None:
-        nodes = self.session.scalars(
-            select(Node).where(
+        node_query = (
+            select(Node)
+            .where(
                 Node.status == "active",
                 or_(Node.pool.is_(None), Node.pool != "subscription-edge"),
             )
-        ).all()
+            .order_by(Node.id)
+            .with_for_update()
+        )
+        if node_ids is not None:
+            node_query = node_query.where(Node.id.in_(node_ids))
+        nodes = self.session.scalars(node_query).all()
         for node in nodes:
+            if command_creation_fenced(self.session, node.id):
+                continue
             required_operation = {
                 "user.upsert": "user.create",
                 "user.disable": "user.disable",
@@ -1126,6 +1157,7 @@ class CoreService:
             inbounds = self.session.scalars(
                 select(InboundInstance).where(
                     InboundInstance.node_id == node.id,
+                    InboundInstance.status.is_(True),
                     InboundInstance.runtime_status == "ready",
                 )
             ).all()
@@ -1189,7 +1221,9 @@ class CoreService:
                 command_ids.append(command.id)
 
     def _fanout_new_inbound(self, node: Node, inbound: InboundInstance) -> None:
-        if node.role == "subscription_edge":
+        if node.role == "subscription_edge" or command_creation_fenced(
+            self.session, node.id
+        ):
             return
         users = self.session.scalars(
             select(Subscription).where(Subscription.status == "active")
@@ -1244,6 +1278,9 @@ class CoreService:
         *,
         tombstone_generation: bool = False,
     ) -> Command:
+        lock_node(self.session, node.id)
+        if command_creation_fenced(self.session, node.id):
+            raise InvalidTransition("node command creation is fenced for migration")
         issued_at = utcnow()
         deadline = issued_at + timedelta(seconds=self.command_deadline_seconds)
         command = Command(

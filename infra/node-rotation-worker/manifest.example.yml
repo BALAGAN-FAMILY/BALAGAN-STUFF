@@ -1,0 +1,58 @@
+# Скопировать в приватный /run/rotation/manifest.yml и заполнить реальные значения.
+repository: /app
+state_root: /var/lib/balagan/rotation
+production_core_url: https://core.example.invalid
+sources:
+  neth1:
+    node_id: 1
+    ssh_host: source.example.invalid
+    ssh_port: 22
+    public_ip: 192.0.2.10
+    node_container: node-node_agent-1
+    candidate_node_container: balagan-rotation-node-agent
+    panel_port: 2053
+    enabled_instance_ids: [xhttp-cdn, self-steal-reality, self-steal-xhttp]
+    dns_name: neth1.example.invalid
+    # Все публичные destination/server имена из реальных ссылок, не только SNI.
+    # Каждая цепочка CNAME должна завершаться dns_name до первого freeze.
+    public_aliases: [neth1.legacy.example.invalid, neth2.legacy.example.invalid]
+    provider: external
+    retirement_mode: manual
+    # Для managed обязательны точные server_id и previous_operation_id;
+    # state предыдущей успешной операции должен быть на том же persistent volume.
+terraform:
+  binary: terraform
+  inputs:
+    image_id: 00000000-0000-0000-0000-000000000001
+    image_name: Ubuntu 24.04
+    flavor_id: replace-with-verified-hostvds-2-id
+    ssh_allowed_cidrs: [192.0.2.20/32]
+    ssh_public_keys:
+      mirox: ssh-ed25519 REPLACE_PUBLIC_KEY_1
+      mirox-wsl: ssh-ed25519 REPLACE_PUBLIC_KEY_2
+      sanya-voron: ssh-ed25519 REPLACE_PUBLIC_KEY_3
+      core: ssh-ed25519 REPLACE_PUBLIC_KEY_4
+  networks:
+    Internet-01:
+      network_id: 00000000-0000-0000-0000-000000000002
+      subnet_id: 00000000-0000-0000-0000-000000000003
+      subnet_cidr: null  # Читать проверенный IPv4 CIDR subnet из provider.
+cloudflare:
+  account_id: replace-account-id
+  zone_id: replace-zone-id
+  test_zone: example.invalid
+  token_env: CLOUDFLARE_API_TOKEN
+ansible:
+  ssh_private_key: /run/rotation/id_ed25519
+  vars:
+    rotation_test:
+      core_url: https://isolated-test-core.example.invalid
+      enrollment_token: ''
+    rotation_images:
+      vpn_agent:
+        ref: registry.example.invalid/vpn-agent@sha256:REPLACE_DIGEST
+      node_agent:
+        ref: registry.example.invalid/node-agent@sha256:REPLACE_DIGEST
+acme:
+  email: operator@example.invalid
+  propagation_seconds: 60

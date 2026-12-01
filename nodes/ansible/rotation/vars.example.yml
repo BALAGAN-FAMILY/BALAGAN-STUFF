@@ -1,0 +1,23 @@
+---
+# Скопировать вне Git. Это схема контракта, не production credentials.
+rotation_id: example-attempt
+rotation_candidate_address: candidate.example.invalid
+rotation_artifact_dir: /private/rotation
+rotation_source_node_container: node-node_agent-1
+rotation_images:
+  vpn_agent:
+    ref: balagan-vpn-agent:rotation
+    context_archive: /private/build/vpn-agent.tar.gz
+    context_sha256: REPLACE_WITH_64_HEX
+  node_agent:
+    ref: balagan-node-agent:rotation
+    context_archive: /private/build/node-agent.tar.gz
+    context_sha256: REPLACE_WITH_64_HEX
+rotation_test:
+  hostname: random-test.example.invalid
+  certificate: /private/test/fullchain.pem
+  private_key: /private/test/privkey.pem
+  core_url: https://test-core.example.invalid
+  # Необязательно: CA тестового Core на controller, копируется до enroll.
+  ca_certificate: /private/test/core-ca.pem
+  enrollment_token: REPLACE_WITH_TEST_ONLY_TOKEN

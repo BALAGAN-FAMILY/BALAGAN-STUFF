@@ -61,6 +61,14 @@ def create_app(
             await task
 
     app = FastAPI(title="BALAGAN Core", version="0.1.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def rotation_no_store(request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/api/v1/family/node-rotations"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     app.state.settings = config
     app.state.engine = database_engine
     app.state.session_factory = session_factory

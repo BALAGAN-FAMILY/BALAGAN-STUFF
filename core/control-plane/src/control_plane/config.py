@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -44,6 +45,12 @@ class Settings(BaseSettings):
     )
     admin_api_key: SecretStr | None = None
     family_api_key: SecretStr | None = None
+    node_rotation_admin_ids: list[
+        Annotated[int, Field(strict=True, gt=0, lt=2**63)]
+    ] = Field(default_factory=list)
+    node_rotation_source_names: list[
+        Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9.-]{2,62}$")]
+    ] = Field(default_factory=lambda: ["neth1"])
     trusted_node_header: str = "x-balagan-node-id"
     heartbeat_interval_seconds: int = Field(default=20, ge=5)
     offline_after_seconds: int = Field(default=90, ge=15)

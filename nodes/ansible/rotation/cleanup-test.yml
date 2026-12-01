@@ -1,0 +1,28 @@
+---
+- name: Remove test credentials and subscription after successful promotion
+  hosts: rotation_candidate
+  become: true
+  gather_facts: true
+  vars_files: [defaults.yml]
+  tasks:
+    - ansible.builtin.import_tasks: tasks/validate.yml
+    - ansible.builtin.import_tasks: tasks/request.yml
+
+    - name: Remove test runtime after checking promotion receipt
+      ansible.builtin.command:
+        argv: [python3, "{{ rotation_work_dir }}/scripts/runtime.py", cleanup, --request, "{{ rotation_work_dir }}/request.json"]
+      changed_when: true
+      no_log: true
+
+    - name: Fetch durable test cleanup receipt
+      ansible.builtin.fetch:
+        src: "{{ rotation_work_dir }}/test-cleanup.json"
+        dest: "{{ rotation_artifact_dir }}/{{ rotation_id }}/test-cleanup.json"
+        flat: true
+
+    - name: Restrict controller cleanup receipt
+      ansible.builtin.file:
+        path: "{{ rotation_artifact_dir }}/{{ rotation_id }}/test-cleanup.json"
+        mode: "0600"
+      delegate_to: localhost
+      become: false

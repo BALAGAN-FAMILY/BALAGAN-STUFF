@@ -1,0 +1,59 @@
+user www-data;
+worker_processes auto;
+pid /run/nginx.pid;
+include /etc/nginx/modules-enabled/*.conf;
+events { worker_connections 1024; }
+stream {
+    server {
+        listen 443;
+        listen [::]:443;
+        ssl_preread on;
+        proxy_connect_timeout 5s;
+        proxy_timeout 1h;
+        proxy_pass 127.0.0.1:24446;
+    }
+}
+http {
+    include /etc/nginx/mime.types;
+    include /etc/nginx/conf.d/*.conf;
+    default_type application/octet-stream;
+    access_log off;
+    server {
+        listen 80;
+        listen [::]:80;
+        server_name {{ rotation_test.hostname }};
+        location ^~ /.well-known/acme-challenge/ { root /var/www/acme; }
+        location / { return 301 https://$host$request_uri; }
+    }
+    server {
+        listen 127.0.0.1:24447 ssl http2;
+        server_name {{ rotation_test.hostname }};
+        ssl_certificate {{ rotation_work_dir }}/tls/fullchain.pem;
+        ssl_certificate_key {{ rotation_work_dir }}/tls/privkey.pem;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        root {{ rotation_work_dir }}/site;
+        index index.html;
+        port_in_redirect off;
+        client_max_body_size 0;
+        location ^~ /static/media/live/segment9.ts {
+            proxy_pass http://127.0.0.1:18879;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_buffering off;
+            proxy_request_buffering off;
+            proxy_read_timeout 3600s;
+            proxy_send_timeout 3600s;
+        }
+        location ^~ /sub/ {
+            alias {{ rotation_work_dir }}/subscriptions/;
+            default_type text/plain;
+            add_header Cache-Control "no-store" always;
+            add_header X-Robots-Tag "noindex" always;
+            autoindex off;
+        }
+        location / { try_files $uri $uri/ =404; }
+    }
+}

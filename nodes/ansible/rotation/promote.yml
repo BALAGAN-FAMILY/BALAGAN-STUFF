@@ -1,0 +1,103 @@
+---
+- name: Promote full preserved snapshot on the candidate only
+  hosts: rotation_candidate
+  become: true
+  gather_facts: true
+  serial: 1
+  any_errors_fatal: true
+  vars_files: [defaults.yml]
+  tasks:
+    - ansible.builtin.import_tasks: tasks/validate.yml
+
+    - name: Load final archive digest from private controller sidecar
+      ansible.builtin.set_fact:
+        rotation_archive_checksum: "{{ lookup('ansible.builtin.file', rotation_artifact_dir ~ '/' ~ rotation_id ~ '/capture.tar.gz.sha256') | trim }}"
+
+    - name: Require full SHA256
+      ansible.builtin.assert:
+        that: rotation_archive_checksum is match('^[a-f0-9]{64}$')
+
+    - name: Transfer final captured archive to candidate
+      ansible.builtin.copy:
+        src: "{{ rotation_artifact_dir }}/{{ rotation_id }}/capture.tar.gz"
+        dest: "{{ rotation_work_dir }}/capture.tar.gz"
+        mode: "0600"
+      no_log: true
+
+    - ansible.builtin.import_tasks: tasks/request.yml
+
+    - name: Validate source archive, identity and selected profiles before stopping candidate
+      ansible.builtin.command:
+        argv: [python3, "{{ rotation_work_dir }}/scripts/runtime.py", prepare, --request, "{{ rotation_work_dir }}/request.json"]
+      changed_when: false
+      no_log: true
+
+    - name: Inspect durable import marker
+      ansible.builtin.stat:
+        path: "{{ rotation_work_dir }}/imported.json"
+      register: rotation_previous_import
+
+    - name: Import stopped candidate exactly once
+      when: not rotation_previous_import.stat.exists
+      block:
+        - name: Stop test containers and remove only this Compose project
+          ansible.builtin.command:
+            argv: [docker, compose, -p, balagan-rotation, -f, "{{ rotation_work_dir }}/compose.yml", down]
+          changed_when: true
+
+        - name: Stop candidate x-ui and Nginx before database replacement
+          ansible.builtin.systemd:
+            name: "{{ item }}"
+            state: stopped
+          loop: [x-ui, nginx]
+
+        - name: Restore complete source data and archive unused activations
+          ansible.builtin.command:
+            argv: [python3, "{{ rotation_work_dir }}/scripts/runtime.py", promote, --request, "{{ rotation_work_dir }}/request.json"]
+          changed_when: true
+          no_log: true
+
+    - name: Validate restored production Nginx before starting
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+    - name: Start candidate data plane and panel with original identity
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop: [x-ui, nginx]
+
+    - name: Start three selected adapters and exactly one preserved Node Agent
+      ansible.builtin.command:
+        argv: [docker, compose, -p, balagan-rotation, -f, "{{ rotation_work_dir }}/compose.yml", up, -d, --remove-orphans]
+      changed_when: true
+
+    - name: Verify each loopback production adapter
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ item.api_port }}/health"
+      loop: "{{ rotation_profiles }}"
+      register: rotation_production_health
+      until: rotation_production_health.status == 200
+      retries: 30
+      delay: 2
+
+    - name: Record completed candidate activation without replaying import
+      ansible.builtin.command:
+        argv: [python3, "{{ rotation_work_dir }}/scripts/runtime.py", receipt, --request, "{{ rotation_work_dir }}/request.json"]
+      changed_when: true
+      no_log: true
+
+    - name: Fetch private promotion receipt
+      ansible.builtin.fetch:
+        src: "{{ rotation_work_dir }}/promotion.json"
+        dest: "{{ rotation_artifact_dir }}/{{ rotation_id }}/promotion.json"
+        flat: true
+      no_log: true
+
+    - name: Restrict controller promotion receipt
+      ansible.builtin.file:
+        path: "{{ rotation_artifact_dir }}/{{ rotation_id }}/promotion.json"
+        mode: "0600"
+      delegate_to: localhost
+      become: false

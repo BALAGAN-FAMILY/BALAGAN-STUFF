@@ -4,6 +4,19 @@ FastAPI Core для MVP: PostgreSQL desired state, transactional command outbox,
 node-initiated WebSocket gateway, enrollment, reconciliation и стабильные
 subscription URL.
 
+Family API также хранит управляемые операции замены ноды (ADR 0032):
+`/api/v1/family/node-rotations`. `prepare` не создаёт платных ресурсов;
+`start` требует отдельного `confirmed=true`, перенос — подтверждения теста.
+Доступ требует `X-Family-Key`, `X-Family-Admin-Id` и явной настройки
+`BALAGAN_CORE_NODE_ROTATION_ADMIN_IDS` (JSON список Telegram ID, по умолчанию
+пустой). Допустимые logical targets задаёт
+`BALAGAN_CORE_NODE_ROTATION_SOURCE_NAMES` (по умолчанию `["neth1"]`).
+Миграция `0018` создаёт durable операции и notification outbox; preview URL
+шифруется тем же ConfigCipher, что client configs. Worker выполняет внешние
+действия отдельно от HTTP API и сохраняет logical Node ID при переносе.
+Контракт этапов, восстановления, fencing и helpers:
+[`NODE_ROTATION_CONTRACT.md`](NODE_ROTATION_CONTRACT.md).
+
 Subscription endpoint добавляет стандартное оформление Happ без Provider ID:
 название карточки, срок действия, Telegram-ссылки, читаемые имена серверов и
 автоматический split routing банков/VK/госсервисов РФ напрямую.

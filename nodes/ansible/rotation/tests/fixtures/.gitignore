@@ -1,0 +1,2 @@
+# This fixture contains schema only, never source rows or credentials.
+!/xui.sql
