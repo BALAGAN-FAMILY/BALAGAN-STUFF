@@ -22,6 +22,8 @@ sources:
     # state предыдущей успешной операции должен быть на том же persistent volume.
 terraform:
   binary: terraform
+  # Все доступные ACTIVE external сети с публичным IPv4, без фильтра по имени.
+  network_discovery: all_public
   inputs:
     image_id: 00000000-0000-0000-0000-000000000001
     image_name: Ubuntu 24.04
@@ -32,11 +34,6 @@ terraform:
       mirox-wsl: ssh-ed25519 REPLACE_PUBLIC_KEY_2
       sanya-voron: ssh-ed25519 REPLACE_PUBLIC_KEY_3
       core: ssh-ed25519 REPLACE_PUBLIC_KEY_4
-  networks:
-    Internet-01:
-      network_id: 00000000-0000-0000-0000-000000000002
-      subnet_id: 00000000-0000-0000-0000-000000000003
-      subnet_cidr: null  # Читать проверенный IPv4 CIDR subnet из provider.
 cloudflare:
   account_id: replace-account-id
   zone_id: replace-zone-id

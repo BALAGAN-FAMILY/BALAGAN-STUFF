@@ -110,6 +110,11 @@ class RotationManifest:
         )
         if not manifest.acme.get("email"):
             raise InfrastructureError("ACME_EMAIL_REQUIRED")
+        if manifest.terraform.get("network_discovery", "all_public") not in {
+            "all_public",
+            "static",
+        }:
+            raise InfrastructureError("NETWORK_DISCOVERY_MODE_INVALID")
         if not re.fullmatch(
             r"[a-z0-9]+(?:[.-][a-z0-9]+)*", manifest.cloudflare["test_zone"]
         ):
@@ -552,20 +557,72 @@ class InfrastructureBackend:
         if addresses != {source["public_ip"]}:
             raise InfrastructureError("PUBLIC_DNS_SOURCE_MISMATCH")
 
-    def provision(self, operation, journal: Journal) -> dict[str, Any]:
-        self.source(operation)
-        networks = self.manifest.terraform["networks"]
+    def network_pool(self) -> dict[str, dict]:
+        if self.manifest.terraform.get("network_discovery", "all_public") == "static":
+            return {
+                name: {"network_name": name, "subnet_cidr": None, **mapping}
+                for name, mapping in self.manifest.terraform["networks"].items()
+            }
+        from .rotation_networks import NetworkDiscoveryError, discover_networks
+
+        try:
+            return discover_networks()
+        except NetworkDiscoveryError as error:
+            raise InfrastructureError(str(error)) from None
+
+    def network_inputs(self, operation, journal: Journal) -> dict[str, Any]:
+        fields = ("network_id", "network_name", "subnet_id", "subnet_cidr")
+        if "network_inputs" in journal.data:
+            return journal.data["network_inputs"]
+        # Older attempts already have immutable inputs. Discovery must never
+        # retarget their port, even if the provider renamed or removed a network.
+        saved = journal.root / "terraform/inputs.tfvars.json"
+        if saved.exists():
+            inputs = read_json(saved)
+            mapping = {
+                key: inputs[key]
+                for key in fields
+                if key != "subnet_cidr" or key in inputs
+            }
+            journal.save(network_inputs=mapping)
+            return mapping
         selected = journal.data.get("network")
-        if not selected:
-            selected = next(
-                (n for n in sorted(networks) if n not in operation.attempted_networks),
-                None,
+        legacy = self.manifest.terraform.get("networks", {})
+        if selected and selected in legacy:
+            mapping = {
+                "network_name": selected,
+                "subnet_cidr": None,
+                **legacy[selected],
+            }
+        else:
+            networks = self.network_pool()
+            if selected and selected not in networks:
+                raise InfrastructureError("SELECTED_NETWORK_UNAVAILABLE")
+            selected = (
+                next(
+                    (
+                        key
+                        for key, value in networks.items()
+                        if key not in operation.attempted_networks
+                        and value.get("legacy_name") not in operation.attempted_networks
+                    ),
+                    None,
+                )
+                if not selected
+                else selected
             )
             if selected is None:
                 raise InfrastructureError("NETWORKS_EXHAUSTED")
-            journal.save(network=selected)
+            mapping = {key: networks[selected][key] for key in fields}
+        journal.save(network=selected, network_inputs=mapping)
+        return mapping
+
+    def provision(self, operation, journal: Journal) -> dict[str, Any]:
+        self.source(operation)
+        network = self.network_inputs(operation, journal)
+        selected = journal.data["network"]
         inputs = dict(self.manifest.terraform["inputs"])
-        inputs.update(networks[selected], network_name=selected, attempt_id=journal.id)
+        inputs.update(network, attempt_id=journal.id)
         candidate = journal.once(
             "candidate", lambda: Terraform(self.manifest, journal).provision(inputs)
         )

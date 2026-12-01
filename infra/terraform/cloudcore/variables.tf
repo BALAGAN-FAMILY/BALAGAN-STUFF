@@ -44,13 +44,13 @@ variable "flavor_id" {
 }
 
 variable "network_name" {
-  description = "Сеть, выбранная внешним runner из Internet-01–Internet-07."
+  description = "Фактическое имя публичной сети, обнаруженной runner в OpenStack."
   type        = string
   nullable    = false
 
   validation {
-    condition     = can(regex("^Internet-0[1-7]$", var.network_name))
-    error_message = "Допустимы только Internet-01–Internet-07."
+    condition     = length(var.network_name) <= 255 && !can(regex("[\\r\\n]", var.network_name))
+    error_message = "Имя сети — до 255 символов, без переводов строк; выбор проверяется по UUID."
   }
 }
 
@@ -66,7 +66,7 @@ variable "network_id" {
 }
 
 variable "subnet_id" {
-  description = "ID IPv4 subnet выбранной Internet-сети."
+  description = "ID публичной IPv4 subnet выбранной сети."
   type        = string
   nullable    = false
 

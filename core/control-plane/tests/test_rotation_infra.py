@@ -45,6 +45,7 @@ def manifest(tmp_path):
             }
         },
         terraform={
+            "network_discovery": "static",
             "inputs": {"image_id": "public-image"},
             "networks": {
                 "Internet-01": {
