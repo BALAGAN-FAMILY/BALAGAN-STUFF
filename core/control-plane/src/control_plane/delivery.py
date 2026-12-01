@@ -30,6 +30,7 @@ def delivery_status(
         .join(InboundInstance, UserAssignment.inbound_instance_id == InboundInstance.id)
         .join(Node, InboundInstance.node_id == Node.id)
         .where(Node.name.not_in(settings.subscription_optional_node_names))
+        .where(Node.rotation_id.is_(None))
         .where(or_(Node.pool.is_(None), Node.pool != "subscription-edge"))
     ).all()
     if not assignments or any(item.actual_status != "active" for item in assignments):
@@ -42,6 +43,7 @@ def delivery_status(
     snapshot = render_subscription(service, settings, subscription)
     node = session.scalar(
         select(Node).where(
+            Node.rotation_id.is_(None),
             Node.name == settings.subscription_replica_node_name,
             Node.status == "active",
         )

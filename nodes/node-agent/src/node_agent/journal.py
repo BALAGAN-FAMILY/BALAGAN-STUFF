@@ -284,7 +284,7 @@ class CommandJournal:
                 )
                 return CommandAcceptance(command_id, True, existing["status"], result)
 
-            if command_type.startswith("subscription."):
+            if command_type.startswith("subscription.") or command_type == "node.probe":
                 self._connection.execute(
                     """INSERT INTO commands(
                         command_id, payload_hash, payload_json, command_type, user_id,
@@ -753,6 +753,8 @@ def _command_id(payload: Mapping[str, Any]) -> str:
 
 
 def _user_identity(payload: Mapping[str, Any]) -> tuple[str, int]:
+    if payload.get("command_type") == "node.probe":
+        return "node-probe", 1
     user = (
         payload.get("user") if payload.get("command_type") == "user.upsert" else payload
     )

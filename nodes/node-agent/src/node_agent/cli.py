@@ -27,6 +27,7 @@ def parser() -> argparse.ArgumentParser:
     )
     subcommands = result.add_subparsers(dest="command", required=True)
     subcommands.add_parser("enroll")
+    subcommands.add_parser("enroll-rotation-test")
     subcommands.add_parser("renew-certificate")
     subcommands.add_parser("run")
     subcommands.add_parser("subscription-edge")
@@ -38,8 +39,10 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     config = NodeAgentConfig.load(args.config)
-    if args.command == "enroll":
-        return asyncio.run(_enroll(config))
+    if args.command in {"enroll", "enroll-rotation-test"}:
+        return asyncio.run(
+            _enroll(config, rotation_test=args.command == "enroll-rotation-test")
+        )
     if args.command == "renew-certificate":
         return asyncio.run(_renew_certificate(config))
     if args.command == "subscription-edge":
@@ -64,12 +67,13 @@ def main(argv: list[str] | None = None) -> int:
     return asyncio.run(_run(config))
 
 
-async def _enroll(config: NodeAgentConfig) -> int:
+async def _enroll(config: NodeAgentConfig, *, rotation_test: bool = False) -> int:
     store = IdentityStore(config.private_key_path, config.certificate_path)
     client = EnrollmentClient(
         config.core_url,
         store,
         ca_path=config.ca_path if config.ca_path.exists() else None,
+        rotation_test=rotation_test,
     )
     result = await client.enroll(
         config.enrollment_token_path, config.node_name, __version__

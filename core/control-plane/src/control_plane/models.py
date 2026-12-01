@@ -138,11 +138,14 @@ class Node(TimestampMixin, Base):
 
     @property
     def role(self) -> str:
+        if self.rotation_id is not None:
+            return "rotation_test"
         return "subscription_edge" if self.pool == "subscription-edge" else "vpn"
 
     id: Mapped[int] = mapped_column(BIGINT_ID, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(63), unique=True, nullable=False)
     pool: Mapped[str | None] = mapped_column(String(63))
+    rotation_id: Mapped[UUID | None] = mapped_column(Uuid(), unique=True, index=True)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     desired_revision: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     applied_revision: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -178,6 +181,7 @@ class EnrollmentToken(TimestampMixin, Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     requested_name: Mapped[str] = mapped_column(String(63), nullable=False)
     pool: Mapped[str | None] = mapped_column(String(63))
+    rotation_id: Mapped[UUID | None] = mapped_column(Uuid(), unique=True, index=True)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

@@ -39,8 +39,10 @@ def _certificate_for_csr(csr_pem: str) -> str:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("rotation_test", [False, True])
 async def test_enrollment_keeps_private_key_local_and_deletes_token(
     tmp_path: Path,
+    rotation_test: bool,
 ) -> None:
     token_path = tmp_path / "enrollment.token"
     token_path.write_text("synthetic-one-time-token", encoding="utf-8")
@@ -51,6 +53,9 @@ async def test_enrollment_keeps_private_key_local_and_deletes_token(
     captured: dict = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == (
+            "/control/v1/rotation/enroll" if rotation_test else "/control/v1/enroll"
+        )
         captured.update(json.loads(request.content))
         certificate = _certificate_for_csr(captured["csr_pem"])
         return httpx.Response(
@@ -62,9 +67,9 @@ async def test_enrollment_keeps_private_key_local_and_deletes_token(
         )
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    result = await EnrollmentClient("https://core.example", store, client).enroll(
-        token_path, "test-node", "0.1.0"
-    )
+    result = await EnrollmentClient(
+        "https://core.example", store, client, rotation_test=rotation_test
+    ).enroll(token_path, "test-node", "0.1.0")
     assert result["node_id"] == 10
     assert not token_path.exists()
     assert store.private_key_path.exists()
@@ -107,7 +112,9 @@ async def test_failed_enrollment_preserves_token_for_retry(tmp_path: Path) -> No
 
 
 @pytest.mark.asyncio
-async def test_certificate_rotation_reuses_identity_key_when_due(tmp_path: Path) -> None:
+async def test_certificate_rotation_reuses_identity_key_when_due(
+    tmp_path: Path,
+) -> None:
     store = IdentityStore(
         tmp_path / "identity/node.key", tmp_path / "identity/node.crt"
     )

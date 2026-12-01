@@ -993,6 +993,7 @@ class CoreService:
                 UserAssignment.subscription_generation == user.generation,
                 ClientConfig.published.is_(True),
                 InboundInstance.status.is_(True),
+                Node.rotation_id.is_(None),
                 or_(Node.pool.is_(None), Node.pool != "subscription-edge"),
             )
             .order_by(
@@ -1017,6 +1018,12 @@ class CoreService:
 
     def desired_state(self, node_id: str) -> dict[str, Any]:
         node = self._node(node_id)
+        if node.rotation_id is not None:
+            return {
+                "node_id": node.id,
+                "desired_revision": node.desired_revision,
+                "assignments": [],
+            }
         rows = self.session.execute(
             select(UserAssignment, InboundInstance)
             .join(
@@ -1059,6 +1066,7 @@ class CoreService:
             .join(Node, InboundInstance.node_id == Node.id)
             .where(
                 InboundInstance.runtime_status == "ready",
+                Node.rotation_id.is_(None),
                 or_(Node.pool.is_(None), Node.pool != "subscription-edge"),
                 or_(
                     UserAssignment.actual_status.in_(["pending", "retrying", "failed"]),
@@ -1137,6 +1145,7 @@ class CoreService:
             select(Node)
             .where(
                 Node.status == "active",
+                Node.rotation_id.is_(None),
                 or_(Node.pool.is_(None), Node.pool != "subscription-edge"),
             )
             .order_by(Node.id)
@@ -1221,9 +1230,7 @@ class CoreService:
                 command_ids.append(command.id)
 
     def _fanout_new_inbound(self, node: Node, inbound: InboundInstance) -> None:
-        if node.role == "subscription_edge" or command_creation_fenced(
-            self.session, node.id
-        ):
+        if node.role != "vpn" or command_creation_fenced(self.session, node.id):
             return
         users = self.session.scalars(
             select(Subscription).where(Subscription.status == "active")
@@ -1279,6 +1286,8 @@ class CoreService:
         tombstone_generation: bool = False,
     ) -> Command:
         lock_node(self.session, node.id)
+        if node.rotation_id is not None:
+            raise InvalidTransition("test node cannot receive user commands")
         if command_creation_fenced(self.session, node.id):
             raise InvalidTransition("node command creation is fenced for migration")
         issued_at = utcnow()

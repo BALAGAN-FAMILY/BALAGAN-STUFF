@@ -310,8 +310,44 @@
         }
       ]
     },
+    "probeCommand": {
+      "type": "object",
+      "required": [
+        "command_id",
+        "command_type",
+        "issued_at",
+        "deadline",
+        "desired_revision",
+        "nonce"
+      ],
+      "properties": {
+        "command_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "command_type": {
+          "const": "node.probe"
+        },
+        "issued_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "deadline": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "desired_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
     "commandPayload": {
       "oneOf": [
+        {"$ref": "#/$defs/probeCommand"},
         {"$ref": "#/$defs/upsertCommand"},
         {"$ref": "#/$defs/lifecycleCommand"},
         {"$ref": "#/$defs/getConfigsCommand"},

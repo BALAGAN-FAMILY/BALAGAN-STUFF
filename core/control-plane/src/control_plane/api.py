@@ -253,6 +253,19 @@ def build_router(
         except Exception as exc:
             _raise_domain(exc)
 
+    @router.get("/control/v1/features")
+    def control_features() -> dict[str, list[str]]:
+        return {"features": ["rotation_test_identity.v1", "node.probe.v1"]}
+
+    @router.post("/control/v1/rotation/enroll", status_code=201)
+    def enroll_rotation_node(
+        request: EnrollmentRequest, session: Session = Depends(get_session)
+    ) -> dict[str, Any]:
+        try:
+            return enrollment(session).enroll(request, rotation_test=True)
+        except Exception as exc:
+            _raise_domain(exc)
+
     @router.post("/control/v1/certificate/rotate")
     def rotate_node_certificate(
         request: CertificateRotationRequest,
@@ -558,6 +571,9 @@ def build_router(
             await dispatcher.dispatch_node(node_id)
             while True:
                 message = await websocket.receive_json()
+                if not await asyncio.to_thread(node_is_active, node_id):
+                    await websocket.close(code=1008, reason="node is not active")
+                    return
                 if str(message.get("node_id")) != node_id:
                     await websocket.send_json(
                         _error(node_id, message, "NODE_ID_MISMATCH")

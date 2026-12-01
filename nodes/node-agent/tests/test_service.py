@@ -66,6 +66,48 @@ def _service(tmp_path: Path, descriptors, behaviors: dict[str, str] | None = Non
 
 
 @pytest.mark.asyncio
+async def test_node_probe_is_durable_read_only_and_does_not_allocate_clients(
+    tmp_path, descriptors, command_factory
+):
+    service, journal, adapters = _service(tmp_path, descriptors)
+    capability = await service.capability_report()
+    assert "node.probe.v1" in capability["payload"]["node_capabilities"]
+    message = command_factory()
+    payload = message["payload"]
+    payload.clear()
+    from datetime import UTC, datetime, timedelta
+
+    payload.update(
+        command_id=100,
+        command_type="node.probe",
+        desired_revision=1,
+        deadline=(datetime.now(UTC) + timedelta(minutes=3)).isoformat(),
+        nonce="a" * 64,
+    )
+    accepted = service.accept_command(message)
+    assert not accepted.rejected
+    result = await service.execute_command(message, accepted.acceptance)
+    assert result["payload"]["probe"]["nonce"] == "a" * 64
+    assert (
+        result["payload"]["probe"]["capability_hash"]
+        == capability["payload"]["capability_hash"]
+    )
+    assert result["payload"]["client_configs"] == []
+    assert all(not adapter.calls for adapter in adapters.values())
+    assert journal.user_ids_by_client_uuid() == {}
+    assert journal.applied_revision() == 0
+    journal.close()
+    reopened = CommandJournal(tmp_path / "journal.sqlite3")
+    service = NodeAgentService(NODE_ID, reopened, descriptors)
+    replay = service.accept_command(message)
+    assert replay.acceptance.duplicate
+    assert await service.execute_command(message, replay.acceptance) == result
+    message["payload"]["nonce"] = "b" * 64
+    assert service.accept_command(message).rejected
+    reopened.close()
+
+
+@pytest.mark.asyncio
 async def test_successful_command_applies_all_inbounds_and_replay_uses_cache(
     tmp_path: Path, descriptors, command_factory
 ) -> None:
@@ -224,12 +266,13 @@ async def test_traffic_report_is_absolute_and_marks_unavailable_inbounds(
     assert report["type"] == "traffic_report"
     assert report["payload"]["sequence"] == 1
     assert report["payload"]["unavailable_inbound_instance_ids"] == [unavailable]
-    assert {
-        item["inbound_instance_id"] for item in report["payload"]["samples"]
-    } == {descriptors[0].instance_id, descriptors[2].instance_id}
-    assert {
-        item["user_id"] for item in report["payload"]["samples"]
-    } == {command["payload"]["user"]["user_id"]}
+    assert {item["inbound_instance_id"] for item in report["payload"]["samples"]} == {
+        descriptors[0].instance_id,
+        descriptors[2].instance_id,
+    }
+    assert {item["user_id"] for item in report["payload"]["samples"]} == {
+        command["payload"]["user"]["user_id"]
+    }
     assert accepted.acceptance is not None
     journal.close()
 

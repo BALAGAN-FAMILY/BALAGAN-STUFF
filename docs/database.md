@@ -438,3 +438,12 @@ PLANS ◄── N:1 ── PAYMENTS
 | uq_subscription_tokens_active_per_user | subscription_tokens | Один активный токен per пользователь |
 | idx_pjobs_pending | provisioning_jobs | Provisioner забирает задачи |
 | idx_pjobs_stale | provisioning_jobs | Восстановление после сбоя |
+
+### Временные identity ротации (0019)
+
+`nodes.rotation_id` и `enrollment_tokens.rotation_id` — nullable UUID с уникальным
+индексом. NULL означает обычную production identity. Значение связывает
+временную identity и одноразовый token с node_rotations.id. Worker проверяет
+владельца и стадию операции; отдельного FK нет, чтобы не вводить циклическую
+ссылку nodes ↔ node_rotations. Удаление тестовых записей выполняет сервис cleanup.
+Pool и connected не могут снять изоляцию тестовой ноды.

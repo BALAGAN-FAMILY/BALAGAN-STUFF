@@ -23,6 +23,17 @@ from control_plane.rotation_infra import (
 )
 
 
+class FakeCoreGate:
+    def prepare(self, *args):
+        return "synthetic-one-use-token"
+
+    def wait(self, *args):
+        return {"status": "ok"}
+
+    def cleanup(self, *args):
+        pass
+
+
 @pytest.fixture
 def manifest(tmp_path):
     module = tmp_path / "repo/infra/terraform/cloudcore"
@@ -290,7 +301,7 @@ def test_account_token_dns_only_ownership_cas_retry_and_delete():
 
 
 def test_two_rotations_use_active_registry_destroy_only_previous(manifest, monkeypatch):
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     first = operation()
     first.candidate_id, first.candidate_ip = "vm-one", "192.0.2.21"
     initial = backend.source(first)
@@ -325,7 +336,7 @@ def test_two_rotations_use_active_registry_destroy_only_previous(manifest, monke
 
 
 def test_source_ssh_mutation_requires_approval(manifest):
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     op = operation(approved_by=None)
     journal = backend.journal(op.id)
     with pytest.raises(InfrastructureError, match="APPROVAL_REQUIRED"):
@@ -375,7 +386,7 @@ def test_acme_dns01_private_credentials_and_certificate_validation(
     import control_plane.rotation_infra as infra
 
     manifest.acme.update(email="operator@example.invalid")
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     journal = backend.journal(uuid4())
     journal.save(test_hostname="test-random.example")
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "synthetic-dns-token")
@@ -422,7 +433,7 @@ def test_ssh_readiness_retries_authenticated_candidate_on_port22(manifest, monke
     import control_plane.rotation_infra as infra
 
     manifest.sources["neth1"]["ssh_port"] = 2222
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     op = operation()
     journal = backend.journal(op.id)
     journal.save(candidate={"id": "vm", "ip": "192.0.2.22"})
@@ -468,7 +479,7 @@ def test_https_subscription_fails_closed(manifest, monkeypatch, payload, status)
     )
     monkeypatch.setattr(infra.time, "sleep", lambda _: None)
     with pytest.raises(InfrastructureError, match="TEST_SUBSCRIPTION_NOT_READY"):
-        InfrastructureBackend(manifest).check_subscription(
+        InfrastructureBackend(manifest, core_gate=FakeCoreGate()).check_subscription(
             "https://test.example/sub/private"
         )
     assert len(calls) == 20
@@ -503,14 +514,14 @@ def test_https_subscription_retries_then_accepts_two_native_links(
 
     monkeypatch.setattr(infra.httpx, "Client", client)
     monkeypatch.setattr(infra.time, "sleep", lambda _: None)
-    InfrastructureBackend(manifest).check_subscription(
+    InfrastructureBackend(manifest, core_gate=FakeCoreGate()).check_subscription(
         "https://test.example/sub/private"
     )
     assert len(calls) == 2
 
 
 def test_cleanup_restores_registry_after_pre_switch_freeze(manifest, monkeypatch):
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     op = operation(approved_by=123)
     op.candidate_id, op.candidate_ip = "candidate", "192.0.2.22"
     source = backend.source(op)
@@ -531,7 +542,7 @@ def test_cleanup_restores_registry_after_pre_switch_freeze(manifest, monkeypatch
 
 
 def test_registry_restore_refuses_foreign_rotation(manifest):
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     op = operation()
     backend.source(op)
     journal = backend.journal(op.id)
@@ -545,7 +556,7 @@ def test_registry_restore_refuses_foreign_rotation(manifest):
 
 
 def test_rollback_refuses_source_after_retirement_started(manifest):
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     previous = backend.journal(uuid4())
     previous.save(destroy_intent=True)
     manifest.sources["neth1"].update(
@@ -557,7 +568,7 @@ def test_rollback_refuses_source_after_retirement_started(manifest):
 
 
 def test_cleanup_checks_dns_rollback_before_any_destruction(manifest, monkeypatch):
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     op = operation()
     journal = backend.journal(op.id)
     journal.save(
@@ -605,7 +616,7 @@ def test_all_public_destination_aliases_must_chain_to_current_source(
     monkeypatch.setattr(dns.resolver, "resolve", resolve)
     if failure == "missing":
         source.pop("public_aliases")
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     op = operation()
     if failure:
         with pytest.raises(InfrastructureError):
@@ -618,7 +629,7 @@ def test_all_public_destination_aliases_must_chain_to_current_source(
 
 
 def test_test_cleanup_scrubs_private_receipts_and_keeps_production_snapshot(manifest):
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     journal = backend.journal(uuid4())
     receipt = journal.root / "artifacts" / journal.id / "bootstrap.json"
     write_private(
@@ -639,12 +650,12 @@ def test_test_cleanup_scrubs_private_receipts_and_keeps_production_snapshot(mani
 
 @pytest.mark.parametrize("bad_receipt", [False, True])
 @pytest.mark.parametrize(
-    "bad_probe", [None, "missing", "transport", "direct", "hash", "malformed"]
+    "bad_probe", [None, "missing", "transport", "direct", "hash", "malformed", "core"]
 )
 def test_provision_requires_owned_native_receipt_and_readiness_order(
     manifest, monkeypatch, bad_receipt, bad_probe
 ):
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     op = operation()
     journal = backend.journal(op.id)
     calls = []
@@ -696,7 +707,7 @@ def test_provision_requires_owned_native_receipt_and_readiness_order(
         path = journal.root / "artifacts" / journal.id / "test-vpn-check.json"
         if bad_probe == "missing":
             path.unlink()
-        elif bad_probe:
+        elif bad_probe and bad_probe != "core":
             probe = read_json(path)
             if bad_probe == "transport":
                 probe["passed"].pop()
@@ -723,12 +734,22 @@ def test_provision_requires_owned_native_receipt_and_readiness_order(
         "ssh_action",
         lambda *args: pytest.fail("no source SSH before approval"),
     )
+    if bad_probe == "core":
+
+        def fail_gate(*args):
+            raise InfrastructureError("TEST_CORE_READINESS_TIMEOUT")
+
+        monkeypatch.setattr(backend.core_gate, "wait", fail_gate)
     if bad_receipt:
         with pytest.raises(
             InfrastructureError, match="INVALID_TEST_SUBSCRIPTION_RECEIPT"
         ):
             backend.provision(op, journal)
         assert calls == ["certificate", "candidate_ssh", "bootstrap"]
+    elif bad_probe == "core":
+        with pytest.raises(InfrastructureError, match="TEST_CORE_READINESS_TIMEOUT"):
+            backend.provision(op, journal)
+        assert calls == ["certificate", "candidate_ssh", "bootstrap", "https_bundle"]
     elif bad_probe:
         with pytest.raises(InfrastructureError, match="TEST_HELSINKI_NOT_VERIFIED"):
             backend.provision(op, journal)
@@ -803,7 +824,7 @@ def test_fixed_host_handoff_preserves_restart_and_forwarding_without_real_comman
 def test_core_only_ssh_rejects_invalid_core_before_external_calls(
     manifest, monkeypatch, invalid
 ):
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     manifest.terraform["inputs"]["core_ssh_ipv4"] = invalid
     monkeypatch.setattr(
         backend,
@@ -816,7 +837,7 @@ def test_core_only_ssh_rejects_invalid_core_before_external_calls(
 
 
 def test_resume_keeps_original_tfvars_when_core_policy_changes(manifest, monkeypatch):
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     op = operation()
     journal = backend.journal(op.id)
     journal.save(network="Internet-01")
@@ -851,7 +872,7 @@ def test_resume_keeps_original_tfvars_when_core_policy_changes(manifest, monkeyp
 def test_unapplied_legacy_attempt_cannot_create_vps_with_old_ssh_policy(
     manifest, monkeypatch
 ):
-    backend = InfrastructureBackend(manifest)
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
     op = operation()
     journal = backend.journal(op.id)
     write_private(
@@ -870,3 +891,13 @@ def test_unapplied_legacy_attempt_cannot_create_vps_with_old_ssh_policy(
         InfrastructureError, match="LEGACY_SSH_ATTEMPT_REQUIRES_CLEANUP"
     ):
         backend.provision(op, journal)
+
+
+def test_candidate_cannot_be_rented_without_core_gate(manifest, monkeypatch):
+    backend = InfrastructureBackend(manifest)
+    op = operation()
+    monkeypatch.setattr(
+        Terraform, "provision", lambda *args: pytest.fail("must not rent")
+    )
+    with pytest.raises(InfrastructureError, match="TEST_CORE_GATE_REQUIRED"):
+        backend.provision(op, backend.journal(op.id))

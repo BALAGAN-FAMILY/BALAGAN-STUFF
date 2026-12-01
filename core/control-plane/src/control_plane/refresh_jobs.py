@@ -137,9 +137,7 @@ def process_one_refresh_job(
                 command_deadline_seconds=command_deadline_seconds,
             )
             command_ids: list[int] = []
-            service.queue_refresh_user_configs(
-                subscription_id, command_ids=command_ids
-            )
+            service.queue_refresh_user_configs(subscription_id, command_ids=command_ids)
             if not command_ids:
                 _finish(job, "failed", "no ready inbound for an active subscription")
             else:
@@ -190,7 +188,10 @@ def _check_replica(
         _finish(job, "complete")
         return
     node = session.scalar(
-        select(Node).where(Node.name == settings.subscription_replica_node_name)
+        select(Node).where(
+            Node.rotation_id.is_(None),
+            Node.name == settings.subscription_replica_node_name,
+        )
     )
     if node is None or node.status != "active":
         return

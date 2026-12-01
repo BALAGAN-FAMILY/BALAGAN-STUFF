@@ -137,3 +137,8 @@ python3.12 -m venv .venv
 - production-конфиги серверов и нод;
 - приватные ключи (`.pem`, `.key`);
 - дампы баз данных и бэкапы.
+
+Ротация VPS проверяет тестовую identity через действующий Core: mTLS WSS,
+capabilities и read-only node.probe обязательны перед выдачей ссылки, вместе
+с двумя тестами выхода через Helsinki. См. [описание ротации](docs/node-rotation.md)
+и [ADR 0036](docs/adr/0036-rotation-core-readiness.md).
