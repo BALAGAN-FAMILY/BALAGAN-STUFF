@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 import runtime
-from snapshot import IntegrityError, private_json
+from snapshot import IntegrityError, private_json, digest
 from test_preservation import PROFILES, create_database
 
 REPOSITORY = Path(__file__).resolve().parents[4]
@@ -37,11 +37,16 @@ def test_plan(tmp_path, monkeypatch):
 
     monkeypatch.setattr(runtime, 'run', cli)
     monkeypatch.setattr(runtime, 'own_tree', lambda path: None)
+    egress_file = tmp_path / 'egress.json'
+    from egress import select_template
+    from test_egress import source_template
+    private_json(egress_file, select_template(source_template(), 'Helsinki-most'))
     plan = {'rotation_id': 'test-attempt', 'work_dir': str(tmp_path / 'work'), 'database': str(database),
             'profiles': PROFILES, 'images': {'vpn_agent': {'ref': 'test-adapter:local'},
                                             'node_agent': {'ref': 'test-node:local'}},
             'test': {'hostname': 'test.example.invalid', 'core_url': 'https://rotation-core.invalid:18443',
-                     'enrollment_token': ''}}
+                     'enrollment_token': '', 'egress_config_file': str(egress_file),
+                     'egress_sha256': digest(egress_file.read_bytes())}}
     return plan, calls
 
 

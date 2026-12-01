@@ -23,7 +23,8 @@ VLESS inbound, два loopback vpn-agent и один Node Agent **тестово
 выдаёт runner до запуска. Одноразовую подписку runner получает из native API
 двух агентов (`GET /users/<uuid>/config` с локальным bearer token). Файл
 `/opt/balagan/rotation/<id>/test-state.json` содержит UUID и REALITY public key.
-Bootstrap не читает production snapshot и production credentials.
+Bootstrap не читает production клиентов и Node Agent identity; worker заранее
+экспортирует только выбранные Helsinki outbounds в приватный egress_file.
 
 Для Core rehearsal конфиг Node Agent расположен в `test/node/config.yml`,
 state — в `test/state`, trust anchor — в `test/state/identity/ca.crt`, token —
@@ -36,8 +37,12 @@ state — в `test/state`, trust anchor — в `test/state/identity/ca.crt`, tok
 и повторите bootstrap. При наличии `test/database-ready` он сохраняет БД,
 panel credentials, UUID и добавленных клиентов. Nginx подключает `conf.d`,
 поэтому ingress helper на loopback `18443` переживает повторный bootstrap.
-До promotion тестовый трафик выходит напрямую через candidate; Helsinki
-egress переносится только с полным source snapshot и проверяется после promotion.
+До promotion оба тестовых inbound используют выбранный Helsinki egress.
+Прямой fallback заменён blackhole. WireGuard peer не клонируется, чтобы
+не нарушить endpoint действующего source; остаются прокси-выходы, допускающие параллельные подключения.
+После bootstrap vpn_probe.py запускает matching Xray-клиент для каждого native
+URI, выполняет HTTPS и сверяет внешний IPv4, отличный от IP кандидата.
+Без обоих успешных результатов worker не выдаёт ссылку в бота.
 
 `capture` исполняет Python по SSH stdin без upload, remote tmp, остановки служб
 или записи на source. SQLite открывается `mode=ro`, backup выполняется в память;
@@ -113,3 +118,11 @@ ansible-playbook -i nodes/ansible/rotation/tests/inventory.ini nodes/ansible/rot
 ansible-playbook -i nodes/ansible/rotation/tests/inventory.ini nodes/ansible/rotation/capture.yml --syntax-check
 ansible-playbook -i nodes/ansible/rotation/tests/inventory.ini nodes/ansible/rotation/promote.yml --syntax-check
 ```
+
+В rotation_test обязательны egress_balancer_tag (например Helsinki-most),
+egress_file на controller, его SHA256 и candidate_ip. Worker создаёт их сам.
+Helper egress.py читает source SQLite mode=ro через SSH stdin, без uploads,
+остановки служб и изменений source. Тестовая политика строже production:
+весь тестовый пользовательский трафик уходит в Helsinki, правил direct для .ru
+нет. Source production config не меняется. Изолированный Core enrollment
+остаётся отдельной опциональной проверкой и не подменяет data-plane probe.

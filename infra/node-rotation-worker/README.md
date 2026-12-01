@@ -128,3 +128,13 @@ rejected, освобождённый slot, destroyed state, удаление DNS
 и networks mapping. В all_public подходят ACTIVE external сети с одной
 публичной IPv4 subnet и allocation pool, независимо от имени. UUID и CIDR
 выбранной сети сохраняются до Terraform apply.
+
+Для bootstrap требуется ansible.vars.rotation_test.egress_balancer_tag.
+До аренды worker снимает фиксированный read-only экспорт выбранных transit
+outbounds и зависимостей через source SSH. JSON содержит transit credentials,
+хранится в test-egress.json с правами0600 вне Git и удаляется при cleanup.
+Bootstrap копирует его на кандидата, заменяет direct fallback на blackhole и
+исключает WireGuard (общий peer нельзя одновременно запускать на двух VPS).
+Полный production snapshot и исходная маршрутизация не меняются до approve.
+Выдача preview требует test-vpn-check.json с успешными HTTPS/exit-IPv4
+проверками обоих native self-steal URI. Это отдельный gate от mTLS WSS.
