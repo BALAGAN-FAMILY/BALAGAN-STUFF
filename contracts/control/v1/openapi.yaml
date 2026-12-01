@@ -38,6 +38,50 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '426':
           $ref: '#/components/responses/IncompatibleApi'
+  /control/v1/rotation/enroll:
+    post:
+      tags: [enrollment]
+      operationId: enrollRotationNode
+      summary: Enroll a temporary identity bound to a rotation operation
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrollmentRequest'
+      responses:
+        '201':
+          description: Node enrolled or an idempotent enrollment replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '426':
+          $ref: '#/components/responses/IncompatibleApi'
+  /control/v1/features:
+    get:
+      tags: [control]
+      operationId: controlFeatures
+      summary: Read supported control-plane features
+      security: []
+      responses:
+        '200':
+          description: Public protocol features without business data
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [features]
+                properties:
+                  features:
+                    type: array
+                    items:
+                      type: string
   /control/v1/certificates:rotate:
     post:
       tags: [control]

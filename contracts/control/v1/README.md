@@ -68,3 +68,9 @@ command_result с probe: nonce, capability_hash, inbound_instance_ids.
 Команда проходит durable journal/outbox и result_ack; она не создаёт клиентов,
 не обращается к VPN adapters и не меняет applied_revision. Применение к старым
 агентам без этой capability не допускается.
+
+Защита от смешанных версий: до аренды worker проверяет HTTPS
+`GET /control/v1/features` и feature `rotation_test_identity.v1`. Candidate
+использует отдельную CLI-команду `enroll-rotation-test` и endpoint
+`POST /control/v1/rotation/enroll`; старые Core/агент отвергают этот путь.
+Обычный enrollment не принимает token с rotation_id, тестовый — обычный token.

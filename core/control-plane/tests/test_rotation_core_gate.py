@@ -329,8 +329,12 @@ def test_enrollment_binds_rotation_before_capability_fanout(
             public_url="https://core.example",
             certificate_lifetime_days=1,
         )
-        response = authority.enroll(request)
-        assert authority.enroll(request) == response
+        from control_plane.services import InvalidTransition
+
+        with pytest.raises(InvalidTransition, match="scope mismatch"):
+            authority.enroll(request)
+        response = authority.enroll(request, rotation_test=True)
+        assert authority.enroll(request, rotation_test=True) == response
         node = session.get(Node, response["node_id"])
         assert node.rotation_id == op.id
         assert node.role == "rotation_test"
@@ -392,3 +396,53 @@ def test_resume_after_old_success_requires_fresh_round_trip(session_factory, gat
             != commands[1].payload["payload"]["nonce"]
         )
         assert commands[1].status == "queued"
+
+
+@pytest.mark.parametrize(
+    "response_kind", ["supported", "old_core", "no_isolation", "invalid"]
+)
+def test_worker_checks_core_isolation_before_issuing_token(
+    session_factory, gate_case, tmp_path, monkeypatch, response_kind
+):
+    import httpx
+    from control_plane import rotation_core_gate as module
+
+    gate, op, journal = gate_case
+    ca, _ = _write_ca(tmp_path)
+    gate = CoreTestGate(session_factory, public_url="https://core.example", ca_path=ca)
+
+    def response(url, **kwargs):
+        assert url == "https://core.example/control/v1/features"
+        assert kwargs["follow_redirects"] is False
+        request = httpx.Request("GET", url)
+        if response_kind == "old_core":
+            return httpx.Response(404, request=request)
+        if response_kind == "invalid":
+            return httpx.Response(200, request=request, text="not json")
+        return httpx.Response(
+            200,
+            request=request,
+            json={
+                "features": ["rotation_test_identity.v1"]
+                if response_kind == "supported"
+                else []
+            },
+        )
+
+    monkeypatch.setattr(module.httpx, "get", response)
+    if response_kind == "supported":
+        assert gate.prepare(op, journal)
+    else:
+        with pytest.raises(InfrastructureError, match="ISOLATION_UNAVAILABLE"):
+            gate.prepare(op, journal)
+        with session_factory() as session:
+            assert (
+                session.scalar(select(func.count()).select_from(EnrollmentToken)) == 0
+            )
+
+
+def test_core_advertises_isolation_contract(engine, settings):
+    with TestClient(create_app(settings, engine=engine)) as client:
+        response = client.get("/control/v1/features")
+        assert response.status_code == 200
+        assert "rotation_test_identity.v1" in response.json()["features"]

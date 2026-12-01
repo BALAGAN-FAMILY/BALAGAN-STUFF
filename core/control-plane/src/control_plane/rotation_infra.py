@@ -962,6 +962,7 @@ class InfrastructureBackend:
             rotation_artifact_dir=str(journal.root / "artifacts"),
             rotation_source_node_container=source["node_container"],
             rotation_capture_require_stopped=True,
+            rotation_isolated_rehearsal=False,
         )
         variables["rotation_test"] = {
             **variables["rotation_test"],

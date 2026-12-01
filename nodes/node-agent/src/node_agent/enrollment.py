@@ -25,11 +25,13 @@ class EnrollmentClient:
         client: httpx.AsyncClient | None = None,
         *,
         ca_path: Path | None = None,
+        rotation_test: bool = False,
     ) -> None:
         self.core_url = core_url.rstrip("/")
         self.identity_store = identity_store
         self._client = client
         self.ca_path = ca_path
+        self.rotation_test = rotation_test
 
     async def enroll(
         self, token_path: Path, requested_name: str, node_agent_version: str
@@ -64,10 +66,13 @@ class EnrollmentClient:
         if self.ca_path is not None:
             ssl_context = ssl.create_default_context()
             ssl_context.load_verify_locations(cafile=str(self.ca_path))
-        client = self._client or httpx.AsyncClient(timeout=15, verify=ssl_context or True)
+        client = self._client or httpx.AsyncClient(
+            timeout=15, verify=ssl_context or True
+        )
         try:
             response = await client.post(
-                f"{self.core_url}/control/v1/enroll", json=request
+                f"{self.core_url}/control/v1/{'rotation/enroll' if self.rotation_test else 'enroll'}",
+                json=request,
             )
             response.raise_for_status()
             result = response.json()
@@ -137,10 +142,10 @@ class CertificateRotationClient:
             )
             response.raise_for_status()
             result = response.json()
-            certificate = result.get("certificate", {}).get(
-                "certificate_chain_pem"
-            )
-            if str(result.get("node_id")) != str(node_id) or not isinstance(certificate, str):
+            certificate = result.get("certificate", {}).get("certificate_chain_pem")
+            if str(result.get("node_id")) != str(node_id) or not isinstance(
+                certificate, str
+            ):
                 raise EnrollmentError("Core returned an incomplete rotation response")
             self.identity_store.save_certificate(certificate)
             return True

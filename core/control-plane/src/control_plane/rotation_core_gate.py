@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import secrets
+import ssl
 import time
 from datetime import UTC, timedelta
 
+import httpx
 from sqlalchemy import delete, select
 
 from .messages import envelope, timestamp
@@ -37,10 +39,29 @@ def test_instances(identifier):
 
 
 class CoreTestGate:
-    def __init__(self, sessions):
+    def __init__(self, sessions, *, public_url=None, ca_path=None):
         self.sessions = sessions
+        self.public_url = public_url
+        self.ca_path = ca_path
 
     def prepare(self, operation, journal):
+        if self.public_url is not None:
+            try:
+                trust = ssl.create_default_context()
+                trust.load_verify_locations(cafile=str(self.ca_path))
+                response = httpx.get(
+                    self.public_url.rstrip("/") + "/control/v1/features",
+                    verify=trust,
+                    timeout=15,
+                    follow_redirects=False,
+                )
+                response.raise_for_status()
+                if "rotation_test_identity.v1" not in response.json().get(
+                    "features", []
+                ):
+                    raise ValueError
+            except (httpx.HTTPError, OSError, ValueError, ssl.SSLError):
+                raise InfrastructureError("TEST_CORE_ISOLATION_UNAVAILABLE") from None
         path = journal.root / "core-enrollment.json"
         with self.sessions() as session:
             current = session.get(NodeRotation, operation.id)

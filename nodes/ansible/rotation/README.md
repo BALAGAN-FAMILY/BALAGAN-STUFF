@@ -27,6 +27,9 @@ VLESS inbound, два loopback vpn-agent и один Node Agent с времен�
 Bootstrap не читает production клиентов и Node Agent identity; worker заранее
 экспортирует только выбранные Helsinki outbounds в приватный egress_file.
 
+Для самостоятельного loopback Core rehearsal требуется явный
+`rotation_isolated_rehearsal=true` (только https://rotation-core.invalid:18443).
+Штатный worker принудительно отключает этот флаг и требует тестовую identity.
 Для Core rehearsal конфиг Node Agent расположен в `test/node/config.yml`,
 state — в `test/state`, trust anchor — в `test/state/identity/ca.crt`, token —
 в `test/state/enrollment.token` относительно рабочего каталога попытки.

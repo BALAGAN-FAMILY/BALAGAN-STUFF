@@ -232,3 +232,11 @@ OpenAPI доступен по `/openapi.json`, Swagger UI — `/docs`.
 - Webhook-идемпотентность: `payment_events` UNIQUE(provider, provider_event_id).
 - Robokassa InvId — integer (`payments.inv_id`, GENERATED ALWAYS AS IDENTITY).
 - Один активный токен на пользователя (partial unique index WHERE is_active=TRUE).
+
+### Временная регистрация кандидата ротации
+
+`GET /control/v1/features` публикует только список возможностей control plane,
+без токенов и пользовательских данных. Worker требует rotation_test_identity.v1
+до аренды. `POST /control/v1/rotation/enroll` принимает EnrollmentRequest
+с одноразовым token, привязанным к rotation_id; ответ EnrollmentResponse.
+Несовпадение scope даёт 409. Обычный `/control/v1/enroll` такой token отклоняет.

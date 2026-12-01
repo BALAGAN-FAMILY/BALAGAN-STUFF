@@ -51,7 +51,9 @@ class EnrollmentAuthority:
         self.session.commit()
         return raw, expires_at
 
-    def enroll(self, request: EnrollmentRequest) -> dict[str, Any]:
+    def enroll(
+        self, request: EnrollmentRequest, *, rotation_test: bool = False
+    ) -> dict[str, Any]:
         if request.api_version.split(".", 1)[0] != "1":
             raise InvalidTransition("incompatible API version")
         record = self.session.scalar(
@@ -61,6 +63,8 @@ class EnrollmentAuthority:
         )
         if record is None:
             raise NotFound("enrollment token not found")
+        if (record.rotation_id is not None) != rotation_test:
+            raise InvalidTransition("enrollment scope mismatch")
         now = utcnow()
         csr_hash = hashlib.sha256(request.csr_pem.encode()).hexdigest()
         if record.consumed_at is not None:

@@ -40,3 +40,9 @@ Worker проверяет identity, свежесть соединения, capab
 Нужны согласованные версии Core, Node Agent и worker. Без Core тестовая ссылка
 не выдаётся. Изменения runtime требуют отдельного deployment; тесты выполняются
 в изолированном окружении, без рассылки настоящим клиентам.
+
+Защита от смешанных версий: до аренды worker проверяет HTTPS
+`GET /control/v1/features` и feature `rotation_test_identity.v1`. Candidate
+использует отдельную CLI-команду `enroll-rotation-test` и endpoint
+`POST /control/v1/rotation/enroll`; старые Core/агент отвергают этот путь.
+Обычный enrollment не принимает token с rotation_id, тестовый — обычный token.

@@ -379,7 +379,13 @@ def main() -> None:
         engine,
         InfrastructureBackend(
             manifest,
-            CoreTestGate(create_session_factory(engine)),
+            CoreTestGate(
+                create_session_factory(engine),
+                public_url=settings.public_url,
+                ca_path=Path(
+                    manifest.ansible["vars"]["rotation_test"]["ca_certificate"]
+                ),
+            ),
         ),
         ConfigCipher(settings.client_config_fernet_key.get_secret_value()),
     )

@@ -154,3 +154,9 @@ Production identity и все клиенты панели переносятся
 Нужны миграция 0019, совместимые образы Core/Node Agent/worker и публичный CA
 в приватном manifest directory. Приватный ключ CA остаётся только у Core.
 Нормальный workflow больше не принимает URL отдельного тестового Core.
+
+Защита от смешанных версий: до аренды worker проверяет HTTPS
+`GET /control/v1/features` и feature `rotation_test_identity.v1`. Candidate
+использует отдельную CLI-команду `enroll-rotation-test` и endpoint
+`POST /control/v1/rotation/enroll`; старые Core/агент отвергают этот путь.
+Обычный enrollment не принимает token с rotation_id, тестовый — обычный token.
