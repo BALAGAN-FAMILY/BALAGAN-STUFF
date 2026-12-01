@@ -8,7 +8,7 @@ from sqlalchemy import case, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .gateway import NodeGateway
-from .models import Command, CommandOutbox, utcnow
+from .models import Command, CommandOutbox, Node, utcnow
 from .rotation_fencing import command_dispatch_fenced, lock_node
 
 
@@ -39,6 +39,9 @@ class CommandDispatcher:
         with self.session_factory() as session:
             lock_node(session, database_node_id)
             if command_dispatch_fenced(session, database_node_id):
+                return []
+            node = session.get(Node, database_node_id)
+            if node is None or node.status != "active":
                 return []
             retry_reserve = min(5, limit // 5)
             pending = session.execute(
@@ -73,6 +76,13 @@ class CommandDispatcher:
                 .with_for_update(of=CommandOutbox, skip_locked=True)
             ).all()
             for outbox, command in [*pending, *retries]:
+                if (
+                    node.rotation_id is not None
+                    and command.command_type != "node.probe"
+                ):
+                    command.status = "failed"
+                    outbox.status = "completed"
+                    continue
                 deadline = command.deadline
                 if deadline.tzinfo is None:
                     deadline = deadline.replace(tzinfo=now.tzinfo)

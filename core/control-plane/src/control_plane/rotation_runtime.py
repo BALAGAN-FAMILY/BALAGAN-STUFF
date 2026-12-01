@@ -367,9 +367,20 @@ def main() -> None:
     engine = create_database_engine(settings.database_url)
     if engine.dialect.name != "postgresql":
         raise InfrastructureError("POSTGRESQL_LOCK_REQUIRED")
+    from .rotation_core_gate import CoreTestGate
+
+    manifest = RotationManifest.load(args.manifest)
+    if manifest.ansible["vars"]["rotation_test"]["core_url"].rstrip(
+        "/"
+    ) != settings.public_url.rstrip("/"):
+        raise InfrastructureError("TEST_CORE_PUBLIC_URL_MISMATCH")
+
     runner = RotationRunner(
         engine,
-        InfrastructureBackend(RotationManifest.load(args.manifest)),
+        InfrastructureBackend(
+            manifest,
+            CoreTestGate(create_session_factory(engine)),
+        ),
         ConfigCipher(settings.client_config_fernet_key.get_secret_value()),
     )
     stop = threading.Event()

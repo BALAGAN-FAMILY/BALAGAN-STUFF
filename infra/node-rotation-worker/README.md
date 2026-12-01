@@ -14,7 +14,11 @@ instance IDs из source descriptors. Только manifest задаёт SSH hos
 playbooks и cloud inputs; вход API не содержит исполняемых параметров.
 Private SSH key, manifest и environment-файл
 хранятся вне Git, directory0700/files0600. Подписка bootstrap размещена на
-кандидате отдельно от production Core. Test Core URL должен быть изолированным.
+кандидате. Временный Node Agent подключается к действующему Core с отдельной
+identity rotation_test, исключённой из настоящих подписок. До выдачи ссылки
+обязательны capabilities двух тестовых адаптеров и успешный node.probe через
+mTLS WSS/outbox. Нужен публичный core-ca.crt в приватной конфигурации worker;
+приватный CA-ключ worker не получает. enrollment_token вручную не задаётся.
 
 Environment-файл содержит `OS_AUTH_URL` (явный Keystone v3: `/identity/v3`),
 `OS_USERNAME`, `OS_PASSWORD`, `OS_PROJECT_ID`, домены пользователя/проекта и
@@ -27,7 +31,9 @@ account token, проверяется `/accounts/{account_id}/tokens/verify`.
 
 `compose.yml` — самостоятельный overlay с отключённым по умолчанию профилем
 `rotation`. Задать переменные `BALAGAN_ROTATION_{CONFIG_DIR,STATE_DIR,ENV_FILE}`,
-образ `BALAGAN_ROTATION_WORKER_IMAGE`, database URL и Fernet key. Запускать явно
+образ `BALAGAN_ROTATION_WORKER_IMAGE`, database URL, Fernet key и
+`BALAGAN_CORE_PUBLIC_URL`. Последний обязан совпадать
+с production_core_url и rotation_test.core_url в manifest. Запускать явно
 `docker compose -f infra/node-rotation-worker/compose.yml --profile rotation up -d`.
 Контейнер имеет privileged SSH credentials, локальный privileged mode и Docker
 socket ему не нужны. Base deployment этот overlay автоматически не включает.

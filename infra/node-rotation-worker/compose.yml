@@ -11,6 +11,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
+      BALAGAN_CORE_PUBLIC_URL: ${BALAGAN_CORE_PUBLIC_URL:?actual Core HTTPS endpoint required}
       BALAGAN_CORE_DATABASE_URL: ${BALAGAN_CORE_DATABASE_URL:?required}
       BALAGAN_CORE_CLIENT_CONFIG_FERNET_KEY: ${BALAGAN_CORE_CLIENT_CONFIG_FERNET_KEY:?required}
     env_file:

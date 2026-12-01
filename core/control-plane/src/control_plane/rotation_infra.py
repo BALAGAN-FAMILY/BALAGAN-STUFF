@@ -131,8 +131,28 @@ class RotationManifest:
                 ):
                     raise InfrastructureError("RETIREMENT_STATE_REQUIRED")
         test_url = manifest.ansible["vars"]["rotation_test"]["core_url"]
-        if test_url.rstrip("/") == data.get("production_core_url", "").rstrip("/"):
-            raise InfrastructureError("TEST_CORE_NOT_ISOLATED")
+        if test_url.rstrip("/") != data.get("production_core_url", "").rstrip("/"):
+            raise InfrastructureError("TEST_CORE_MUST_BE_PRODUCTION")
+        test = manifest.ansible["vars"]["rotation_test"]
+        parsed = urlsplit(test_url)
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+            or parsed.path not in ("", "/")
+            or not Path(test.get("ca_certificate", "")).is_file()
+            or test.get("enrollment_token")
+        ):
+            raise InfrastructureError("TEST_CORE_TRUST_REQUIRED")
+        from cryptography import x509
+
+        try:
+            x509.load_pem_x509_certificate(Path(test["ca_certificate"]).read_bytes())
+        except (OSError, ValueError):
+            raise InfrastructureError("TEST_CORE_TRUST_REQUIRED") from None
         return manifest
 
 
@@ -436,8 +456,9 @@ class CloudflareDNS:
 
 
 class InfrastructureBackend:
-    def __init__(self, manifest: RotationManifest):
+    def __init__(self, manifest: RotationManifest, core_gate=None):
         self.manifest = manifest
+        self.core_gate = core_gate
 
     def journal(self, operation_id) -> Journal:
         return Journal(self.manifest.state_root, str(operation_id))
@@ -619,6 +640,9 @@ class InfrastructureBackend:
 
     def provision(self, operation, journal: Journal) -> dict[str, Any]:
         self.source(operation)
+        if self.core_gate is None:
+            raise InfrastructureError("TEST_CORE_GATE_REQUIRED")
+        self.core_gate.prepare(operation, journal)
         saved_inputs = journal.root / "terraform/inputs.tfvars.json"
         if saved_inputs.exists():
             inputs = read_json(saved_inputs)
@@ -710,6 +734,7 @@ class InfrastructureBackend:
             verified = False
         if not verified:
             raise InfrastructureError("TEST_HELSINKI_NOT_VERIFIED")
+        self.core_gate.wait(operation, journal)
         return {
             **candidate,
             "hostname": journal.data["test_hostname"],
@@ -946,6 +971,12 @@ class InfrastructureBackend:
             "egress_sha256": journal.data["test_egress"]["sha256"],
             "candidate_ip": candidate["ip"],
         }
+        if name == "bootstrap":
+            if self.core_gate is None:
+                raise InfrastructureError("TEST_CORE_GATE_REQUIRED")
+            variables["rotation_test"]["enrollment_token"] = self.core_gate.prepare(
+                operation, journal
+            )
         variables["rotation_capture_ssh_args"] = self.ssh_options(source, journal)
         write_private(journal.root / "vars.json", variables)
         env = dict(
@@ -1032,6 +1063,9 @@ class InfrastructureBackend:
         return True
 
     def cleanup_test(self, operation, journal: Journal) -> None:
+        if self.core_gate is None:
+            raise InfrastructureError("TEST_CORE_GATE_REQUIRED")
+        self.core_gate.cleanup(operation, journal)
         if "bootstrap" in journal.data:
             journal.once(
                 "test_removed",
@@ -1066,6 +1100,9 @@ class InfrastructureBackend:
         journal.save(test_secrets_removed=True)
 
     def cleanup_candidate(self, operation, journal: Journal) -> None:
+        if self.core_gate is None:
+            raise InfrastructureError("TEST_CORE_GATE_REQUIRED")
+        self.core_gate.cleanup(operation, journal)
         if journal.data.get("dns_switch_intent"):
             source = self.source(operation)
             current = self.dns().lookup(source["dns_name"])

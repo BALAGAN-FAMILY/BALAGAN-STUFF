@@ -138,3 +138,19 @@ Core при наличии CA/enrollment token; обязательным gate о
 Четыре public key сохраняются, Tailscale на кандидате не ставится. Существующая
 source-нода может оставаться доступной по прежнему management-адресу. Старые
 попытки используют собственные tfvars/state без изменения правил или replacement.
+
+## Обязательная проверка действующего Core
+
+Перед выдачей preview worker создаёт одноразовый enrollment token с rotation_id.
+Candidate получает отдельную временную identity. Core хранит её reports, но
+исключает из fanout, reconcile, Billing readiness и пользовательских подписок.
+После двух ready capabilities Core отправляет read-only node.probe через outbox.
+Проверяются успешный результат, случайный nonce, capability hash, список обоих
+тестовых инбаундов и свежая активная связь. Старый флаг в journal не заменяет
+проверку. Без этого результата, как и без обоих Helsinki probe, ссылка не выдаётся.
+При отказе/отмене/переносе временные credentials и регистрация удаляются.
+Production identity и все клиенты панели переносятся прежним способом.
+
+Нужны миграция 0019, совместимые образы Core/Node Agent/worker и публичный CA
+в приватном manifest directory. Приватный ключ CA остаётся только у Core.
+Нормальный workflow больше не принимает URL отдельного тестового Core.

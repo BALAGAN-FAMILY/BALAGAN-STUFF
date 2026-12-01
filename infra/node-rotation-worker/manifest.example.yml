@@ -45,8 +45,9 @@ ansible:
   vars:
     rotation_test:
       egress_balancer_tag: Helsinki-most
-      core_url: https://isolated-test-core.example.invalid
-      enrollment_token: ''
+      core_url: https://core.example.invalid
+      ca_certificate: /run/rotation/core-ca.crt
+      # Одноразовый token создаёт worker; не задавать вручную.
     rotation_images:
       vpn_agent:
         ref: registry.example.invalid/vpn-agent@sha256:REPLACE_DIGEST

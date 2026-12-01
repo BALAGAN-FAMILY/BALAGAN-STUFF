@@ -558,6 +558,9 @@ def build_router(
             await dispatcher.dispatch_node(node_id)
             while True:
                 message = await websocket.receive_json()
+                if not await asyncio.to_thread(node_is_active, node_id):
+                    await websocket.close(code=1008, reason="node is not active")
+                    return
                 if str(message.get("node_id")) != node_id:
                     await websocket.send_json(
                         _error(node_id, message, "NODE_ID_MISMATCH")

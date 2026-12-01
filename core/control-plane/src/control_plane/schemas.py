@@ -17,7 +17,7 @@ class NodeResponse(BaseModel):
     id: int
     name: str
     status: str
-    role: Literal["vpn", "subscription_edge"] = "vpn"
+    role: Literal["vpn", "subscription_edge", "rotation_test"] = "vpn"
     desired_revision: int
     applied_revision: int
 

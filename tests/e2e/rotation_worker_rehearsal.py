@@ -2,6 +2,8 @@
 
 DATABASE_URL передаётся через BALAGAN_CORE_DATABASE_URL, без печати credentials.
 Допустимы только PostgreSQL БД rotation_rehearsal или rotation_rehearsal_*.
+Требует отдельный rehearsal Core на той же тестовой БД и его HTTPS URL
+в BALAGAN_ROTATION_REHEARSAL_CORE_URL. Production URL здесь запрещён.
 Скрипт не вызывает approve и не выполняет SSH к source. Режим run вызывает
 реальный worker и требует --execute; остальные режимы меняют только тестовую БД.
 """
@@ -49,6 +51,13 @@ def main():
             "run requires --execute (creates and destroys a disposable cloud VPS)"
         )
     manifest = RotationManifest.load(args.manifest)
+    rehearsal_url = os.environ.get("BALAGAN_ROTATION_REHEARSAL_CORE_URL", "").rstrip(
+        "/"
+    )
+    if not rehearsal_url or rehearsal_url != manifest.ansible["vars"]["rotation_test"][
+        "core_url"
+    ].rstrip("/"):
+        raise InfrastructureError("REHEARSAL_CORE_ENDPOINT_REQUIRED")
     source = manifest.sources[args.source]
     engine = create_database_engine(database_url)
     sessions = create_session_factory(engine)
@@ -65,7 +74,11 @@ def main():
                 rotations.start_operation(session, operation.id)
 
         def worker_once():
-            env = {**os.environ, "BALAGAN_CORE_DATABASE_URL": database_url}
+            env = {
+                **os.environ,
+                "BALAGAN_CORE_DATABASE_URL": database_url,
+                "BALAGAN_CORE_PUBLIC_URL": rehearsal_url,
+            }
             result = subprocess.run(
                 [
                     sys.executable,

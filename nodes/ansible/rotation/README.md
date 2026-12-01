@@ -18,7 +18,7 @@ ansible-playbook -i /private/hosts.ini promote.yml -e @/private/rotation.yml
 ```
 
 `bootstrap` устанавливает pinned x-ui/Xray, Nginx stream, Docker, два тестовых
-VLESS inbound, два loopback vpn-agent и один Node Agent **тестового** Core.
+VLESS inbound, два loopback vpn-agent и один Node Agent с временной identity **действующего** Core.
 Тестовые UUID, panel identity, REALITY keys и token генерируются на кандидате;
 повторный запуск использует тот же state. TLS для случайного тестового hostname
 выдаёт runner до запуска. Одноразовую подписку runner получает из native API
@@ -95,7 +95,8 @@ Production runtime использует стабильные host paths: `/etc/v
   существующих Dockerfile `nodes/vpn-agent` и `nodes/node-agent`. Context tar
   содержит Dockerfile в корне; controller готовит их заранее.
 - `rotation_test`: `hostname`, controller `certificate`/`private_key`,
-  `core_url`, `enrollment_token`. Только тестовый Core без production assignments.
+  `core_url`, `ca_certificate`; одноразовый `enrollment_token` передаёт worker.
+  Регистрация изолирована rotation_id и не получает production assignments.
 - `rotation_profiles`: ровно три `{id, service, api_port}`: source CDN,
   self-steal Reality, self-steal XHTTP. При текущем source: 4/xhttp-cdn/9102,
   14/self-steal-reality/9111, 15/self-steal-xhttp/9112. Helper проверяет протокол,
@@ -125,5 +126,6 @@ egress_file на controller, его SHA256 и candidate_ip. Worker создаё�
 Helper egress.py читает source SQLite mode=ro через SSH stdin, без uploads,
 остановки служб и изменений source. Тестовая политика строже production:
 весь тестовый пользовательский трафик уходит в Helsinki, правил direct для .ru
-нет. Source production config не меняется. Изолированный Core enrollment
-остаётся отдельной опциональной проверкой и не подменяет data-plane probe.
+нет. Source production config не меняется. После bootstrap worker обязательно
+проверяет mTLS WSS и node.probe через действующий Core. Изолированный Core
+rehearsal остаётся только самостоятельным инструментом разработки.

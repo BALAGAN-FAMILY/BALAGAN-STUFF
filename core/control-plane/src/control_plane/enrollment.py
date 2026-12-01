@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .messages import timestamp
-from .models import EnrollmentToken, Node, NodeCredential, utcnow
+from .models import EnrollmentToken, Node, NodeCredential, NodeRotation, utcnow
 from .schemas import CertificateRotationRequest, EnrollmentRequest
 from .services import InvalidTransition, NotFound, token_hash
 
@@ -55,9 +55,9 @@ class EnrollmentAuthority:
         if request.api_version.split(".", 1)[0] != "1":
             raise InvalidTransition("incompatible API version")
         record = self.session.scalar(
-            select(EnrollmentToken).where(
-                EnrollmentToken.token_hash == token_hash(request.enrollment_token)
-            )
+            select(EnrollmentToken)
+            .where(EnrollmentToken.token_hash == token_hash(request.enrollment_token))
+            .with_for_update()
         )
         if record is None:
             raise NotFound("enrollment token not found")
@@ -75,11 +75,17 @@ class EnrollmentAuthority:
         if record.requested_name != request.node.requested_name:
             raise InvalidTransition("enrollment token is bound to another node name")
 
+        if record.rotation_id is not None:
+            operation = self.session.get(NodeRotation, record.rotation_id)
+            if operation is None or operation.stage != "provisioning":
+                raise InvalidTransition("rotation is not provisioning")
+
         csr = self._load_csr(request.csr_pem)
 
         node = Node(
             name=record.requested_name,
             pool=record.pool,
+            rotation_id=record.rotation_id,
             versions={"node-agent": request.node.node_agent_version},
         )
         self.session.add(node)

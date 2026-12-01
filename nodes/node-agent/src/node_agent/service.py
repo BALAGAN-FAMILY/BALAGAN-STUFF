@@ -27,6 +27,7 @@ SUPPORTED_COMMANDS = frozenset(
         "user.enable",
         "user.delete",
         "client_configs.get",
+        "node.probe",
         "subscription.upsert",
         "subscription.delete",
     }
@@ -90,6 +91,19 @@ class NodeAgentService:
                 "UNSUPPORTED_CAPABILITY",
                 f"unsupported command type: {command_type}",
             )
+        if command_type == "node.probe":
+            nonce = payload.get("nonce")
+            if (
+                not isinstance(nonce, str)
+                or len(nonce) != 64
+                or any(c not in "0123456789abcdef" for c in nonce)
+            ):
+                return self._rejected_ack(
+                    command_id,
+                    correlation_id,
+                    "VALIDATION_FAILED",
+                    "invalid probe nonce",
+                )
         existing = self.journal.get(command_id)
         deadline = payload.get("deadline")
         try:
@@ -178,6 +192,33 @@ class NodeAgentService:
         payload = message["payload"]
         command_id = str(payload["command_id"])
         command_type = payload["command_type"]
+        if command_type == "node.probe":
+            self.journal.mark_running(command_id)
+            result = envelope(
+                node_id=self.node_id,
+                message_type="command_result",
+                correlation_id=str(
+                    message.get("correlation_id") or message.get("message_id")
+                ),
+                payload={
+                    "command_id": _wire_command_id(command_id),
+                    "status": "succeeded",
+                    "desired_revision": payload["desired_revision"],
+                    "applied_revision": None,
+                    "started_at": timestamp(),
+                    "finished_at": timestamp(),
+                    "effects": [],
+                    "client_configs": [],
+                    "error": None,
+                    "probe": {
+                        "nonce": payload["nonce"],
+                        "capability_hash": self._capability_hash,
+                        "inbound_instance_ids": sorted(self.descriptors),
+                    },
+                },
+            )
+            self.journal.mark_result(command_id, result)
+            return result
         if command_type in {"subscription.upsert", "subscription.delete"}:
             return self._execute_subscription(message, command_id)
         user = payload.get("user") if command_type == "user.upsert" else payload
@@ -404,6 +445,7 @@ class NodeAgentService:
                 "capability_hash": capability_hash,
                 "node_capabilities": [
                     "commands.v1",
+                    "node.probe.v1",
                     "desired_state.full",
                     "traffic.absolute.v1",
                 ],
@@ -428,6 +470,7 @@ class NodeAgentService:
                 "preferred_api_version": "1.0",
                 "features": [
                     "commands.v1",
+                    "node.probe.v1",
                     "desired_state.full",
                     "traffic.absolute.v1",
                     "result_ack.v1",

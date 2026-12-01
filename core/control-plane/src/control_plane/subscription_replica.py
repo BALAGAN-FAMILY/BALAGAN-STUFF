@@ -145,6 +145,7 @@ def reconcile_subscriptions(
     node = session.scalar(
         select(Node)
         .where(
+            Node.rotation_id.is_(None),
             Node.name == settings.subscription_replica_node_name,
             Node.status == "active",
         )

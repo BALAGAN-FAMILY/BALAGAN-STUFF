@@ -58,3 +58,13 @@ Node Agent периодически отправляет `traffic_report` с а�
 журнала, а `sequence` монотонно растёт внутри epoch. Core принимает один отчёт
 идемпотентно, вычисляет разницу с предыдущим значением и сохраняет накопительный
 итог; новый epoch позволяет безопасно пережить переустановку Node Agent.
+
+## Read-only node.probe.v1
+
+Агент объявляет `node.probe.v1` в node_capabilities. Core посылает команду
+`node.probe` с command_id, issued_at, deadline, desired_revision и nonce
+(64 шестнадцатеричных символа), без user_id и user_generation. Ответ — обычный
+command_result с probe: nonce, capability_hash, inbound_instance_ids.
+Команда проходит durable journal/outbox и result_ack; она не создаёт клиентов,
+не обращается к VPN adapters и не меняет applied_revision. Применение к старым
+агентам без этой capability не допускается.
