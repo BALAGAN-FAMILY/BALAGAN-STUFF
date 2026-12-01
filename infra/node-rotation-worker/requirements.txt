@@ -1,0 +1,9 @@
+PyYAML>=6,<7
+httpx>=0.28,<1
+dnspython>=2.7,<3
+ansible-core>=2.18,<2.20
+# Keep the ACME stack compatible with Core's cryptography>=44,<47.
+certbot==4.2.0
+certbot-dns-cloudflare==4.2.0
+acme==4.2.0
+cryptography>=44,<47

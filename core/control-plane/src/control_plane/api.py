@@ -28,6 +28,7 @@ from .enrollment import EnrollmentAuthority
 from .gateway import NodeGateway
 from .messages import envelope, timestamp
 from .models import Node, Subscription
+from .node_rotation_api import build_node_rotation_router
 from .refresh_jobs import create_refresh_job, get_refresh_job
 from .schemas import (
     BulkRefreshResponse,
@@ -596,6 +597,14 @@ def build_router(
 
     router.include_router(admin)
     router.include_router(family)
+    router.include_router(
+        build_node_rotation_router(
+            settings=settings,
+            session_factory=session_factory,
+            config_cipher=config_cipher,
+            require_family=require_family,
+        )
+    )
     return router
 
 

@@ -1,0 +1,30 @@
+---
+rotation_work_dir: "/opt/balagan/rotation/{{ rotation_id }}"
+rotation_database: /etc/x-ui/x-ui.db
+rotation_journal: /var/lib/balagan/node-agent/journal.sqlite3
+rotation_source_node_container: node-node_agent-1
+rotation_capture_ssh_args: []
+rotation_capture_extra_paths: []
+rotation_restore_extra_paths: []
+rotation_capture_paths:
+  - /etc/x-ui
+  - /etc/nginx
+  - /etc/letsencrypt
+  - /var/www/balagan
+  - /opt/xui_api_config.json
+  - /etc/vpn-agents
+  - /etc/balagan
+  - /var/lib/balagan/node-agent
+  - /opt/balagan/node/docker-compose.yml
+rotation_xui_release:
+  version: 3.6.0
+  url: https://github.com/MHSanaei/3x-ui/releases/download/v3.6.0/x-ui-linux-amd64.tar.gz
+  sha256: 3c6b72f216ca6acc6c0b99b1f90b629579a483824b6cf744b23aeba28ebf3bd3
+rotation_xray_release:
+  version: 26.6.27
+  url: https://github.com/XTLS/Xray-core/releases/download/v26.6.27/Xray-linux-64.zip
+  sha256: b3e5902d06d6282fe53cfa2fc426058b9aeaa429b2c812e20887cd47f26d08bf
+rotation_profiles:
+  - {id: 4, service: xhttp-cdn, api_port: 9102}
+  - {id: 14, service: self-steal-reality, api_port: 9111}
+  - {id: 15, service: self-steal-xhttp, api_port: 9112}

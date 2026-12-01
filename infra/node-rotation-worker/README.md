@@ -1,0 +1,121 @@
+# Отдельный worker ротации
+
+Образ собирается из корня репозитория: `docker build -f
+infra/node-rotation-worker/Dockerfile .`. Entrypoint —
+`python -m control_plane.rotation_runtime --manifest /run/rotation/manifest.yml`.
+`--once` выполняет один проход очереди. PostgreSQL обязателен: advisory lock
+на отдельном autocommit-соединении сериализует операции logical node, пока
+короткие сервисные транзакции фиксируют этапы. Core API не запускает этот runner.
+Уведомления получает бот из durable outbox; worker Telegram не вызывает.
+
+`manifest.example.yml` — полный пример bootstrap. Заполнить verified image,
+flavor/network/subnet IDs, четыре публичных SSH-ключа и **фактические** три Core
+instance IDs из source descriptors. Только manifest задаёт SSH hosts, контейнеры,
+playbooks и cloud inputs; вход API не содержит исполняемых параметров.
+Private SSH key, manifest и environment-файл
+хранятся вне Git, directory0700/files0600. Подписка bootstrap размещена на
+кандидате отдельно от production Core. Test Core URL должен быть изолированным.
+
+Environment-файл содержит `OS_AUTH_URL` (явный Keystone v3: `/identity/v3`),
+`OS_USERNAME`, `OS_PASSWORD`, `OS_PROJECT_ID`, домены пользователя/проекта и
+region согласно OpenStack openrc; поддерживаются обычные переменные provider.
+`/identity` автоматически нормализуется в `/identity/v3`, чтобы discovery не
+переключал соединение на внутренний hostname Keystone. `CLOUDFLARE_API_TOKEN` —
+account token, проверяется `/accounts/{account_id}/tokens/verify`.
+Для локального verified mirror можно установить `TF_CLI_CONFIG_FILE`; production
+использует обычный registry. Секреты не попадают в tfvars, логи ошибок или audit.
+
+`compose.yml` — самостоятельный overlay с отключённым по умолчанию профилем
+`rotation`. Задать переменные `BALAGAN_ROTATION_{CONFIG_DIR,STATE_DIR,ENV_FILE}`,
+образ `BALAGAN_ROTATION_WORKER_IMAGE`, database URL и Fernet key. Запускать явно
+`docker compose -f infra/node-rotation-worker/compose.yml --profile rotation up -d`.
+Контейнер имеет privileged SSH credentials, локальный privileged mode и Docker
+socket ему не нужны. Base deployment этот overlay автоматически не включает.
+
+Каждая operation UUID имеет неизменяемые tfvars, копию модуля/provider lock,
+отдельные Terraform state/TF_DATA_DIR, журнал и Ansible artifacts на persistent
+volume. Журнал записывается атомарно с fsync до действий с неоднозначным исходом.
+Replacement запрещён. Если apply оборвался до сохранения instance ID, worker
+оставляет ресурс и сообщает `APPLY_OUTCOME_UNCERTAIN_RETAINED`; повторный create
+не запускается. Для recovery оператор импортирует **точный** ресурс этой попытки
+в её state после проверки metadata `rotation_attempt_id`; нельзя удалять каталог
+и запускать новую попытку. Cleanup удаляет только проверенный state, не `-target`.
+
+До approve source не изменяется. После approve Core останавливает новый fanout,
+дожидается terminal commands и фиксирует dispatch fence. Worker запрещает restart
+source Node Agent, останавливает его и x-ui, снимает финальный snapshot и запускает
+candidate с прежней identity/journal. Core service отключает исключённые inbound
+и снимает публикацию configs, сохраняя записи, затем проверяет свежие capabilities,
+connection, все assignments/readback. Только после этого DNS A DNS-only меняется
+с per-operation comment и проверкой исходного/конечного record. Cloudflare DNS
+не гарантирует atomic HTTP CAS: advisory lock сериализует собственных writers;
+чужие изменения выявляются compare/readback и требуют recovery.
+
+Остановка x-ui может прервать активные TCP/VPN-соединения. После cutover source
+x-ui запускается снова, source Node Agent остаётся остановленным. Входящие
+соединения на старый panel port2053 перенаправляются iptables DNAT/MASQUERADE на
+candidate, сохраняя старый URL в drain. Для других схем публикации панели нужны
+соответствующие фиксированные правила перед production approval. Долгие SSH/
+capture/bootstrap действия могут увеличить паузу сверх30 секунд. При rollback
+worker останавливает candidate Node Agent, убирает свои NAT rules и восстанавливает
+source x-ui/Node Agent и исходную restart policy. Ручное одновременное включение
+обоих агентов с одной identity недопустимо.
+
+После DNS switch countdown всегда3 часа. Тестовые ресурсы убираются отдельно;
+ошибка cleanup оставляет stage failed/active slot и ресурсы для recovery через
+бота. Первая source VPS другого провайдера имеет retirement_mode=manual.
+Managed retirement требует ID предыдущей операции и её exact Terraform state;
+удаление candidate текущей операции в retirement запрещено.
+
+
+Worker автоматически выпускает сертификат для случайного test hostname через
+Certbot DNS-01 Cloudflare. В manifest обязательны acme.email и token_env; токен
+должен иметь Zone:DNS:Edit для тестовой зоны. Плагин создаёт и убирает TXT
+challenge: https://certbot-dns-cloudflare.readthedocs.io/en/stable/.
+ACME config/work/logs и lineage хранятся в приватном каталоге операции на
+persistent volume; credential INI удаляется даже при ошибке. Certbot, плагин и
+acme закреплены на 4.2.0, совместимой с Core cryptography>=44,<47. Сертификат
+проверяется по SAN, сроку действия и соответствию ключу; его пути передаются
+Ansible автоматически, статические certificate/private_key в manifest не нужны.
+
+До bootstrap worker ждёт успешную SSH-аутентификацию candidate на порту22.
+После bootstrap проверяет публичную HTTPS-подписку с обычной проверкой TLS,
+без redirect/proxy из environment: нужны HTTP200 и base64 bundle двух VLESS URI.
+Только после проверки операция переходит в awaiting_test. Ошибка оставляет
+ресурсы и active slot для явного recovery. Тесты используют fake команды/HTTP;
+выпуск настоящего сертификата и облачные действия при тестах не выполняются.
+
+active-sources хранит точный server_id, previous_operation_id, SSH port22 и
+container нового source; исходный snapshot операции неизменяем. Cleanup после
+rollback восстанавливает registry и не перезаписывает чужую активную операцию.
+Retirement сверяет previous journal и текущий registry; после начала destroy
+старого source rollback запрещён, чтобы не переключить DNS на удалённый сервер.
+
+
+Перед freeze обязателен public_aliases: полный список destination/server имён
+из source native links, включая альтернативное имя, если его использует external
+proxy. SNI без server destination не заменяет инвентаризацию. Через OS resolver
+проверяются все цепочки CNAME до dns_name (не более8 переходов), затем A dns_name
+должен совпасть с текущим source IP. Worker не меняет DNS чужой зоны. Первую
+настройку REG.RU оператор выполняет отдельно; ошибка preflight оставляет source
+запущенным. Переходы ожидания quiesce/capabilities/readback ограничены15 минутами;
+таймаут сохраняет failed и active slot для recovery.
+
+POST /api/v1/family/node-rotations/{id}/recover с confirmed=true доступен только
+rotation administrators. До switch он переводит failed→cleanup, после —
+failed→rolling_back. История и исходная попытка сохраняются; ошибки cleanup
+оставляют ресурсы/slot в failed, retry разрешён только после завершённого cleanup.
+
+Cleanup удаляет controller bootstrap.json, vars.json и приватный ACME-каталог
+тестовой попытки. Production capture и Terraform journal/state сохраняются для
+rollback/recovery. Снимок Core entitlements при approve учитывает generation,
+status, access_tier и expires_at. Для неизменившихся assignments миграция выдаёт
+client_configs.get вместо upsert; новые и изменившиеся desired состояния получают
+мутации. Rollback аннулирует также readback-команды этой операции, восстанавливает
+status/runtime_status source и оставляет candidate-only inbound offline.
+
+Rehearsal: tests/e2e/rotation_worker_rehearsal.py --manifest PRIVATE_MANIFEST
+--mode prepare создаёт queued в пустой PostgreSQL rotation_rehearsal. Затем
+worker --once дважды, helper --mode reject, worker --once, helper --mode verify.
+URL БД и synthetic Fernet key передаются через worker environment. Verify проверяет
+rejected, освобождённый slot, destroyed state, удаление DNS и test secrets.

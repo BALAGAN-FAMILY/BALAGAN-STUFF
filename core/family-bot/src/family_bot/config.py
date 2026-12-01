@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     core_url: str = "http://core:8080"
     admin_ids: str
     state_path: Path = Path("/var/lib/family-bot/ui.sqlite3")
+    rotation_poll_interval: float = Field(default=10, ge=1, le=300)
+    rotation_source_name: str = Field(
+        default="neth1", pattern=r"^[a-z0-9][a-z0-9.-]{2,62}$"
+    )
 
     @field_validator("token", "core_api_key")
     @classmethod

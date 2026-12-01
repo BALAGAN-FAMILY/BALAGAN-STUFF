@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID, uuid4
 
 from sqlalchemy import (
     JSON,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship, synonym
@@ -320,6 +322,133 @@ class RefreshJob(TimestampMixin, Base):
     node_succeeded: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     failure_reason: Mapped[str | None] = mapped_column(String(128))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NodeRotation(TimestampMixin, Base):
+    __tablename__ = "node_rotations"
+    __table_args__ = (
+        CheckConstraint(
+            "stage IN ('confirmation','queued','provisioning','awaiting_test',"
+            "'migrating','switched','waiting_retirement','complete','cleanup',"
+            "'rejected','cancelled','failed','rolling_back')",
+            name="ck_rotation_stage",
+        ),
+        CheckConstraint(
+            "(stage IN ('complete','rejected','cancelled') AND active_slot IS NULL) OR "
+            "(stage NOT IN ('complete','rejected','cancelled') AND "
+            "active_slot IS NOT NULL AND active_slot = source_name)",
+            name="ck_rotation_active_slot",
+        ),
+        CheckConstraint(
+            "test_subscription_url IS NULL OR test_subscription_url LIKE 'fernet:v1:%'",
+            name="ck_rotation_preview_encrypted",
+        ),
+        CheckConstraint(
+            "old_retirement_mode IN ('manual','managed')",
+            name="ck_rotation_retirement_mode",
+        ),
+        CheckConstraint(
+            "version >= 1 AND attempt_count >= 0", name="ck_rotation_version"
+        ),
+        Index("ix_node_rotations_source_created", "source_name", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    target_node_id: Mapped[int] = mapped_column(ForeignKey("nodes.id"), nullable=False)
+    source_name: Mapped[str] = mapped_column(String(63), nullable=False)
+    stage: Mapped[str] = mapped_column(
+        String(32), default="confirmation", nullable=False
+    )
+    active_slot: Mapped[str | None] = mapped_column(String(63), unique=True)
+    actor_admin_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    approved_by: Mapped[int | None] = mapped_column(BigInteger)
+    rejected_by: Mapped[int | None] = mapped_column(BigInteger)
+    cancelled_by: Mapped[int | None] = mapped_column(BigInteger)
+    candidate_id: Mapped[str | None] = mapped_column(String(128))
+    candidate_ip: Mapped[str | None] = mapped_column(String(45))
+    test_hostname: Mapped[str | None] = mapped_column(String(253))
+    test_subscription_url: Mapped[str | None] = mapped_column(Text)
+    old_server_id: Mapped[str | None] = mapped_column(String(128))
+    old_server_ip: Mapped[str | None] = mapped_column(String(45))
+    old_provider: Mapped[str | None] = mapped_column(String(63))
+    old_retirement_mode: Mapped[str] = mapped_column(
+        String(16), default="manual", nullable=False
+    )
+    selected_network: Mapped[str | None] = mapped_column(String(63))
+    attempted_networks: Mapped[list[str]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    switched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retirement_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cleanup_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    test_cleanup_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    old_retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rollback_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    failed_stage: Mapped[str | None] = mapped_column(String(32))
+    failure_code: Mapped[str | None] = mapped_column(String(64))
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    runtime_state: Mapped[dict[str, Any]] = mapped_column(
+        JSON, default=dict, nullable=False
+    )
+    commands_fenced: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    dispatch_fenced: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    migration_applied_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    migration_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    retry_of_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("node_rotations.id"), unique=True
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NodeRotationEvent(Base):
+    __tablename__ = "node_rotation_events"
+    __table_args__ = (
+        UniqueConstraint("operation_id", "sequence", name="uq_rotation_event_sequence"),
+        Index(
+            "ix_rotation_events_pending",
+            "notification_pending",
+            "notification_available_at",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    operation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("node_rotations.id", ondelete="CASCADE"), nullable=False
+    )
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    stage: Mapped[str] = mapped_column(String(32), nullable=False)
+    notification_pending: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    delivered_admin_ids: Mapped[list[int]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    notification_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False
+    )
+    notification_available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
 
 class NodeReport(TimestampMixin, Base):

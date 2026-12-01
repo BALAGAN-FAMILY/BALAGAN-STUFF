@@ -1,0 +1,47 @@
+---
+- name: Validate immutable image or verified build context
+  ansible.builtin.assert:
+    that:
+      - rotation_image.key in ['vpn_agent', 'node_agent']
+      - (rotation_image.value.context_archive is defined and rotation_image.value.context_sha256 is match('^[a-f0-9]{64}$')) or rotation_image.value.ref is match('^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$')
+
+- name: Inspect controller build archive
+  ansible.builtin.stat:
+    path: "{{ rotation_image.value.context_archive }}"
+    checksum_algorithm: sha256
+  delegate_to: localhost
+  become: false
+  register: rotation_context
+  when: rotation_image.value.context_archive is defined
+
+- name: Validate controller build checksum
+  ansible.builtin.assert:
+    that:
+      - rotation_context.stat.isreg | default(false)
+      - rotation_context.stat.checksum == rotation_image.value.context_sha256
+  when: rotation_image.value.context_archive is defined
+
+- name: Create separate candidate build context
+  ansible.builtin.file:
+    path: "{{ rotation_work_dir }}/build/{{ rotation_image.key }}"
+    state: directory
+    mode: "0700"
+  when: rotation_image.value.context_archive is defined
+
+- name: Expand verified existing agent source
+  ansible.builtin.unarchive:
+    src: "{{ rotation_image.value.context_archive }}"
+    dest: "{{ rotation_work_dir }}/build/{{ rotation_image.key }}"
+  when: rotation_image.value.context_archive is defined
+
+- name: Build existing agent Dockerfile
+  ansible.builtin.command:
+    argv: [docker, build, --network=host, --tag, "{{ rotation_image.value.ref }}", "{{ rotation_work_dir }}/build/{{ rotation_image.key }}"]
+  changed_when: true
+  when: rotation_image.value.context_archive is defined
+
+- name: Pull pinned agent image
+  ansible.builtin.command:
+    argv: [docker, pull, "{{ rotation_image.value.ref }}"]
+  changed_when: true
+  when: rotation_image.value.context_archive is not defined

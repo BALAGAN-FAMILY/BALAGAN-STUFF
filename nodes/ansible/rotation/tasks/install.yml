@@ -1,0 +1,80 @@
+---
+- name: Install Ubuntu 24 runtime dependencies
+  ansible.builtin.apt:
+    name: [ca-certificates, python3, python3-yaml, sqlite3, nginx, libnginx-mod-stream, docker.io, docker-compose-v2, unzip, tar]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Enable candidate Docker
+  ansible.builtin.systemd:
+    name: docker
+    enabled: true
+    state: started
+
+- name: Create binary artifact directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - "{{ rotation_work_dir }}/artifacts"
+    - "{{ rotation_work_dir }}/artifacts/xray"
+    - /etc/x-ui
+
+- name: Download official checksum-pinned x-ui release
+  ansible.builtin.get_url:
+    url: "{{ rotation_xui_release.url }}"
+    checksum: "sha256:{{ rotation_xui_release.sha256 }}"
+    dest: "{{ rotation_work_dir }}/artifacts/x-ui.tar.gz"
+    mode: "0600"
+
+- name: Download official checksum-pinned Xray release
+  ansible.builtin.get_url:
+    url: "{{ rotation_xray_release.url }}"
+    checksum: "sha256:{{ rotation_xray_release.sha256 }}"
+    dest: "{{ rotation_work_dir }}/artifacts/xray.zip"
+    mode: "0600"
+
+- name: Install pinned x-ui files without installer or default configuration roles
+  ansible.builtin.unarchive:
+    src: "{{ rotation_work_dir }}/artifacts/x-ui.tar.gz"
+    dest: /usr/local
+    remote_src: true
+
+- name: Extract pinned Xray files
+  ansible.builtin.unarchive:
+    src: "{{ rotation_work_dir }}/artifacts/xray.zip"
+    dest: "{{ rotation_work_dir }}/artifacts/xray"
+    remote_src: true
+
+- name: Install matching Xray binary
+  ansible.builtin.copy:
+    src: "{{ rotation_work_dir }}/artifacts/xray/xray"
+    dest: /usr/local/x-ui/bin/xray-linux-amd64
+    remote_src: true
+    mode: "0755"
+
+- name: Install explicit x-ui service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/x-ui.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Rotation preserved x-ui
+      After=network.target
+      [Service]
+      Type=simple
+      WorkingDirectory=/usr/local/x-ui
+      Environment=XUI_DB_FOLDER=/etc/x-ui
+      ExecStart=/usr/local/x-ui/x-ui
+      Restart=on-failure
+      RestartSec=5
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Install or build each declared agent image
+  ansible.builtin.include_tasks: image.yml
+  loop: "{{ rotation_images | dict2items }}"
+  loop_control:
+    loop_var: rotation_image

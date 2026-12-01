@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import suppress
 from html import escape
 
 from aiogram import Bot, Dispatcher, F, Router
@@ -24,6 +25,7 @@ from aiogram.types import (
 from .chat_ui import ChatUI, CleanChatMiddleware
 from .config import Settings, get_settings
 from .core_client import FamilyApiError, FamilyCoreClient
+from .rotation import ROTATE_BUTTON, RotationUX
 
 CREATE_BUTTON = "➕ Создать подписку"
 LIST_BUTTON = "📋 Мои подписки"
@@ -41,6 +43,7 @@ def menu() -> ReplyKeyboardMarkup:
         keyboard=[
             [KeyboardButton(text=CREATE_BUTTON)],
             [KeyboardButton(text=LIST_BUTTON)],
+            [KeyboardButton(text=ROTATE_BUTTON)],
         ],
         resize_keyboard=True,
     )
@@ -122,13 +125,17 @@ def list_buttons(items: list[dict], page: int) -> tuple[InlineKeyboardMarkup, in
 
 
 def build_router(
-    settings: Settings, core: FamilyCoreClient, ui: ChatUI | None = None
+    settings: Settings,
+    core: FamilyCoreClient,
+    ui: ChatUI | None = None,
+    rotation: RotationUX | None = None,
 ) -> Router:
     router = Router()
     ui = ui or ChatUI()
     cleaner = CleanChatMiddleware(ui, settings.allowed_admin_ids)
     router.message.outer_middleware(cleaner)
     router.callback_query.outer_middleware(cleaner)
+    (rotation or RotationUX(settings, core, ui, menu)).bind(router)
 
     async def card(message: Message, item: dict, *, created: bool = False) -> None:
         status = STATUS_LABELS.get(item["status"], item["status"])
@@ -310,20 +317,33 @@ def build_router(
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     settings = get_settings()
-    core = FamilyCoreClient(settings.core_url, settings.core_api_key.get_secret_value())
+    core = FamilyCoreClient(
+        settings.core_url,
+        settings.core_api_key.get_secret_value(),
+        rotation_source=settings.rotation_source_name,
+    )
     ui = ChatUI(settings.state_path)
     bot = Bot(
         settings.token.get_secret_value(),
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     dispatcher = Dispatcher(events_isolation=SimpleEventIsolation())
-    dispatcher.include_router(build_router(settings, core, ui))
+    rotation = RotationUX(settings, core, ui, menu)
+    dispatcher.include_router(build_router(settings, core, ui, rotation))
+    notifications = asyncio.create_task(
+        rotation.poll(bot), name="rotation-notifications"
+    )
     try:
         await dispatcher.start_polling(bot)
     finally:
-        ui.close()
-        await core.close()
-        await bot.session.close()
+        notifications.cancel()
+        try:
+            with suppress(asyncio.CancelledError):
+                await notifications
+        finally:
+            ui.close()
+            await core.close()
+            await bot.session.close()
 
 
 def run() -> None:

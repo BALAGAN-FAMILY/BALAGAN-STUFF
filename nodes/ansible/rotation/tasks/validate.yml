@@ -1,0 +1,50 @@
+---
+- name: Validate candidate inventory boundary
+  ansible.builtin.assert:
+    that:
+      - groups['rotation_candidate'] | default([]) | length == 1
+      - inventory_hostname in groups['rotation_candidate']
+      - ansible_host == rotation_candidate_address
+      - groups['rotation_source'] | default([]) | length == 1
+      - ansible_host != (hostvars[groups['rotation_source'][0]].ansible_host | default(groups['rotation_source'][0]))
+      - rotation_id is match('^[A-Za-z0-9_-]{1,100}$')
+      - rotation_artifact_dir is match('^/[^\n]+$')
+      - ansible_distribution == 'Ubuntu'
+      - ansible_distribution_version == '24.04'
+      - ansible_architecture == 'x86_64'
+    fail_msg: Rotation requires exactly one separate Ubuntu 24.04 amd64 candidate.
+
+- name: Validate official pinned source-matched binary releases
+  ansible.builtin.assert:
+    that:
+      - rotation_xui_release.version | string is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+      - rotation_xui_release.url == 'https://github.com/MHSanaei/3x-ui/releases/download/v' ~ rotation_xui_release.version ~ '/x-ui-linux-amd64.tar.gz'
+      - rotation_xui_release.sha256 is match('^[a-f0-9]{64}$')
+      - rotation_xray_release.version | string is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+      - rotation_xray_release.url == 'https://github.com/XTLS/Xray-core/releases/download/v' ~ rotation_xray_release.version ~ '/Xray-linux-64.zip'
+      - rotation_xray_release.sha256 is match('^[a-f0-9]{64}$')
+      - rotation_images.vpn_agent.ref | length > 0
+      - rotation_images.node_agent.ref | length > 0
+
+- name: Create candidate rotation working directory
+  ansible.builtin.file:
+    path: "{{ rotation_work_dir }}/scripts"
+    state: directory
+    mode: "0755"
+
+- name: Install candidate-only helpers
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/scripts/{{ item }}"
+    dest: "{{ rotation_work_dir }}/scripts/{{ item }}"
+    owner: root
+    group: root
+    mode: "0700"
+  loop: [snapshot.py, runtime.py]
+
+- name: Create private controller receipt directory
+  ansible.builtin.file:
+    path: "{{ rotation_artifact_dir }}/{{ rotation_id }}"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  become: false

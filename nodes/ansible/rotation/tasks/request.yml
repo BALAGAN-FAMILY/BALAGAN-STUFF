@@ -1,0 +1,15 @@
+---
+- name: Write private candidate runtime request
+  ansible.builtin.copy:
+    dest: "{{ rotation_work_dir }}/request.json"
+    mode: "0600"
+    content: >-
+      {{ {'rotation_id': rotation_id, 'work_dir': rotation_work_dir,
+          'database': rotation_database, 'profiles': rotation_profiles,
+          'images': rotation_images, 'test': rotation_test | default({}),
+          'archive': rotation_work_dir ~ '/capture.tar.gz',
+          'archive_sha256': rotation_archive_checksum | default(''),
+          'xui_version': rotation_xui_release.version | string,
+          'xray_version': rotation_xray_release.version | string,
+          'restore_extra_paths': rotation_restore_extra_paths} | to_nice_json }}
+  no_log: true

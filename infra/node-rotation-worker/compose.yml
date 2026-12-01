@@ -1,0 +1,24 @@
+services:
+  node-rotation-worker:
+    profiles: [rotation]
+    image: ${BALAGAN_ROTATION_WORKER_IMAGE:-balagan-rotation-worker:local}
+    build:
+      context: ../..
+      dockerfile: infra/node-rotation-worker/Dockerfile
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      BALAGAN_CORE_DATABASE_URL: ${BALAGAN_CORE_DATABASE_URL:?required}
+      BALAGAN_CORE_CLIENT_CONFIG_FERNET_KEY: ${BALAGAN_CORE_CLIENT_CONFIG_FERNET_KEY:?required}
+    env_file:
+      - ${BALAGAN_ROTATION_ENV_FILE:?absolute worker credential env file required}
+    volumes:
+      - ${BALAGAN_ROTATION_CONFIG_DIR:?absolute private configuration directory required}:/run/rotation:ro
+      - ${BALAGAN_ROTATION_STATE_DIR:?absolute persistent private state directory required}:/var/lib/balagan/rotation
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+      - /root/.ansible:mode=0700,size=64m
+    stop_grace_period: 120s

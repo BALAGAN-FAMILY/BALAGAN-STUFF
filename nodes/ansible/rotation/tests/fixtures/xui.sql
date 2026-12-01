@@ -1,0 +1,48 @@
+-- Schema-only read from source 3x-ui 3.6.0; no credentials or row data.
+CREATE TABLE `users` (`id` integer PRIMARY KEY AUTOINCREMENT,`username` text,`password` text,`login_epoch` integer DEFAULT 0);
+CREATE TABLE `inbounds` (`id` integer PRIMARY KEY AUTOINCREMENT,`user_id` integer,`up` integer,`down` integer,`total` integer,`remark` text,`sub_sort_index` integer DEFAULT 1,`enable` numeric,`expiry_time` integer,`traffic_reset` text DEFAULT "never",`traffic_reset_day` integer DEFAULT 1,`last_traffic_reset_time` integer DEFAULT 0,`listen` text,`port` integer,`protocol` text,`settings` text,`stream_settings` text,`tag` text,`sniffing` text,`node_id` integer,`share_addr_strategy` text DEFAULT "node",`share_addr` text,`origin_node_guid` text,CONSTRAINT `uni_inbounds_tag` UNIQUE (`tag`));
+CREATE INDEX `idx_inbounds_origin_node_guid` ON `inbounds`(`origin_node_guid`);
+CREATE INDEX `idx_inbounds_node_id` ON `inbounds`(`node_id`);
+CREATE INDEX `idx_enable_traffic_reset` ON `inbounds`(`enable`,`traffic_reset`);
+CREATE TABLE `outbound_traffics` (`id` integer PRIMARY KEY AUTOINCREMENT,`tag` text,`up` integer DEFAULT 0,`down` integer DEFAULT 0,`total` integer DEFAULT 0,CONSTRAINT `uni_outbound_traffics_tag` UNIQUE (`tag`));
+CREATE TABLE `settings` (`id` integer PRIMARY KEY AUTOINCREMENT,`key` text,`value` text);
+CREATE INDEX `idx_settings_key` ON `settings`(`key`);
+CREATE TABLE `inbound_client_ips` (`id` integer PRIMARY KEY AUTOINCREMENT,`client_email` text,`ips` text,CONSTRAINT `uni_inbound_client_ips_client_email` UNIQUE (`client_email`));
+CREATE TABLE `client_traffics` (`id` integer PRIMARY KEY AUTOINCREMENT,`inbound_id` integer,`enable` numeric,`email` text,`up` integer,`down` integer,`expiry_time` integer,`total` integer,`reset` integer DEFAULT 0,`last_online` integer DEFAULT 0,CONSTRAINT `uni_client_traffics_email` UNIQUE (`email`));
+CREATE INDEX `idx_client_traffics_renew` ON `client_traffics`(`expiry_time`,`reset`);
+CREATE INDEX `idx_client_traffics_inbound` ON `client_traffics`(`inbound_id`);
+CREATE TABLE `history_of_seeders` (`id` integer PRIMARY KEY AUTOINCREMENT,`seeder_name` text);
+CREATE TABLE `nodes` (`id` integer PRIMARY KEY AUTOINCREMENT,`name` text,`remark` text,`scheme` text,`address` text,`port` integer,`base_path` text,`api_token` text,`enable` numeric DEFAULT true,`allow_private_address` numeric DEFAULT false,`tls_verify_mode` text DEFAULT "verify",`pinned_cert_sha256` text,`inbound_sync_mode` text DEFAULT "all",`inbound_tags` text,`outbound_tag` text,`guid` text,`status` text DEFAULT "unknown",`last_heartbeat` integer,`latency_ms` integer,`xray_version` text,`panel_version` text,`cpu_pct` real,`mem_pct` real,`uptime_secs` integer,`net_up` integer,`net_down` integer,`last_error` text,`xray_state` text,`xray_error` text,`config_dirty` numeric DEFAULT false,`config_dirty_at` integer,`inbounds_adopted_at` integer DEFAULT 0,`created_at` integer,`updated_at` integer);
+CREATE INDEX `idx_nodes_guid` ON `nodes`(`guid`);
+CREATE UNIQUE INDEX `idx_nodes_name` ON `nodes`(`name`);
+CREATE TABLE `api_tokens` (`id` integer PRIMARY KEY AUTOINCREMENT,`name` text NOT NULL,`token` text NOT NULL,`enabled` numeric DEFAULT true,`created_at` integer);
+CREATE UNIQUE INDEX `idx_api_tokens_name` ON `api_tokens`(`name`);
+CREATE TABLE `clients` (`id` integer PRIMARY KEY AUTOINCREMENT,`email` text NOT NULL,`sub_id` text,`uuid` text,`password` text,`auth` text,`flow` text,`security` text,`reverse` text,`wg_private_key` text,`wg_public_key` text,`wg_allowed_ips` text,`wg_pre_shared_key` text,`wg_keep_alive` integer DEFAULT 0,`secret` text,`ad_tag` text DEFAULT "",`limit_ip` integer,`total_gb` integer,`expiry_time` integer,`enable` numeric DEFAULT true,`tg_id` integer,`group_name` text DEFAULT "",`comment` text,`reset` integer DEFAULT 0,`created_at` integer,`updated_at` integer);
+CREATE INDEX `idx_client_record_group` ON `clients`(`group_name`);
+CREATE INDEX `idx_clients_tg_id` ON `clients`(`tg_id`);
+CREATE INDEX `idx_clients_sub_id` ON `clients`(`sub_id`);
+CREATE UNIQUE INDEX `idx_clients_email` ON `clients`(`email`);
+CREATE TABLE `client_inbounds` (`client_id` integer,`inbound_id` integer,`flow_override` text,`created_at` integer,PRIMARY KEY (`client_id`,`inbound_id`));
+CREATE INDEX `idx_client_inbounds_inbound_id` ON `client_inbounds`(`inbound_id`);
+CREATE INDEX `idx_client_inbounds_client_id` ON `client_inbounds`(`client_id`);
+CREATE TABLE `client_external_links` (`id` integer PRIMARY KEY AUTOINCREMENT,`client_id` integer,`kind` text,`value` text,`remark` text,`sort_index` integer,`created_at` integer);
+CREATE INDEX `idx_client_external_links_client_id` ON `client_external_links`(`client_id`);
+CREATE TABLE `client_groups` (`id` integer PRIMARY KEY AUTOINCREMENT,`name` text NOT NULL,`reset_up` integer DEFAULT 0,`reset_down` integer DEFAULT 0,`created_at` integer,`updated_at` integer);
+CREATE UNIQUE INDEX `idx_client_groups_name` ON `client_groups`(`name`);
+CREATE TABLE `inbound_fallbacks` (`id` integer PRIMARY KEY AUTOINCREMENT,`master_id` integer NOT NULL,`child_id` integer NOT NULL,`name` text,`alpn` text,`path` text,`dest` text,`xver` integer,`sort_order` integer DEFAULT 0);
+CREATE INDEX `idx_inbound_fallbacks_child_id` ON `inbound_fallbacks`(`child_id`);
+CREATE INDEX `idx_inbound_fallbacks_master_id` ON `inbound_fallbacks`(`master_id`);
+CREATE TABLE `hosts` (`id` integer PRIMARY KEY AUTOINCREMENT,`group_id` text,`inbound_id` integer NOT NULL,`sort_order` integer DEFAULT 0,`remark` text,`server_description` text,`is_disabled` numeric DEFAULT false,`is_hidden` numeric DEFAULT false,`tags` text,`address` text,`port` integer DEFAULT 0,`security` text DEFAULT "same",`sni` text,`host_header` text,`path` text,`alpn` text,`fingerprint` text,`override_sni_from_address` numeric,`keep_sni_blank` numeric,`pinned_peer_cert_sha256` text,`verify_peer_cert_by_name` text,`allow_insecure` numeric,`ech_config_list` text,`mux_params` text,`sockopt_params` text,`final_mask` text,`vless_route` text,`exclude_from_sub_types` text,`mihomo_ip_version` text,`mihomo_x25519` numeric,`shuffle_host` numeric,`node_guids` text,`created_at` integer,`updated_at` integer);
+CREATE INDEX `idx_hosts_inbound_id` ON `hosts`(`inbound_id`);
+CREATE INDEX `idx_hosts_group_id` ON `hosts`(`group_id`);
+CREATE TABLE `node_client_traffics` (`id` integer PRIMARY KEY AUTOINCREMENT,`node_id` integer NOT NULL,`email` text NOT NULL,`up` integer,`down` integer);
+CREATE UNIQUE INDEX `idx_node_email` ON `node_client_traffics`(`node_id`,`email`);
+CREATE TABLE `node_client_ips` (`id` integer PRIMARY KEY AUTOINCREMENT,`node_guid` text NOT NULL,`email` text NOT NULL,`ips` text);
+CREATE UNIQUE INDEX `idx_nodeip_guid_email` ON `node_client_ips`(`node_guid`,`email`);
+CREATE TABLE `client_global_traffics` (`id` integer PRIMARY KEY AUTOINCREMENT,`master_guid` text NOT NULL,`email` text NOT NULL,`up` integer,`down` integer,`updated_at` integer);
+CREATE INDEX `idx_client_global_email` ON `client_global_traffics`(`email`);
+CREATE UNIQUE INDEX `idx_master_email` ON `client_global_traffics`(`master_guid`,`email`);
+CREATE TABLE `outbound_subscriptions` (`id` integer PRIMARY KEY AUTOINCREMENT,`remark` text,`url` text,`enabled` numeric DEFAULT true,`allow_private` numeric DEFAULT false,`allow_insecure` numeric DEFAULT false,`tag_prefix` text,`update_interval` integer DEFAULT 600,`priority` integer DEFAULT 0,`prepend` numeric DEFAULT false,`last_updated` integer,`last_error` text,`last_fetched_outbounds` text,`link_identities` text,`created_at` integer,`updated_at` integer);
+
+-- Extra table verifies that future opaque data also survives import.
+CREATE TABLE unknown_future_table (id integer PRIMARY KEY, opaque blob, nullable text);
