@@ -4,7 +4,8 @@
 а не запускает общий `site.yml`. Playbook не меняет DNS, Core и исходный сервер.
 Рабочая ОС кандидата — Ubuntu 24.04 amd64, VPS `hostvds-2`.
 
-Запускать с Linux/WSL controller с Ansible Core и SSH. Inventory содержит ровно
+Рабочий controller запускается на Core с Linux/Ansible/SSH.
+Оператор подключается к новой VPS через `ssh -J root@CORE_IPV4 root@CANDIDATE_IPV4`. Inventory содержит ровно
 по одному узлу в группах `rotation_candidate` и `rotation_source`. Все private
 vars и результаты находятся **вне Git**, каталоги controller должны быть 0700.
 

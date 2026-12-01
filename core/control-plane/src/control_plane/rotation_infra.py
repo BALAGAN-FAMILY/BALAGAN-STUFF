@@ -619,12 +619,33 @@ class InfrastructureBackend:
 
     def provision(self, operation, journal: Journal) -> dict[str, Any]:
         self.source(operation)
+        saved_inputs = journal.root / "terraform/inputs.tfvars.json"
+        if saved_inputs.exists():
+            inputs = read_json(saved_inputs)
+            legacy_core = inputs.get("core_ssh_ipv4")
+            current_core = self.manifest.terraform["inputs"].get("core_ssh_ipv4")
+            if (
+                legacy_core != current_core
+                or not legacy_core
+                or inputs.get("ssh_allowed_cidrs") != [str(legacy_core) + "/32"]
+            ) and not Terraform(self.manifest, journal).verify_state(
+                journal.data.get("candidate", {}).get("id")
+            ):
+                raise InfrastructureError("LEGACY_SSH_ATTEMPT_REQUIRES_CLEANUP")
+        else:
+            inputs = dict(self.manifest.terraform["inputs"])
+            try:
+                core_ip = ipaddress.IPv4Address(inputs["core_ssh_ipv4"])
+                if not core_ip.is_global:
+                    raise ValueError
+            except (KeyError, ValueError, TypeError):
+                raise InfrastructureError("CORE_SSH_IPV4_REQUIRED") from None
+            inputs["ssh_allowed_cidrs"] = [str(core_ip) + "/32"]
         journal.once(
             "test_egress", lambda: self.capture_test_egress(operation, journal)
         )
         network = self.network_inputs(operation, journal)
         selected = journal.data["network"]
-        inputs = dict(self.manifest.terraform["inputs"])
         inputs.update(network, attempt_id=journal.id)
         candidate = journal.once(
             "candidate", lambda: Terraform(self.manifest, journal).provision(inputs)

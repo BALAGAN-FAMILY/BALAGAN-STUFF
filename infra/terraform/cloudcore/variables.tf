@@ -116,15 +116,25 @@ variable "ssh_public_keys" {
 }
 
 variable "ssh_allowed_cidrs" {
-  description = "Непустой набор IPv4 CIDR доступа к TCP 22; без /0."
+  description = "Устаревший input: пустой либо ровно Core/32. Firewall вычисляется из core_ssh_ipv4."
   type        = set(string)
+  default     = []
   nullable    = false
 
   validation {
-    condition = length(var.ssh_allowed_cidrs) > 0 && alltrue([
-      for cidr in var.ssh_allowed_cidrs : can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) > 0, false)
-    ])
-    error_message = "SSH требует непустого набора корректных IPv4 CIDR с prefix > 0."
+    condition     = length(var.ssh_allowed_cidrs) == 0 || var.ssh_allowed_cidrs == toset(["${var.core_ssh_ipv4}/32"])
+    error_message = "SSH разрешён только с одного адреса Core/32; дополнительные источники запрещены."
+  }
+}
+
+variable "core_ssh_ipv4" {
+  description = "Фактический IPv4 Core: единственный источник SSH к новой VPS."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = can(cidrnetmask("${var.core_ssh_ipv4}/32")) && !can(regex("/", var.core_ssh_ipv4))
+    error_message = "core_ssh_ipv4 должен быть одним IPv4 без CIDR или hostname."
   }
 }
 

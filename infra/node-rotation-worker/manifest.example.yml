@@ -28,7 +28,8 @@ terraform:
     image_id: 00000000-0000-0000-0000-000000000001
     image_name: Ubuntu 24.04
     flavor_id: replace-with-verified-hostvds-2-id
-    ssh_allowed_cidrs: [192.0.2.20/32]
+    # Фактический публичный IPv4 Core, не адрес CDN.
+    core_ssh_ipv4: 192.0.2.20
     ssh_public_keys:
       mirox: ssh-ed25519 REPLACE_PUBLIC_KEY_1
       mirox-wsl: ssh-ed25519 REPLACE_PUBLIC_KEY_2

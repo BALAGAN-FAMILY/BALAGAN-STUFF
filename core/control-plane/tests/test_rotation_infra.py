@@ -46,7 +46,7 @@ def manifest(tmp_path):
         },
         terraform={
             "network_discovery": "static",
-            "inputs": {"image_id": "public-image"},
+            "inputs": {"image_id": "public-image", "core_ssh_ipv4": "1.1.1.1"},
             "networks": {
                 "Internet-01": {
                     "network_id": "network",
@@ -656,7 +656,13 @@ def test_provision_requires_owned_native_receipt_and_readiness_order(
         lambda *args: {"file": "private-egress", "sha256": "test-egress-hash"},
     )
     monkeypatch.setattr(
-        Terraform, "provision", lambda *args: {"id": "candidate", "ip": "192.0.2.22"}
+        Terraform,
+        "provision",
+        lambda self, inputs: (
+            {"id": "candidate", "ip": "192.0.2.22"}
+            if inputs["ssh_allowed_cidrs"] == ["1.1.1.1/32"]
+            else pytest.fail("candidate SSH is not restricted to Core")
+        ),
     )
     monkeypatch.setattr(
         backend, "issue_test_certificate", lambda _: calls.append("certificate")
@@ -789,3 +795,78 @@ def test_fixed_host_handoff_preserves_restart_and_forwarding_without_real_comman
     )
     module.main()
     assert calls == [("docker", "container", "ls", "-a", "--format", "{{.Names}}")]
+
+
+@pytest.mark.parametrize(
+    "invalid", [None, "10.0.0.1", "::1", "core.example", "1.1.1.1/32"]
+)
+def test_core_only_ssh_rejects_invalid_core_before_external_calls(
+    manifest, monkeypatch, invalid
+):
+    backend = InfrastructureBackend(manifest)
+    manifest.terraform["inputs"]["core_ssh_ipv4"] = invalid
+    monkeypatch.setattr(
+        backend,
+        "capture_test_egress",
+        lambda *args: pytest.fail("SSH before Core address validation"),
+    )
+    op = operation()
+    with pytest.raises(InfrastructureError, match="CORE_SSH_IPV4_REQUIRED"):
+        backend.provision(op, backend.journal(op.id))
+
+
+def test_resume_keeps_original_tfvars_when_core_policy_changes(manifest, monkeypatch):
+    backend = InfrastructureBackend(manifest)
+    op = operation()
+    journal = backend.journal(op.id)
+    journal.save(network="Internet-01")
+    saved = {
+        "attempt_id": journal.id,
+        "image_id": "old-image",
+        "network_name": "Internet-01",
+        "network_id": "network",
+        "subnet_id": "subnet",
+        "subnet_cidr": None,
+        "ssh_allowed_cidrs": ["192.0.2.1/32", "192.0.2.2/32"],
+    }
+    write_private(journal.root / "terraform/inputs.tfvars.json", saved)
+    state(journal)
+    journal.save(apply_intent=True)
+    monkeypatch.setattr(
+        backend,
+        "capture_test_egress",
+        lambda *args: {"file": "private", "sha256": "hash"},
+    )
+
+    def stop_after_inputs(self, inputs):
+        assert inputs == saved
+        assert "core_ssh_ipv4" not in inputs
+        raise InfrastructureError("TEST_STOP_BEFORE_APPLY")
+
+    monkeypatch.setattr(Terraform, "provision", stop_after_inputs)
+    with pytest.raises(InfrastructureError, match="TEST_STOP_BEFORE_APPLY"):
+        backend.provision(op, journal)
+
+
+def test_unapplied_legacy_attempt_cannot_create_vps_with_old_ssh_policy(
+    manifest, monkeypatch
+):
+    backend = InfrastructureBackend(manifest)
+    op = operation()
+    journal = backend.journal(op.id)
+    write_private(
+        journal.root / "terraform/inputs.tfvars.json",
+        {
+            "attempt_id": journal.id,
+            "ssh_allowed_cidrs": ["192.0.2.1/32"],
+        },
+    )
+    monkeypatch.setattr(
+        backend,
+        "capture_test_egress",
+        lambda *args: pytest.fail("SSH before policy check"),
+    )
+    with pytest.raises(
+        InfrastructureError, match="LEGACY_SSH_ATTEMPT_REQUIRES_CLEANUP"
+    ):
+        backend.provision(op, journal)
