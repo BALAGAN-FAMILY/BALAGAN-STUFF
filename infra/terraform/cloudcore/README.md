@@ -13,7 +13,7 @@ Terraform не управляет DNS, действующей нодой, про
 | `image_id` | string | ID заранее проверенного образа Ubuntu 24.04. |
 | `image_name` | string | Точное имя того же образа, по умолчанию `Ubuntu 24.04`. |
 | `flavor_id` | string | ID `hostvds-2`: 1 vCPU, 2048 MiB RAM, 20 GB локального диска. |
-| `network_name` | string | Выбранная runner сеть, строго `Internet-01`–`Internet-07`. |
+| `network_name` | string | Фактическое имя обнаруженной публичной сети; выбор по UUID. |
 | `network_id` | string | ID выбранной сети из проверенного OpenStack mapping. |
 | `subnet_id` | string | ID её IPv4 subnet. |
 | `subnet_cidr` | string/null | Опциональный ожидаемый IPv4 CIDR subnet; по умолчанию читается из OpenStack. |
@@ -170,3 +170,8 @@ Mirror/CLI config находятся вне репозитория и не ну�
 [flavor](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/3.4.0/docs/data-sources/compute_flavor_v2),
 [subnet](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/3.4.0/docs/data-sources/networking_subnet_v2),
 [mock tests](https://developer.hashicorp.com/terraform/language/tests/mocking).
+
+Выбор сети выполняет worker через актуальный Neutron inventory (ADR 0033).
+Terraform выбирает network по UUID, фильтрует external/ACTIVE и сверяет имя и
+подсеть. Названия Internet-08, Internet-19 и Unlisted-Internet-08 разрешены.
+Для существующей попытки используются исходные tfvars и копия модуля.

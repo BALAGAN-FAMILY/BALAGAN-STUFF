@@ -9,7 +9,7 @@ infra/node-rotation-worker/Dockerfile .`. Entrypoint —
 Уведомления получает бот из durable outbox; worker Telegram не вызывает.
 
 `manifest.example.yml` — полный пример bootstrap. Заполнить verified image,
-flavor/network/subnet IDs, четыре публичных SSH-ключа и **фактические** три Core
+flavor IDs, четыре публичных SSH-ключа и **фактические** три Core
 instance IDs из source descriptors. Только manifest задаёт SSH hosts, контейнеры,
 playbooks и cloud inputs; вход API не содержит исполняемых параметров.
 Private SSH key, manifest и environment-файл
@@ -119,3 +119,12 @@ Rehearsal: tests/e2e/rotation_worker_rehearsal.py --manifest PRIVATE_MANIFEST
 worker --once дважды, helper --mode reject, worker --once, helper --mode verify.
 URL БД и synthetic Fernet key передаются через worker environment. Verify проверяет
 rejected, освобождённый slot, destroyed state, удаление DNS и test secrets.
+
+По умолчанию terraform.network_discovery=all_public: networks/subnets читаются
+из OpenStack API для OS_REGION_NAME и OS_INTERFACE (по умолчанию public).
+Используются password/v3password либо v3applicationcredential, стандартные OS_*
+и проверка TLS (OS_CACERT поддержан, OS_INSECURE запрещён). Ручной networks mapping
+не ограничивает этот режим. Для rehearsal явно задать network_discovery: static
+и networks mapping. В all_public подходят ACTIVE external сети с одной
+публичной IPv4 subnet и allocation pool, независимо от имени. UUID и CIDR
+выбранной сети сохраняются до Terraform apply.

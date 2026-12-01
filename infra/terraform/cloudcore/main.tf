@@ -96,12 +96,15 @@ data "openstack_images_image_v2" "selected" {
 }
 
 data "openstack_networking_network_v2" "selected" {
-  name = var.network_name
+  network_id = var.network_id
+  name       = var.network_name
+  external   = true
+  status     = "ACTIVE"
 
   lifecycle {
     postcondition {
       condition     = self.id == var.network_id && self.name == var.network_name
-      error_message = "network_id не совпадает с выбранной Internet-01–Internet-07."
+      error_message = "network_id и имя не совпадают с обнаруженной публичной сетью."
     }
   }
 }

@@ -178,12 +178,26 @@ run "reject_unsafe_attempt_path" {
   expect_failures = [var.attempt_id]
 }
 
-run "reject_unlisted_network" {
+run "reject_multiline_network_name" {
   command = plan
   variables {
-    network_name = "Internet-08"
+    network_name = "Internet-08\nother"
   }
   expect_failures = [var.network_name]
+}
+
+run "accept_network_beyond_old_pool" {
+  command = plan
+  variables {
+    network_name = "Unlisted-Internet-08"
+  }
+  override_data {
+    target = data.openstack_networking_network_v2.selected
+    values = {
+      id   = "22222222-2222-4222-8222-222222222222"
+      name = "Unlisted-Internet-08"
+    }
+  }
 }
 
 run "reject_network_mapping_mismatch" {
