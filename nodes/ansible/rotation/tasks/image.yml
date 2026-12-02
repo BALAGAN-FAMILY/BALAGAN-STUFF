@@ -44,4 +44,35 @@
   ansible.builtin.command:
     argv: [docker, pull, "{{ rotation_image.value.ref }}"]
   changed_when: true
-  when: rotation_image.value.context_archive is not defined
+  when:
+    - rotation_image.value.context_archive is not defined
+    - rotation_registry_config_file | default('') | length == 0
+
+- name: Pull private image with temporary registry credentials
+  when:
+    - rotation_image.value.context_archive is not defined
+    - rotation_registry_config_file | default('') | length > 0
+  block:
+    - name: Create private temporary Docker configuration directory
+      ansible.builtin.file:
+        path: "{{ rotation_work_dir }}/registry-credentials"
+        state: directory
+        mode: "0700"
+
+    - name: Copy controller registry configuration without logging credentials
+      ansible.builtin.copy:
+        src: "{{ rotation_registry_config_file }}"
+        dest: "{{ rotation_work_dir }}/registry-credentials/config.json"
+        mode: "0600"
+      no_log: true
+
+    - name: Download exact private agent digest
+      ansible.builtin.command:
+        argv: [docker, --config, "{{ rotation_work_dir }}/registry-credentials", pull, "{{ rotation_image.value.ref }}"]
+      changed_when: true
+      no_log: true
+  always:
+    - name: Remove temporary registry credentials on success or failure
+      ansible.builtin.file:
+        path: "{{ rotation_work_dir }}/registry-credentials"
+        state: absent

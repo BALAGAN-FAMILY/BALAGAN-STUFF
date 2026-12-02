@@ -43,6 +43,8 @@ cloudflare:
 ansible:
   ssh_private_key: /run/rotation/id_ed25519
   vars:
+    # Приватный Docker config.json с доступом к GHCR только на чтение.
+    rotation_registry_config_file: /run/rotation/ghcr.json
     rotation_test:
       egress_balancer_tag: Helsinki-most
       core_url: https://core.example.invalid

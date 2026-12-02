@@ -150,3 +150,13 @@ core_ssh_ipv4 (фактический глобальный IPv4 Core, не ад�
 арендой он проверяется, SSH ingress вычисляется как ровно Core/32. Оператор
 подключается `ssh -J root@CORE_IPV4 root@CANDIDATE_IPV4`; свои приватные ключи
 на Core копировать не нужно. При недоступном Core остаётся консоль OpenStack.
+
+Для приватных образов задать ansible.vars.rotation_registry_config_file —
+приватный Docker config.json только с read-only GHCR credentials. Ansible
+передаёт его через SSH в отдельный каталог 0700, скачивает точный digest и
+удаляет каталог в always, включая ошибку pull. Токен не попадает в argv или
+логи. Рабочий /root/.docker/config.json кандидата не изменяется.
+
+На Core файл конфигурации registry должен иметь права 0600 и быть доступен
+worker только через приватный read-only mount /run/rotation. Копировать
+следует только credentials ghcr.io, без доступов к другим registry.
