@@ -17,6 +17,49 @@
       - node_web_certificate.stat.exists
     fail_msg: Run 02-certbot.yml before 03-nginx.yml.
 
+- name: Validate Nginx connection capacity
+  ansible.builtin.assert:
+    that:
+      - node_nginx_worker_connections | int >= 1024
+      - node_nginx_worker_rlimit_nofile | int >= node_nginx_worker_connections | int
+    fail_msg: Nginx file-descriptor limit must cover the configured worker connections.
+
+- name: Set Nginx worker file-descriptor limit
+  ansible.builtin.lineinfile:
+    path: /etc/nginx/nginx.conf
+    regexp: '^\s*worker_rlimit_nofile\s+'
+    line: 'worker_rlimit_nofile {{ node_nginx_worker_rlimit_nofile }};'
+    insertafter: '^\s*worker_processes\s+'
+  notify: Reload node website
+
+- name: Set Nginx worker connection capacity
+  ansible.builtin.lineinfile:
+    path: /etc/nginx/nginx.conf
+    regexp: '^\s*worker_connections\s+'
+    line: '        worker_connections {{ node_nginx_worker_connections }};'
+  notify: Reload node website
+
+- name: Create Nginx systemd drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/nginx.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install Nginx file-descriptor limit
+  ansible.builtin.template:
+    src: nginx-nofile.conf.j2
+    dest: /etc/systemd/system/nginx.service.d/limits.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload node website
+
+- name: Reload systemd unit files
+  ansible.builtin.systemd:
+    daemon_reload: true
+
 - name: Create placeholder website root
   ansible.builtin.file:
     path: "{{ node_web_root }}"

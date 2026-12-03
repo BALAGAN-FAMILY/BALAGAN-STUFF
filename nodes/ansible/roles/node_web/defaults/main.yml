@@ -6,3 +6,5 @@ node_web_title: BALAGAN
 node_web_install_placeholder: false
 node_xui_public_port: 2053
 node_xui_internal_port: 2054
+node_nginx_worker_connections: 8192
+node_nginx_worker_rlimit_nofile: 32768

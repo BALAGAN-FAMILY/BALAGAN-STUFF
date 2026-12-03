@@ -27,6 +27,16 @@ TCP+REALITY — `10443/tcp`, Hysteria2 TLS — `5443/udp`, Trojan gRPC TLS —
 `6443/tcp`. Внутренний HTTP x-ui доступен только на
 `127.0.0.1:2054`; CDN-профиль по умолчанию выключен.
 
+Роль `node_web` задаёт для Nginx `worker_connections: 8192` и
+`worker_rlimit_nofile`/systemd `LimitNOFILE: 32768`. Это общий предел
+одновременных соединений процесса, а не лимит на IP и не резервирует RAM или
+CPU. Он нужен потому, что TLS-маршрутизация через Nginx создаёт дополнительные
+локальные соединения к Xray. Предел на IP для `443/tcp` не применяется: CDN
+может объединять множество пользователей за одним edge IP. Значения можно
+переопределить приватными vars `node_nginx_worker_connections` и
+`node_nginx_worker_rlimit_nofile`; для нового systemd-предела нужен следующий
+контролируемый запуск Nginx.
+
 Все пять пользовательских профилей описываются в приватном `node.yml` и
 идемпотентно создаются ролью `xui_inbounds`. Для Hysteria2 роль генерирует и
 сохраняет salamander password в закрытом state-файле, а для Trojan — стабильное
