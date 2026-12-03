@@ -10,7 +10,7 @@ from control_plane import node_rotations as operations
 from control_plane import rotation_runtime as runtime
 from control_plane.crypto import ConfigCipher
 from control_plane.models import Node, NodeRotation, utcnow
-from control_plane.rotation_infra import InfrastructureError, Journal
+from control_plane.rotation_infra import CloudflareDNS, InfrastructureError, Journal
 
 from .helpers import TEST_FERNET_KEY
 
@@ -101,6 +101,8 @@ class Backend:
         backend = self
 
         class DNS:
+            matches = staticmethod(CloudflareDNS.matches)
+
             def lookup(self, name):
                 backend.external("dns_lookup")
                 return backend.dns_record
@@ -425,3 +427,92 @@ def test_public_health_is_required_after_switch_before_activation_and_cleanup(
             < calls.index("activate_source")
             < calls.index("cleanup_test")
         )
+
+
+def failed_finalization(runner, operation_id):
+    approved(runner, operation_id)
+    runner.checkpoint(runner.load(operation_id), migration_applied_at=utcnow())
+    runner.transition(runner.load(operation_id), "switched")
+    switched = runner.load(operation_id)
+    runner.backend.dns_record.update(
+        content=switched.candidate_ip, comment="balagan-rotation:" + str(operation_id)
+    )
+    runner.backend.journal(operation_id).save(
+        production_dns_after=dict(runner.backend.dns_record),
+        candidate_started_after=utcnow().isoformat(),
+    )
+    runner.transition(switched, "failed", failure_code="DRAIN_FAILED")
+    return switched.switched_at, switched.retirement_at
+
+
+def test_retry_finalization_keeps_original_deadlines_and_never_reimports(
+    runner, operation_id, monkeypatch
+):
+    before = failed_finalization(runner, operation_id)
+    monkeypatch.setattr(runner, "database_step", lambda *args, **kwargs: True)
+    runner.backend.calls.clear()
+    runner.retry_finalization(operation_id)
+    operation = runner.load(operation_id)
+    assert operation.stage == "switched"
+    assert (operation.switched_at, operation.retirement_at) == before
+    assert operation.failure_code is None and operation.failed_stage is None
+    runner.retry_finalization(operation_id)
+    runner.run_once()
+    assert runner.load(operation_id).stage == "waiting_retirement"
+    runner.retry_finalization(operation_id)
+    assert not {"provision", "freeze", "capture", "promote", "dns_switch"}.intersection(
+        runner.backend.calls
+    )
+    assert runner.backend.calls.count("verify-public") == 1
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "before_dns",
+        "dns_changed",
+        "restored",
+        "no_receipt",
+        "offline",
+        "no_approval",
+        "retired",
+    ],
+)
+def test_retry_finalization_rejects_unproven_or_rolled_back_state(
+    runner, operation_id, monkeypatch, invalid
+):
+    before = failed_finalization(runner, operation_id)
+    monkeypatch.setattr(
+        runner, "database_step", lambda *args, **kwargs: invalid != "offline"
+    )
+    journal = runner.backend.journal(operation_id)
+    if invalid == "dns_changed":
+        runner.backend.dns_record["content"] = "192.0.2.99"
+    elif invalid == "restored":
+        journal.save(source_restored=True)
+    elif invalid == "no_receipt":
+        journal.save(production_dns_after=None)
+    else:
+        with runner.sessions() as session:
+            op = session.get(NodeRotation, operation_id)
+            if invalid == "before_dns":
+                op.failed_stage = "migrating"
+            elif invalid == "no_approval":
+                op.approved_by = None
+            elif invalid == "retired":
+                op.old_retired_at = utcnow()
+            session.commit()
+    with pytest.raises(InfrastructureError):
+        runner.retry_finalization(operation_id)
+    operation = runner.load(operation_id)
+    assert operation.stage == "failed"
+    assert (operation.switched_at, operation.retirement_at) == before
+
+
+def test_transition_cannot_resume_pre_switch_failure(runner, operation_id):
+    approved(runner, operation_id)
+    runner.transition(
+        runner.load(operation_id), "failed", failure_code="CAPTURE_FAILED"
+    )
+    with pytest.raises(runtime.InvalidTransition):
+        runner.transition(runner.load(operation_id), "switched")
