@@ -34,6 +34,21 @@ class FakeCoreGate:
         pass
 
 
+def test_command_records_output_only_in_private_operation_file(tmp_path):
+    log = tmp_path / "logs" / "promote.json"
+    with pytest.raises(InfrastructureError, match="^EXTERNAL_COMMAND_FAILED$"):
+        command(
+            [sys.executable, "-c", "print('private-diagnostic'); raise SystemExit(3)"],
+            cwd=tmp_path,
+            output_file=log,
+        )
+    assert read_json(log)["stdout"].strip() == "private-diagnostic"
+    assert read_json(log)["returncode"] == 3
+    if os.name != "nt":
+        assert log.stat().st_mode & 0o777 == 0o600
+        assert log.parent.stat().st_mode & 0o777 == 0o700
+
+
 @pytest.fixture
 def manifest(tmp_path):
     module = tmp_path / "repo/infra/terraform/cloudcore"

@@ -68,10 +68,26 @@
         enabled: true
       loop: [x-ui, nginx]
 
+    - name: Separate candidate health from the still unchanged public DNS
+      ansible.builtin.command:
+        argv: [python3, "{{ rotation_work_dir }}/scripts/runtime.py", local-health-config, --request, "{{ rotation_work_dir }}/request.json"]
+      changed_when: true
+      no_log: true
+
     - name: Start three selected adapters and exactly one preserved Node Agent
       ansible.builtin.command:
         argv: [docker, compose, -p, balagan-rotation, -f, "{{ rotation_work_dir }}/compose.yml", up, -d, --remove-orphans]
       changed_when: true
+
+    - name: Verify actual local Xray listeners and CDN response before DNS
+      ansible.builtin.command:
+        argv: [python3, "{{ rotation_work_dir }}/scripts/runtime.py", probe-local, --request, "{{ rotation_work_dir }}/request.json"]
+      changed_when: false
+      register: rotation_local_xray_health
+      until: rotation_local_xray_health.rc == 0
+      retries: 30
+      delay: 2
+      no_log: true
 
     - name: Verify each loopback production adapter
       ansible.builtin.uri:

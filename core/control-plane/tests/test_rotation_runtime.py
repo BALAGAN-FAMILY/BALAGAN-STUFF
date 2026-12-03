@@ -297,3 +297,131 @@ def test_migration_waits_have_durable_timeout(runner, operation_id):
     )
     with pytest.raises(InfrastructureError, match="MIGRATION_CAPABILITIES_TIMEOUT"):
         runner.wait_for_migration(journal, "capabilities")
+
+
+def approved(runner, operation_id):
+    runner.run_once()
+    runner.run_once()
+    with runner.sessions() as session:
+        operations.approve_operation(session, operation_id, 123)
+
+
+def test_pre_dns_failure_restores_source_automatically_and_retains_candidate(
+    runner, operation_id, monkeypatch
+):
+    approved(runner, operation_id)
+    calls = runner.backend.calls
+
+    def database_step(name, *args, **kwargs):
+        calls.append(name)
+        return True
+
+    def playbook(operation, journal, name):
+        calls.append(name)
+        if name == "promote":
+            raise InfrastructureError("EXTERNAL_COMMAND_FAILED")
+        return True
+
+    monkeypatch.setattr(runner, "database_step", database_step)
+    monkeypatch.setattr(runner.backend, "playbook", playbook)
+    runner.run_once()
+    failed = runner.load(operation_id)
+    assert failed.stage == "failed"
+    assert failed.failure_code == "EXTERNAL_COMMAND_FAILED"
+    assert failed.runtime_state["pre_switch_restore_pending"] is False
+    assert (
+        calls.index("stop_candidate")
+        < calls.index("restore_rotation_node")
+        < calls.index("restore_source")
+    )
+    assert "dns_switch" not in calls
+    assert "cleanup_candidate" not in calls
+    assert runner.run_once() == 0
+
+
+def test_source_restoration_retries_durably_after_worker_restart(
+    runner, operation_id, monkeypatch
+):
+    approved(runner, operation_id)
+    journal = runner.backend.journal(operation_id)
+    journal.save(freeze_intent=True)
+    runner.transition(
+        runner.load(operation_id),
+        "failed",
+        failure_code="PROMOTE_FAILED",
+        runtime_state={"pre_switch_restore_pending": True},
+    )
+    original = runner.backend.ssh_action
+
+    def fail(operation, journal, action):
+        if action == "restore_source":
+            raise InfrastructureError("SSH_UNAVAILABLE")
+        return original(operation, journal, action)
+
+    monkeypatch.setattr(runner.backend, "ssh_action", fail)
+    runner.run_once()
+    assert runner.load(operation_id).runtime_state["pre_switch_restore_pending"] is True
+    assert runner.run_once() == 0
+    runner.checkpoint(
+        runner.load(operation_id), next_attempt_at=utcnow() - timedelta(seconds=1)
+    )
+    monkeypatch.setattr(runner.backend, "ssh_action", original)
+    reopened = runtime.RotationRunner(runner.engine, runner.backend, runner.cipher)
+    reopened.run_once()
+    assert (
+        reopened.load(operation_id).runtime_state["pre_switch_restore_pending"] is False
+    )
+    assert runner.backend.calls.count("stop_candidate") == 1
+
+
+@pytest.mark.parametrize("dns_intent", [True, False])
+def test_automatic_restore_never_overrides_changed_or_uncertain_dns(
+    runner, operation_id, dns_intent
+):
+    approved(runner, operation_id)
+    journal = runner.backend.journal(operation_id)
+    journal.save(freeze_intent=True, dns_switch_intent=dns_intent)
+    if not dns_intent:
+        runner.backend.dns_record["content"] = "192.0.2.99"
+    runner.transition(
+        runner.load(operation_id),
+        "failed",
+        failure_code="FAILED",
+        runtime_state={"pre_switch_restore_pending": True},
+    )
+    runner.run_once()
+    assert "restore_source" not in runner.backend.calls
+    assert "stop_candidate" not in runner.backend.calls
+    assert runner.load(operation_id).runtime_state["pre_switch_restore_pending"] is True
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_public_health_is_required_after_switch_before_activation_and_cleanup(
+    runner, operation_id, monkeypatch, failure
+):
+    approved(runner, operation_id)
+    runner.transition(runner.load(operation_id), "switched")
+    calls = runner.backend.calls
+
+    def playbook(operation, journal, name):
+        calls.append(name)
+        if failure:
+            raise InfrastructureError("PUBLIC_CDN_FAILED")
+        return True
+
+    monkeypatch.setattr(runner.backend, "playbook", playbook)
+    runner.run_once()
+    assert calls.index("drain") < calls.index("verify-public")
+    if failure:
+        assert runner.load(operation_id).stage == "failed"
+        assert "cleanup_test" not in calls
+        assert "activate_source" not in calls
+        assert "restore_source" not in calls
+        assert "retire" not in calls
+    else:
+        assert runner.load(operation_id).stage == "waiting_retirement"
+        assert (
+            calls.index("verify-public")
+            < calls.index("activate_source")
+            < calls.index("cleanup_test")
+        )

@@ -157,9 +157,15 @@ class RotationManifest:
 
 
 def command(
-    arguments: list[str], *, cwd: Path, env=None, stdin=None, timeout: int = 1800
+    arguments: list[str],
+    *,
+    cwd: Path,
+    env=None,
+    stdin=None,
+    timeout: int = 1800,
+    output_file: Path | None = None,
 ) -> str:
-    # No subprocess output is ever logged: Terraform/Ansible/SSH can print tokens.
+    # Keep subprocess output out of process logs/errors; tools can print tokens.
     try:
         result = subprocess.run(  # noqa: S603
             arguments,
@@ -173,6 +179,15 @@ def command(
         )
     except (OSError, subprocess.TimeoutExpired):
         raise InfrastructureError("EXECUTION_INTERRUPTED") from None
+    if output_file is not None:
+        write_private(
+            output_file,
+            {
+                "returncode": result.returncode,
+                "stdout": result.stdout,
+                "stderr": result.stderr,
+            },
+        )
     if result.returncode:
         raise InfrastructureError("EXTERNAL_COMMAND_FAILED")
     return result.stdout
@@ -924,7 +939,13 @@ class InfrastructureBackend:
                     time.sleep(3)
 
     def playbook(self, operation, journal: Journal, name: str) -> bool:
-        if name not in {"bootstrap", "capture", "promote", "cleanup-test"}:
+        if name not in {
+            "bootstrap",
+            "capture",
+            "promote",
+            "verify-public",
+            "cleanup-test",
+        }:
             raise InfrastructureError("PLAYBOOK_NOT_ALLOWLISTED")
         source = self.source(operation)
         candidate = journal.data["candidate"]
@@ -1005,6 +1026,7 @@ class InfrastructureBackend:
             ],
             cwd=self.manifest.repository,
             env=env,
+            output_file=journal.root / "logs" / (name + ".json"),
         )
         return True
 

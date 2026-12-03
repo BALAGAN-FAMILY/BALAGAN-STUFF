@@ -8,11 +8,11 @@ import logging
 import signal
 import threading
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.engine import Engine
 
 from . import node_rotations as operations
@@ -102,7 +102,15 @@ class RotationRunner:
                 session.execute(
                     select(NodeRotation.id, NodeRotation.target_node_id)
                     .where(
-                        NodeRotation.stage.in_(RUNNABLE),
+                        or_(
+                            NodeRotation.stage.in_(RUNNABLE),
+                            and_(
+                                NodeRotation.stage == "failed",
+                                NodeRotation.runtime_state["pre_switch_restore_pending"]
+                                .as_boolean()
+                                .is_(True),
+                            ),
+                        ),
                         (NodeRotation.next_attempt_at.is_(None))
                         | (NodeRotation.next_attempt_at <= utcnow()),
                     )
@@ -116,6 +124,10 @@ class RotationRunner:
                 if not acquired:
                     continue
                 operation = self.load(operation_id)
+                if operation.stage == "failed":
+                    self.restore_failed_source(operation)
+                    count += 1
+                    continue
                 if operation.stage not in RUNNABLE:
                     continue
                 try:
@@ -174,9 +186,61 @@ class RotationRunner:
                         except InfrastructureError:
                             code = "DNS_OUTCOME_UNCERTAIN_RETAINED"
                     if current.stage in RUNNABLE:
-                        self.transition(current, "failed", failure_code=code)
+                        restore_pending = (
+                            current.stage == "migrating"
+                            and bool(journal.data.get("freeze_intent"))
+                            and not journal.data.get("dns_switch_intent")
+                        )
+                        self.transition(
+                            current,
+                            "failed",
+                            failure_code=code,
+                            runtime_state={
+                                "pre_switch_restore_pending": restore_pending
+                            },
+                        )
+                        if restore_pending:
+                            self.restore_failed_source(self.load(operation_id))
                 count += 1
         return count
+
+    def restore_failed_source(self, operation: NodeRotation) -> None:
+        journal = self.backend.journal(operation.id)
+        try:
+            if operation.switched_at or journal.data.get("dns_switch_intent"):
+                raise InfrastructureError("DNS_OUTCOME_UNCERTAIN_RETAINED")
+            source = self.backend.source(operation)
+            record = self.backend.dns().lookup(source["dns_name"])
+            if (
+                not record
+                or record.get("type") != "A"
+                or record.get("proxied") is not False
+                or record.get("content") != operation.old_server_ip
+            ):
+                raise InfrastructureError("SOURCE_RESTORE_DNS_MISMATCH")
+            journal.once(
+                "candidate_stopped",
+                lambda: self.backend.ssh_action(operation, journal, "stop_candidate"),
+            )
+            # Restore Core before reopening the old agent's command channel.
+            self.database_step("restore_rotation_node", operation)
+            journal.once(
+                "source_restored",
+                lambda: self.backend.ssh_action(operation, journal, "restore_source"),
+            )
+            self.checkpoint(
+                self.load(operation.id),
+                runtime_state={"pre_switch_restore_pending": False},
+                next_attempt_at=None,
+            )
+        except Exception:
+            logger.error(
+                "rotation operation=%s source restoration pending", operation.id
+            )
+            self.checkpoint(
+                self.load(operation.id),
+                next_attempt_at=utcnow() + timedelta(seconds=30),
+            )
 
     def advance(self, operation: NodeRotation) -> None:
         source = self.backend.source(operation)
@@ -208,11 +272,15 @@ class RotationRunner:
         elif operation.stage == "migrating":
             self.migrate(operation, journal)
         elif operation.stage == "switched":
-            self.backend.activate_source(operation, journal)
             journal.once(
                 "source_draining",
                 lambda: self.backend.ssh_action(operation, journal, "drain"),
             )
+            journal.once(
+                "public_health_verified",
+                lambda: self.backend.playbook(operation, journal, "verify-public"),
+            )
+            self.backend.activate_source(operation, journal)
             self.backend.cleanup_test(operation, journal)
             self.transition(
                 operation, "waiting_retirement", test_cleanup_completed_at=utcnow()
@@ -307,7 +375,6 @@ class RotationRunner:
         )
         # Persist actual switch before restarting source/drain cleanup can fail.
         self.transition(operation, "switched")
-        self.backend.activate_source(operation, journal)
         journal.once(
             "source_draining",
             lambda: self.backend.ssh_action(operation, journal, "drain"),
