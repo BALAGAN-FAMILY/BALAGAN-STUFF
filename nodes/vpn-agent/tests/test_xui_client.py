@@ -155,7 +155,9 @@ def test_add_client_sends_expected_payload(client, requests_mock):
     ("protocol", "credential_key"),
     [("trojan", "password"), ("hysteria", "auth")],
 )
-def test_add_client_uses_protocol_credential(client, requests_mock, protocol, credential_key):
+def test_add_client_uses_protocol_credential(
+    client, requests_mock, protocol, credential_key
+):
     requests_mock.post(_url("/panel/api/inbounds/addClient"), json={"success": True})
     client.add_client(5, "uuid-1", protocol=protocol)
 
@@ -165,7 +167,9 @@ def test_add_client_uses_protocol_credential(client, requests_mock, protocol, cr
 
 
 @pytest.mark.parametrize("credential_key", ["auth", "password"])
-def test_find_client_supports_non_vless_credentials(client, requests_mock, credential_key):
+def test_find_client_supports_non_vless_credentials(
+    client, requests_mock, credential_key
+):
     settings = json.dumps({"clients": [{credential_key: "uuid-1", "email": "u1"}]})
     requests_mock.get(
         _url("/panel/api/inbounds/get/5"),
@@ -224,17 +228,51 @@ def test_set_client_enabled_missing_client_raises(client, requests_mock):
         client.set_client_enabled(5, "ghost-uuid", True)
 
 
-def test_set_client_enabled_falls_back_to_global_clients_api(
-    client, requests_mock
+@pytest.mark.parametrize("settings", [{"clients": []}, '{"clients": []}'])
+def test_disable_absent_client_is_read_only_success(client, requests_mock, settings):
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={"success": True, "obj": {"id": 5, "settings": settings}},
+    )
+    for _ in range(2):
+        assert client.set_client_enabled(5, "ghost-uuid", False) == {
+            "success": True,
+            "already_absent": True,
+        }
+    assert all(r.method == "GET" for r in requests_mock.request_history)
+
+
+@pytest.mark.parametrize("status", [404, 500])
+def test_disable_never_hides_inbound_api_errors(client, requests_mock, status):
+    requests_mock.get(_url("/panel/api/inbounds/get/5"), status_code=status)
+    with pytest.raises(XUIAPIError):
+        client.set_client_enabled(5, "ghost-uuid", False)
+    assert requests_mock.call_count == 1
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [None, "broken json", {}, "{}", [], {"clients": None}, {"clients": [None]}],
+)
+def test_disable_never_treats_invalid_client_list_as_absence(
+    client, requests_mock, settings
 ):
+    requests_mock.get(
+        _url("/panel/api/inbounds/get/5"),
+        json={"success": True, "obj": {"id": 5, "settings": settings}},
+    )
+    with pytest.raises(XUIAPIError):
+        client.set_client_enabled(5, "ghost-uuid", False)
+    assert requests_mock.call_count == 1
+
+
+def test_set_client_enabled_falls_back_to_global_clients_api(client, requests_mock):
     settings = {"clients": [{"id": "uuid-1", "email": "u1", "enable": True}]}
     requests_mock.get(
         _url("/panel/api/inbounds/get/5"),
         json={"success": True, "obj": {"id": 5, "settings": settings}},
     )
-    requests_mock.post(
-        _url("/panel/api/inbounds/updateClient/uuid-1"), status_code=404
-    )
+    requests_mock.post(_url("/panel/api/inbounds/updateClient/uuid-1"), status_code=404)
     requests_mock.post(
         _url("/panel/api/clients/update/u1?inboundIds=5"), json={"success": True}
     )
@@ -252,9 +290,7 @@ def test_delete_client(client, requests_mock):
             "obj": {
                 "id": 5,
                 "settings": {
-                    "clients": [
-                        {"id": "uuid-1", "email": "user one", "enable": True}
-                    ]
+                    "clients": [{"id": "uuid-1", "email": "user one", "enable": True}]
                 },
             },
         },
@@ -279,23 +315,17 @@ def test_delete_client_removes_orphan_after_last_detach(client, requests_mock):
             "obj": {
                 "id": 5,
                 "settings": {
-                    "clients": [
-                        {"id": "uuid-1", "email": "u1", "enable": True}
-                    ]
+                    "clients": [{"id": "uuid-1", "email": "u1", "enable": True}]
                 },
             },
         },
     )
-    requests_mock.post(
-        _url("/panel/api/clients/u1/detach"), json={"success": True}
-    )
+    requests_mock.post(_url("/panel/api/clients/u1/detach"), json={"success": True})
     requests_mock.get(
         _url("/panel/api/clients/get/u1"),
         json={"success": True, "obj": {"inboundIds": []}},
     )
-    requests_mock.post(
-        _url("/panel/api/clients/del/u1"), json={"success": True}
-    )
+    requests_mock.post(_url("/panel/api/clients/del/u1"), json={"success": True})
 
     client.delete_client(5, "uuid-1")
 
@@ -310,16 +340,12 @@ def test_delete_client_falls_back_to_global_clients_api(client, requests_mock):
             "obj": {
                 "id": 5,
                 "settings": {
-                    "clients": [
-                        {"id": "uuid-1", "email": "user one", "enable": True}
-                    ]
+                    "clients": [{"id": "uuid-1", "email": "user one", "enable": True}]
                 },
             },
         },
     )
-    requests_mock.post(
-        _url("/panel/api/clients/user%20one/detach"), status_code=404
-    )
+    requests_mock.post(_url("/panel/api/clients/user%20one/detach"), status_code=404)
     requests_mock.post(
         _url("/panel/api/clients/del/user%20one"), json={"success": True}
     )
