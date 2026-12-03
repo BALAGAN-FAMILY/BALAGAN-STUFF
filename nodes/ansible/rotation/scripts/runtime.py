@@ -393,6 +393,80 @@ def promote(plan, host_root=Path('/')):
                           'imported_at': int(time.time()), 'node_container': 'balagan-rotation-node-agent'})
 
 
+def local_health_config(plan, host_root=Path('/')):
+    work = Path(plan['work_dir'])
+    saved = work / 'public-probes.json'
+    if saved.exists():
+        probes = json.loads(saved.read_text())
+    else:
+        probes = {}
+        for profile in plan['profiles']:
+            path = Path(host_root) / 'etc/vpn-agents' / profile['service'] / 'inbound.yml'
+            inbound = yaml.safe_load(path.read_text())['inbound']
+            if 'public_probe' in inbound:
+                probes[profile['service']] = inbound['public_probe']
+        # Retry must not forget the original probe after changing mounted config.
+        private_json(saved, probes)
+    for service in probes:
+        if service not in {p['service'] for p in plan['profiles']}:
+            raise IntegrityError('PUBLIC_PROBE_OWNER_MISMATCH')
+        path = Path(host_root) / 'etc/vpn-agents' / service / 'inbound.yml'
+        document = yaml.safe_load(path.read_text())
+        document['inbound'].pop('public_probe', None)
+        write_yaml(path, document)
+
+
+def restore_public_health(plan, host_root=Path('/')):
+    probes = json.loads((Path(plan['work_dir']) / 'public-probes.json').read_text())
+    for service, probe in probes.items():
+        if service not in {p['service'] for p in plan['profiles']}:
+            raise IntegrityError('PUBLIC_PROBE_OWNER_MISMATCH')
+        path = Path(host_root) / 'etc/vpn-agents' / service / 'inbound.yml'
+        document = yaml.safe_load(path.read_text())
+        document['inbound']['public_probe'] = probe
+        write_yaml(path, document)
+
+
+def probe_local(plan, host_root=Path('/')):
+    import socket
+    from urllib.error import HTTPError
+
+    probes = json.loads((Path(plan['work_dir']) / 'public-probes.json').read_text())
+    for profile in plan['profiles']:
+        path = Path(host_root) / 'etc/vpn-agents' / profile['service'] / 'inbound.yml'
+        inbound = yaml.safe_load(path.read_text())['inbound']
+        host, port = inbound['listen']['host'], inbound['listen']['port']
+        if host != '127.0.0.1' or isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+            raise IntegrityError('LOCAL_PROBE_NOT_LOOPBACK')
+        with socket.create_connection((host, port), timeout=5):
+            pass
+        probe = probes.get(profile['service'])
+        if probe is None:
+            continue
+        original = urlsplit(probe['url'])
+        if original.scheme != 'https' or not original.hostname or original.username or original.password:
+            raise IntegrityError('PUBLIC_PROBE_INVALID')
+        target = 'http://127.0.0.1:' + str(port) + (original.path or '/')
+        if original.query:
+            target += '?' + original.query
+        request = urllib.request.Request(target, headers={
+            'Host': original.netloc, 'Cache-Control': 'no-cache',
+            'User-Agent': 'balagan-rotation-local-health/1'})
+
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        try:
+            response = opener.open(request, timeout=5)
+        except HTTPError as error:
+            response = error
+        with response:
+            if response.code != probe.get('expected_status', 404):
+                raise IntegrityError('LOCAL_CDN_PROBE_STATUS_MISMATCH')
+
+
 def receipt(plan):
     work = Path(plan['work_dir'])
     result = json.loads((work / 'imported.json').read_text())
@@ -422,7 +496,7 @@ def cleanup(plan):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=['bootstrap', 'subscription', 'prepare', 'promote', 'receipt', 'cleanup'])
+    parser.add_argument('action', choices=['bootstrap', 'subscription', 'prepare', 'promote', 'local-health-config', 'restore-public-health', 'probe-local', 'receipt', 'cleanup'])
     parser.add_argument('--request', type=Path, required=True)
     args = parser.parse_args()
     plan = json.loads(args.request.read_text())
@@ -432,7 +506,9 @@ def main():
     if plan['work_dir'] != expected:
         raise IntegrityError('INVALID_WORK_DIRECTORY')
     {'bootstrap': bootstrap, 'subscription': test_subscription, 'prepare': prepare,
-     'promote': promote, 'receipt': receipt, 'cleanup': cleanup}[args.action](plan)
+     'promote': promote, 'local-health-config': local_health_config,
+     'restore-public-health': restore_public_health, 'probe-local': probe_local,
+     'receipt': receipt, 'cleanup': cleanup}[args.action](plan)
 
 
 if __name__ == '__main__':

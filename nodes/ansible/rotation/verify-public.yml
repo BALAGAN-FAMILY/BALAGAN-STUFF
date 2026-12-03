@@ -1,0 +1,30 @@
+---
+- name: Restore public CDN health only after DNS switch and source drain
+  hosts: rotation_candidate
+  become: true
+  gather_facts: true
+  serial: 1
+  any_errors_fatal: true
+  vars_files: [defaults.yml]
+  tasks:
+    - ansible.builtin.import_tasks: tasks/validate.yml
+
+    - name: Restore original public probes without changing VPN configuration
+      ansible.builtin.command:
+        argv: [python3, "{{ rotation_work_dir }}/scripts/runtime.py", restore-public-health, --request, "{{ rotation_work_dir }}/request.json"]
+      changed_when: true
+      no_log: true
+
+    - name: Reload adapters only while preserving the connected Node Agent
+      ansible.builtin.command:
+        argv: [docker, compose, -p, balagan-rotation, -f, "{{ rotation_work_dir }}/compose.yml", restart, vpn_agent_xhttp_cdn, vpn_agent_self_steal_reality, vpn_agent_self_steal_xhttp]
+      changed_when: true
+
+    - name: Require ordinary public health for every production adapter
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ item.api_port }}/health"
+      loop: "{{ rotation_profiles }}"
+      register: rotation_public_health
+      until: rotation_public_health.status == 200
+      retries: 60
+      delay: 5
