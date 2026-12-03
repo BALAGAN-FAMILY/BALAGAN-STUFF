@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from vpn_agent.api import _select_native_client_uri, create_app
 from vpn_agent.config import PublicProbeConfig, Settings, load_settings
-from vpn_agent.xui_client import XUINotFoundError
+from vpn_agent.xui_client import XUIClient, XUINotFoundError
 
 UUID = "550e8400-e29b-41d4-a716-446655440000"
 TOKEN = "bt-secret"
@@ -95,6 +95,38 @@ def auth_headers(token: str = TOKEN) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
+@pytest.mark.parametrize(("action", "status"), [("disable", 200), ("enable", 404)])
+def test_absent_client_disable_and_enable_with_real_xui_client(
+    settings, requests_mock, action, status
+):
+    xui = XUIClient(
+        settings.xui.local_api_url,
+        settings.xui.api_token,
+        web_base_path=settings.xui.web_base_path,
+    )
+    requests_mock.get(
+        xui._url("/panel/api/inbounds/get/14"),
+        json={"success": True, "obj": {"id": 14, "settings": {"clients": []}}},
+    )
+    with TestClient(create_app(settings, xui)) as client:
+        response = client.post(f"/users/{UUID}/{action}", headers=auth_headers())
+    assert response.status_code == status
+    assert requests_mock.call_count == 1
+    assert requests_mock.last_request.method == "GET"
+
+
+def test_disable_still_rejects_missing_inbound(settings, requests_mock):
+    xui = XUIClient(
+        settings.xui.local_api_url,
+        settings.xui.api_token,
+        web_base_path=settings.xui.web_base_path,
+    )
+    requests_mock.get(xui._url("/panel/api/inbounds/get/14"), status_code=404)
+    with TestClient(create_app(settings, xui)) as client:
+        response = client.post(f"/users/{UUID}/disable", headers=auth_headers())
+    assert response.status_code == 404
+
+
 def test_health_requires_no_auth(client):
     resp = client.get("/health")
     assert resp.status_code == 200
@@ -128,7 +160,9 @@ def test_health_checks_the_public_cdn_route(settings, xui_mock, monkeypatch):
     assert requested == ["https://cdn.example/api-test"]
 
 
-def test_health_reports_degraded_when_public_cdn_route_fails(settings, xui_mock, monkeypatch):
+def test_health_reports_degraded_when_public_cdn_route_fails(
+    settings, xui_mock, monkeypatch
+):
     inbound = replace(
         settings.inbound,
         public_probe=PublicProbeConfig(
@@ -140,7 +174,9 @@ def test_health_reports_degraded_when_public_cdn_route_fails(settings, xui_mock,
     class Response:
         status_code = 502
 
-    monkeypatch.setattr("vpn_agent.api.requests.get", lambda *args, **kwargs: Response())
+    monkeypatch.setattr(
+        "vpn_agent.api.requests.get", lambda *args, **kwargs: Response()
+    )
     with TestClient(app) as probe_client:
         response = probe_client.get("/health")
 
@@ -272,9 +308,7 @@ def test_get_user_config_regenerates_from_current_inbound(client, xui_mock):
     xui_mock.get_client_links.assert_called_once_with("u1")
 
 
-def test_get_user_config_selects_current_inbound_from_all_panel_links(
-    client, xui_mock
-):
+def test_get_user_config_selects_current_inbound_from_all_panel_links(client, xui_mock):
     xui_mock.find_client.return_value = {"id": UUID, "email": "u1", "enable": True}
     xui_mock.get_client_links.return_value = [
         f"vless://{UUID}@amst1.balaganet.site:10443?type=tcp#other",
@@ -319,9 +353,7 @@ def test_traffic_endpoint_returns_absolute_client_counters(client, xui_mock):
     assert response.status_code == 200
     assert response.json() == {
         "success": True,
-        "samples": [
-            {"uuid": UUID, "upload_bytes": 123, "download_bytes": 456}
-        ],
+        "samples": [{"uuid": UUID, "upload_bytes": 123, "download_bytes": 456}],
     }
 
 

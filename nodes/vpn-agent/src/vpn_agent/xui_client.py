@@ -147,9 +147,15 @@ class XUIClient:
         if isinstance(settings, str):
             try:
                 settings = json.loads(settings) if settings else {}
-            except json.JSONDecodeError:
-                settings = {}
-        return list((settings or {}).get("clients") or [])
+            except json.JSONDecodeError as exc:
+                raise XUIAPIError("x-ui вернул некорректные настройки inbound") from exc
+        if (
+            not isinstance(settings, dict)
+            or not isinstance(settings.get("clients"), list)
+            or any(not isinstance(item, dict) for item in settings["clients"])
+        ):
+            raise XUIAPIError("x-ui вернул некорректный список клиентов inbound")
+        return list(settings["clients"])
 
     def find_client(self, inbound_id: int, uuid: str) -> dict[str, Any] | None:
         for client in self.list_clients(inbound_id):
@@ -220,7 +226,9 @@ class XUIClient:
         protocol: str = "vless",
     ) -> dict[str, Any]:
         email = email or uuid
-        credential_key = {"vless": "id", "trojan": "password", "hysteria": "auth"}.get(protocol)
+        credential_key = {"vless": "id", "trojan": "password", "hysteria": "auth"}.get(
+            protocol
+        )
         if credential_key is None:
             raise XUIAPIError(f"неподдерживаемый протокол клиента: {protocol}")
         client = {credential_key: uuid, "email": email, "enable": True}
@@ -232,9 +240,7 @@ class XUIClient:
         }
         logger.info("adding client %s to inbound %s", uuid, inbound_id)
         try:
-            return self._request(
-                "POST", "/panel/api/inbounds/addClient", json=payload
-            )
+            return self._request("POST", "/panel/api/inbounds/addClient", json=payload)
         except XUINotFoundError:
             return self._request(
                 "POST",
@@ -290,6 +296,9 @@ class XUIClient:
     ) -> dict[str, Any]:
         client = self.find_client(inbound_id, uuid)
         if client is None:
+            # find_client already proved the inbound and its client list exist.
+            if not enabled:
+                return {"success": True, "already_absent": True}
             raise XUINotFoundError(
                 f"client {uuid} не найден в inbound {inbound_id}", status_code=404
             )
