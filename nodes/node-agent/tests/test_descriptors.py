@@ -89,3 +89,22 @@ def test_duplicate_instance_id_is_rejected(tmp_path: Path) -> None:
         )
     with pytest.raises(DescriptorError, match="duplicate"):
         DescriptorLoader().discover(tmp_path)
+
+
+@pytest.mark.parametrize("instance_id", [
+    "rotation-test-067385ce-a27c-4950-9f7f-7b3aa9b84985-self-steal-reality",
+    "rotation-test-067385ce-a27c-4950-9f7f-7b3aa9b84985-self-steal-xhttp",
+    "x" * 128,
+])
+def test_full_rotation_identity_fits_core_instance_id_contract(tmp_path, instance_id):
+    token = tmp_path / "token"
+    path = tmp_path / "rotation.yml"
+    path.write_text(yaml.safe_dump(_document(token, instance_id)), encoding="utf-8")
+    assert DescriptorLoader().load(path).instance_id == instance_id
+
+
+def test_descriptor_rejects_identity_exceeding_database_limit(tmp_path):
+    path = tmp_path / "too-long.yml"
+    path.write_text(yaml.safe_dump(_document(tmp_path / "token", "x" * 129)), encoding="utf-8")
+    with pytest.raises(DescriptorError, match="too long"):
+        DescriptorLoader().load(path)
