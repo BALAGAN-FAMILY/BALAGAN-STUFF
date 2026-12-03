@@ -242,6 +242,66 @@ class RotationRunner:
                 next_attempt_at=utcnow() + timedelta(seconds=30),
             )
 
+    def retry_finalization(self, operation_id: UUID) -> None:
+        operation = self.load(operation_id)
+        with node_lock(self.engine, operation.target_node_id) as acquired:
+            if not acquired:
+                raise InfrastructureError("ROTATION_LOCK_BUSY")
+            operation = self.load(operation_id)
+            if operation.stage in {"switched", "waiting_retirement", "complete"}:
+                return
+            if (
+                operation.stage != "failed"
+                or operation.failed_stage != "switched"
+                or not operation.approved_by
+                or not operation.switched_at
+                or not operation.migration_applied_at
+                or operation.rollback_completed_at
+                or operation.old_retired_at
+            ):
+                raise InfrastructureError("FINALIZATION_RETRY_FORBIDDEN")
+            journal = self.backend.journal(operation_id)
+            if (
+                not journal.data.get("production_dns_after")
+                or journal.data.get("source_restored")
+                or journal.data.get("candidate_stopped")
+            ):
+                raise InfrastructureError("FINALIZATION_RETRY_FORBIDDEN")
+            source = self.backend.source(operation)
+            dns = self.backend.dns()
+            record = dns.lookup(source["dns_name"])
+            expected = journal.data["production_dns_after"]
+            if (
+                not record
+                or any(
+                    record.get(key) != expected.get(key)
+                    for key in (
+                        "id",
+                        "type",
+                        "name",
+                        "content",
+                        "proxied",
+                        "comment",
+                        "modified_on",
+                    )
+                )
+                or not dns.matches(
+                    record,
+                    name=source["dns_name"],
+                    address=operation.candidate_ip,
+                    marker="balagan-rotation:" + journal.id,
+                )
+            ):
+                raise InfrastructureError("FINALIZATION_DNS_MISMATCH")
+            if not self.database_step(
+                "candidate_capabilities_ready",
+                operation,
+                datetime.fromisoformat(journal.data["candidate_started_after"]),
+                source["enabled_instance_ids"],
+            ):
+                raise InfrastructureError("FINALIZATION_CORE_NOT_READY")
+            self.transition(operation, "switched")
+
     def advance(self, operation: NodeRotation) -> None:
         source = self.backend.source(operation)
         journal = self.backend.journal(operation.id)
@@ -422,6 +482,7 @@ def main() -> None:
         "--manifest", type=Path, default=Path("/run/rotation/manifest.yml")
     )
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--retry-finalization", type=UUID)
     parser.add_argument("--poll-seconds", type=float, default=5)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
@@ -456,6 +517,12 @@ def main() -> None:
         ),
         ConfigCipher(settings.client_config_fernet_key.get_secret_value()),
     )
+    if args.retry_finalization:
+        try:
+            runner.retry_finalization(args.retry_finalization)
+        finally:
+            engine.dispose()
+        return
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())

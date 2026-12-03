@@ -1082,6 +1082,7 @@ class InfrastructureBackend:
             cwd=journal.root,
             stdin=json.dumps(payload),
             timeout=120,
+            output_file=journal.root / "logs" / ("host-" + action + ".json"),
         )
         return True
 

@@ -43,7 +43,7 @@ TRANSITIONS = {
     "switched": {"waiting_retirement", "complete", "failed"},
     "waiting_retirement": {"complete", "failed"},
     "cleanup": {"rejected", "cancelled", "failed"},
-    "failed": {"cleanup", "rolling_back"},
+    "failed": {"cleanup", "rolling_back", "switched"},
     "rolling_back": {"cleanup", "failed"},
 }
 UPDATE_FIELDS = frozenset(
@@ -388,7 +388,19 @@ def transition_operation(
     if stage == "switched" and not checkpoint:
         if not operation.approved_by:
             raise InvalidTransition("cutover requires approval")
-        values.update(switched_at=now, retirement_at=now + timedelta(hours=3))
+        if operation.stage == "failed":
+            if (
+                operation.failed_stage != "switched"
+                or operation.migration_applied_at is None
+                or operation.switched_at is None
+                or operation.retirement_at is None
+                or operation.rollback_completed_at is not None
+                or operation.old_retired_at is not None
+            ):
+                raise InvalidTransition("only an unfinished cutover can be retried")
+            values.update(failure_code=None, failed_stage=None, next_attempt_at=None)
+        else:
+            values.update(switched_at=now, retirement_at=now + timedelta(hours=3))
     if stage == "failed" and not checkpoint:
         if not values.get("failure_code"):
             raise InvalidTransition("failure requires a safe code")

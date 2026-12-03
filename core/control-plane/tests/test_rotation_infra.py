@@ -788,6 +788,8 @@ def test_fixed_host_handoff_preserves_restart_and_forwarding_without_real_comman
     calls = []
 
     def run(*args, **kwargs):
+        if "DNAT" in args:
+            assert "-p" in args and args[args.index("-p") + 1] == "tcp"
         calls.append(args)
         output = ""
         if args[:2] == ("docker", "inspect"):
