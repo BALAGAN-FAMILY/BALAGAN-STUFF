@@ -160,3 +160,6 @@ Production identity и все клиенты панели переносятся
 использует отдельную CLI-команду `enroll-rotation-test` и endpoint
 `POST /control/v1/rotation/enroll`; старые Core/агент отвергают этот путь.
 Обычный enrollment не принимает token с rotation_id, тестовый — обычный token.
+
+Тестовый instance_id включает полный UUID операции. Схема Node Agent допускает
+до 128 символов в соответствии с колонкой Core inbound_instances.instance_id.
