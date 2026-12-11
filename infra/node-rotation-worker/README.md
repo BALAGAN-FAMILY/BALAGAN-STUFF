@@ -139,6 +139,18 @@ worker --once дважды, helper --mode reject, worker --once, helper --mode v
 URL БД и synthetic Fernet key передаются через worker environment. Verify проверяет
 rejected, освобождённый slot, destroyed state, удаление DNS и test secrets.
 
+Отдельный платный disk-clone rehearsal:
+`python tests/e2e/rotation_disk_clone_rehearsal.py --manifest PRIVATE_MANIFEST
+--state-root NEW_EMPTY_PRIVATE_DIRECTORY --protected-server PRODUCTION_SERVER_UUID
+--source-flavor VERIFIED_FLAVOR_UUID --network VERIFIED_NETWORK_NAME`.
+Запускать в ограниченном контейнере на Core с read-only cloud credentials и
+новым пустым state directory. Он создаёт только две disposable VPS с искусственными
+клиентами/сертификатом, проверяет private snapshot, DHCP/SSH при закрытом WSS,
+полную копию файлов, финальный rebuild с поздними изменениями и rollback.
+Production server используется только для GET/сравнения состояния. В `finally`
+удаляются обе VPS и образы строго по journal/state; результат — private drill.json.
+Нельзя удалять state при неполной очистке: он нужен для адресного recovery.
+
 По умолчанию terraform.network_discovery=all_public: networks/subnets читаются
 из OpenStack API для OS_REGION_NAME и OS_INTERFACE (по умолчанию public).
 Используются password/v3password либо v3applicationcredential, стандартные OS_*

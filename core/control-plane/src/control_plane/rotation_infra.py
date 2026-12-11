@@ -224,6 +224,9 @@ class Terraform:
             [self.manifest.terraform.get("binary", "terraform"), *args],
             cwd=self.root,
             env=self.env,
+            output_file=self.journal.root
+            / "logs"
+            / ("terraform-" + args[0] + "-" + str(time.time_ns()) + ".json"),
         )
 
     def prepare(self, inputs: dict[str, Any]) -> None:
@@ -260,6 +263,7 @@ class Terraform:
                 "candidate",
                 "attempt",
                 "egress_ipv4",
+                "clone_dhcp",
                 "ssh",
                 "vpn_tcp",
                 "vpn_udp",

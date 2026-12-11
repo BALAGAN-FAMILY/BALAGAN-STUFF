@@ -160,6 +160,21 @@ resource "openstack_networking_secgroup_rule_v2" "ssh" {
   security_group_id = openstack_networking_secgroup_v2.candidate.id
 }
 
+resource "openstack_networking_secgroup_rule_v2" "clone_dhcp" {
+  for_each = var.clone_image_id == null ? {} : {
+    discover = { direction = "egress", port = 67, cidr = "255.255.255.255/32" }
+    renew    = { direction = "egress", port = 67, cidr = data.openstack_networking_subnet_v2.selected.cidr }
+    reply    = { direction = "ingress", port = 68, cidr = data.openstack_networking_subnet_v2.selected.cidr }
+  }
+  direction         = each.value.direction
+  ethertype         = "IPv4"
+  protocol          = "udp"
+  port_range_min    = each.value.port
+  port_range_max    = each.value.port
+  remote_ip_prefix  = each.value.cidr
+  security_group_id = openstack_networking_secgroup_v2.candidate.id
+}
+
 resource "openstack_networking_secgroup_rule_v2" "vpn_tcp" {
   for_each = var.clone_image_id == null ? toset(["80", "443"]) : toset([])
 
@@ -243,6 +258,7 @@ resource "openstack_compute_instance_v2" "candidate" {
 
   depends_on = [
     openstack_networking_secgroup_rule_v2.egress_ipv4,
+    openstack_networking_secgroup_rule_v2.clone_dhcp,
     openstack_networking_secgroup_rule_v2.ssh,
     openstack_networking_secgroup_rule_v2.vpn_tcp,
     openstack_networking_secgroup_rule_v2.vpn_udp,

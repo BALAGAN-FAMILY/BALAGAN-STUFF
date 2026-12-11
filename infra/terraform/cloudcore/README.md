@@ -23,7 +23,7 @@ Terraform не управляет DNS, действующей нодой, про
 | `core_ssh_ipv4` | string | Фактический IPv4 Core; единственный SSH-источник `/32`. |
 | `ssh_allowed_cidrs` | set(string) | Устаревший input: пустой либо ровно Core `/32`. |
 | `xui_panel_port` | number/null | TCP-порт панели; по умолчанию `null`, правило отсутствует. |
-| `xui_allowed_cidrs` | set(string) | IPv4 CIDR доступа к панели, обязательны при заданном порте; `/0` запрещён. |
+| `xui_allowed_cidrs` | set(string) | IPv4 CIDR доступа к панели. `/0` разрешён только как явная настройка клонируемой панели; initial SG всё равно закрыта, worker открывает её после изоляции. |
 
 `image_id`, `flavor_id`, `network_id`, `subnet_id` не имеют production defaults.
 Runner получает актуальные значения через read-only OpenStack API и передаёт
@@ -34,7 +34,8 @@ flavor, имя/ID образа, имя/ID сети, принадлежность
 результат либо несовпадение ID останавливает plan.
 
 При `clone_image_id != null` public image не запрашивается. Кандидат создаётся
-только с ingress SSH от Core, без egress, VPN и панели. После остановки скопированных
+с ingress SSH от Core и минимальным DHCPv4 (UDP67 broadcast/свой subnet, UDP68
+из своего subnet), без прикладного egress, VPN и панели. После остановки скопированных
 сервисов worker управляет временными правилами принадлежащей попытке SG через
 Neutron. Для финального Nova rebuild Terraform сохраняет server/port/IP и игнорирует
 изменение image_id; переход образов и ownership контролирует журнал worker.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ipaddress
+import logging
 import os
 import ssl
 import time
@@ -36,7 +38,20 @@ class CloudImages:
             url = _https(self.env["OS_AUTH_URL"])
             if not url.endswith("/v3"):
                 url += "/v3"
-            r = self.client.post(url + "/auth/tokens", json=_authentication(self.env))
+            for attempt in range(4):
+                try:
+                    r = self.client.post(
+                        url + "/auth/tokens", json=_authentication(self.env)
+                    )
+                    if r.status_code in {429, 500, 502, 503, 504} and attempt < 3:
+                        time.sleep(2**attempt)
+                        continue
+                    r.raise_for_status()
+                    break
+                except httpx.TransportError:
+                    if attempt == 3:
+                        raise
+                    time.sleep(2**attempt)
             r.raise_for_status()
             data = r.json()["token"]
             self.project = data["project"]["id"]
@@ -64,19 +79,49 @@ class CloudImages:
     def request(self, service, method, path, *, missing=False, **kwargs):
         if not self.headers:
             self.authenticate()
-        try:
-            r = self.client.request(
-                method, self.endpoints[service] + path, headers=self.headers, **kwargs
-            )
-            if missing and r.status_code == 404:
-                return None
-            r.raise_for_status()
-            return r.json() if r.content else {}
-        except (httpx.HTTPError, ValueError):
-            # No response body or URL: they may carry credentials or private metadata.
-            raise InfrastructureError(
-                "CLONE_" + service.upper() + "_REQUEST_FAILED"
-            ) from None
+        refreshed = False
+        for attempt in range(4):
+            try:
+                r = self.client.request(
+                    method,
+                    self.endpoints[service] + path,
+                    headers=self.headers,
+                    **kwargs,
+                )
+                if r.status_code == 401 and not refreshed:
+                    # An explicit auth rejection has no side effect, including
+                    # for POST. Snapshot polling may outlive a Keystone token.
+                    self.authenticate()
+                    refreshed = True
+                    continue
+                if missing and r.status_code == 404:
+                    return None
+                if r.is_error:
+                    logging.getLogger(__name__).warning(
+                        "clone API service=%s method=%s status=%s",
+                        service,
+                        method,
+                        r.status_code,
+                    )
+                if (
+                    method == "GET"
+                    and r.status_code in {429, 500, 502, 503, 504}
+                    and attempt < 3
+                ):
+                    time.sleep(2**attempt)
+                    continue
+                r.raise_for_status()
+                return r.json() if r.content else {}
+            except httpx.HTTPStatusError:
+                break
+            except (httpx.HTTPError, ValueError):
+                if method == "GET" and attempt < 3:
+                    time.sleep(2**attempt)
+                    continue
+                break
+        # Never repeat a POST after transport errors or an ambiguous 5xx reply.
+        # No response body or URL: they may carry credentials/private metadata.
+        raise InfrastructureError("CLONE_" + service.upper() + "_REQUEST_FAILED")
 
     def server(self, identifier):
         identifier = str(UUID(identifier))
@@ -248,19 +293,68 @@ class CloudImages:
             or sg.get("project_id", sg.get("tenant_id")) != self.project
         ):
             raise InfrastructureError("CLONE_SECURITY_GROUP_NOT_OWNED")
+        if sg.get("stateful", True) is not True:
+            raise InfrastructureError("CLONE_STATEFUL_SECURITY_GROUP_REQUIRED")
+        ipv4 = [
+            x
+            for x in port.get("fixed_ips", [])
+            if ipaddress.ip_address(x["ip_address"]).version == 4
+        ]
+        if len(ipv4) != 1 or ipv4[0]["ip_address"] != journal.data["candidate"]["ip"]:
+            raise InfrastructureError("CLONE_PORT_ADDRESS_MISMATCH")
+        subnet = self.request(
+            "network", "GET", "/subnets/" + str(UUID(ipv4[0]["subnet_id"]))
+        )["subnet"]
+        if (
+            subnet["network_id"] != port["network_id"]
+            or subnet["ip_version"] != 4
+            or ipaddress.ip_address(ipv4[0]["ip_address"])
+            not in ipaddress.ip_network(subnet["cidr"])
+        ):
+            raise InfrastructureError("CLONE_DHCP_SUBNET_MISMATCH")
+        sg["clone_subnet_cidr"] = subnet["cidr"]
         return sg
 
     def quarantine(self, journal, core_ip):
         sg = self.security_group(journal)
+        # DHCP is required even before the first SSH. Core WSS and every other
+        # outbound flow remain denied, including IPv6.
+        desired = [
+            {
+                "direction": direction,
+                "ethertype": "IPv4",
+                "protocol": protocol,
+                "port_range_min": port,
+                "port_range_max": port,
+                "remote_ip_prefix": cidr,
+            }
+            for direction, protocol, port, cidr in [
+                ("ingress", "tcp", 22, core_ip + "/32"),
+                ("egress", "udp", 67, "255.255.255.255/32"),
+                ("egress", "udp", 67, sg["clone_subnet_cidr"]),
+                ("ingress", "udp", 68, sg["clone_subnet_cidr"]),
+            ]
+        ]
+
+        def matches(rule, target):
+            return all(rule.get(k) == v for k, v in target.items())
+
+        for target in desired:
+            if not any(matches(rule, target) for rule in sg["security_group_rules"]):
+                self.request(
+                    "network",
+                    "POST",
+                    "/security-group-rules",
+                    json={
+                        "security_group_rule": {
+                            **target,
+                            "security_group_id": sg["id"],
+                            "description": "balagan clone isolation " + journal.id,
+                        }
+                    },
+                )
         for r in sg["security_group_rules"]:
-            keep = (
-                r["direction"] == "ingress"
-                and r.get("ethertype") == "IPv4"
-                and r.get("protocol") == "tcp"
-                and r.get("port_range_min") == 22
-                and r.get("port_range_max") == 22
-                and r.get("remote_ip_prefix") == core_ip + "/32"
-            )
+            keep = any(matches(r, target) for target in desired)
             if not keep:
                 self.request(
                     "network",
@@ -269,16 +363,8 @@ class CloudImages:
                     missing=True,
                 )
         actual = self.security_group(journal)["security_group_rules"]
-        if len(actual) != 1 or not all(
-            actual[0].get(k) == v
-            for k, v in {
-                "direction": "ingress",
-                "ethertype": "IPv4",
-                "protocol": "tcp",
-                "port_range_min": 22,
-                "port_range_max": 22,
-                "remote_ip_prefix": core_ip + "/32",
-            }.items()
+        if len(actual) != len(desired) or not all(
+            any(matches(rule, target) for rule in actual) for target in desired
         ):
             raise InfrastructureError("CLONE_QUARANTINE_NOT_VERIFIED")
 

@@ -24,6 +24,7 @@ def cloud(tmp_path):
     source = {"server_id": sid, "provider": "cloudcore", "public_ip": "198.51.100.8"}
     j.save(source=source)
     fid = str(uuid4())
+    nid, subnet_id = str(uuid4()), str(uuid4())
     servers = {
         s: {
             "id": s,
@@ -79,6 +80,17 @@ def cloud(tmp_path):
                     }
                 },
             )
+        if path.startswith("/subnets/"):
+            return httpx.Response(
+                200,
+                json={
+                    "subnet": {
+                        "network_id": nid,
+                        "ip_version": 4,
+                        "cidr": "198.51.100.0/24",
+                    }
+                },
+            )
         if path.endswith("/action"):
             s = servers[path.split("/")[-2]]
             if "os-stop" in body:
@@ -118,6 +130,15 @@ def cloud(tmp_path):
                     "ports": [
                         {
                             "project_id": "project",
+                            "network_id": nid,
+                            "fixed_ips": [
+                                {
+                                    "ip_address": servers[
+                                        str(r.url.params["device_id"])
+                                    ]["addresses"]["public"][0]["addr"],
+                                    "subnet_id": subnet_id,
+                                }
+                            ],
                             "port_security_enabled": True,
                             "security_groups": [sgid],
                         }
@@ -149,6 +170,7 @@ def cloud(tmp_path):
         images=images,
         rules=rules,
         calls=calls,
+        sg=sg,
         image_id=iid,
     )
 
@@ -190,19 +212,32 @@ def test_quarantine_removes_ipv6_egress_and_public_ingress(cloud):
         ]
     )
     c.api.quarantine(c.journal, "198.51.100.7")
-    assert [x["id"] for x in c.rules] == ["ssh"]
+    assert len(c.rules) == 4
+    assert all(
+        r.get("protocol") == "udp" and r.get("port_range_min") in (67, 68)
+        for r in c.rules
+        if r["id"] != "ssh"
+    )
     c.api.release(c.journal, {})
     count = len(c.rules)
     c.api.release(c.journal, {})
-    assert len(c.rules) == count == 5
+    assert len(c.rules) == count == 8
     c.api.quarantine(c.journal, "198.51.100.7")
-    assert len(c.rules) == 1
+    assert len(c.rules) == 4
 
 
 def test_wrong_candidate_is_not_quarantined_or_rebuilt(cloud):
     c = cloud
     c.servers[c.journal.data["candidate"]["id"]]["metadata"] = {}
     with pytest.raises(InfrastructureError, match="CANDIDATE_OWNER"):
+        c.api.quarantine(c.journal, "198.51.100.7")
+    assert not any(method in {"POST", "DELETE"} for method, _, _ in c.calls)
+
+
+def test_stateless_security_group_is_rejected_before_mutation(cloud):
+    c = cloud
+    c.sg["stateful"] = False
+    with pytest.raises(InfrastructureError, match="STATEFUL_SECURITY_GROUP_REQUIRED"):
         c.api.quarantine(c.journal, "198.51.100.7")
     assert not any(method in {"POST", "DELETE"} for method, _, _ in c.calls)
 
@@ -385,3 +420,53 @@ def test_changed_final_disk_cannot_be_promoted_after_resume(cloud):
     c.journal.save(clone_final_ready=True, final_image=c.image_id)
     with pytest.raises(InfrastructureError, match="FINAL_IMAGE_CHANGED"):
         clone.final_disk()
+
+
+def test_idempotent_reads_retry_transient_api_failure(monkeypatch):
+    calls = []
+
+    def handler(request):
+        calls.append(request.method)
+        return httpx.Response(503 if len(calls) == 1 else 200, json={"ok": True})
+
+    c = CloudImages(httpx.Client(transport=httpx.MockTransport(handler)))
+    c.headers = {"X-Auth-Token": "synthetic"}
+    c.endpoints = {"compute": "https://cloud.invalid"}
+    monkeypatch.setattr("control_plane.rotation_cloud.time.sleep", lambda _: None)
+    assert c.request("compute", "GET", "/servers") == {"ok": True}
+    assert calls == ["GET", "GET"]
+
+
+@pytest.mark.parametrize("transport_error", [True, False])
+def test_snapshot_post_is_not_replayed_after_uncertain_reply(transport_error):
+    calls = []
+
+    def handler(request):
+        calls.append(request.method)
+        if transport_error:
+            raise httpx.ReadTimeout("private diagnostic")
+        return httpx.Response(503, text="private diagnostic")
+
+    c = CloudImages(httpx.Client(transport=httpx.MockTransport(handler)))
+    c.headers = {"X-Auth-Token": "synthetic"}
+    c.endpoints = {"compute": "https://cloud.invalid"}
+    with pytest.raises(InfrastructureError, match="CLONE_COMPUTE_REQUEST_FAILED"):
+        c.request("compute", "POST", "/action", json={})
+    assert calls == ["POST"]
+
+
+def test_expired_token_is_refreshed_after_explicit_rejection(monkeypatch):
+    calls = []
+
+    def handler(request):
+        calls.append(request.headers["X-Auth-Token"])
+        return httpx.Response(401 if len(calls) == 1 else 204)
+
+    c = CloudImages(httpx.Client(transport=httpx.MockTransport(handler)))
+    c.headers = {"X-Auth-Token": "old"}
+    c.endpoints = {"compute": "https://cloud.invalid"}
+    monkeypatch.setattr(
+        c, "authenticate", lambda: c.headers.update({"X-Auth-Token": "fresh"})
+    )
+    assert c.request("compute", "POST", "/action", json={}) == {}
+    assert calls == ["old", "fresh"]

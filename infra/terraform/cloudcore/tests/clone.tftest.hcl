@@ -86,7 +86,27 @@ run "private_clone_quarantine" {
       length(openstack_networking_secgroup_rule_v2.xui) == 0 &&
       length(openstack_networking_secgroup_rule_v2.ssh) == 1
     )
-    error_message = "Clone must use the private image and have only Core SSH: no public ingress or egress."
+    error_message = "Clone must use the private image, Core SSH and DHCP only: no public application ingress or egress."
+  }
+  assert {
+    condition = length(openstack_networking_secgroup_rule_v2.clone_dhcp) == 3 && alltrue([
+      for key, rule in openstack_networking_secgroup_rule_v2.clone_dhcp : rule.protocol == "udp" && contains([67, 68], rule.port_range_min)
+    ])
+    error_message = "DHCP discover/renew/reply is required before SSH while application egress stays blocked."
+  }
+}
+
+run "clone_preserves_explicit_public_panel_after_isolation" {
+  command = plan
+  variables {
+    clone_image_id    = "66666666-6666-4666-8666-666666666666"
+    clone_flavor      = { name = "hostvds-2", vcpus = 1, ram = 2048, disk = 20 }
+    xui_panel_port    = 2053
+    xui_allowed_cidrs = ["0.0.0.0/0"]
+  }
+  assert {
+    condition     = length(openstack_networking_secgroup_rule_v2.xui) == 0
+    error_message = "Even an explicitly public cloned panel must stay closed until guest isolation."
   }
 }
 

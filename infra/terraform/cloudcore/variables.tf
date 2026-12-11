@@ -180,9 +180,9 @@ variable "xui_allowed_cidrs" {
 
   validation {
     condition = alltrue([
-      for cidr in var.xui_allowed_cidrs : can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) > 0, false)
+      for cidr in var.xui_allowed_cidrs : can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) > 0 || var.clone_image_id != null, false)
     ])
-    error_message = "Для панели допускаются только корректные IPv4 CIDR с prefix > 0."
+    error_message = "Нужны IPv4 CIDR; /0 допустим только для явно заданного доступа клонируемой панели после изоляции."
   }
 
   validation {
