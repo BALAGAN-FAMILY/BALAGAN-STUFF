@@ -44,6 +44,7 @@
           ansible.builtin.command:
             argv: [docker, compose, -p, balagan-rotation, -f, "{{ rotation_work_dir }}/compose.yml", down]
           changed_when: true
+          when: not (rotation_disk_clone | default(false) | bool)
 
         - name: Stop candidate x-ui and Nginx before database replacement
           ansible.builtin.systemd:

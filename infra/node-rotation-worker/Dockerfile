@@ -21,6 +21,7 @@ COPY infra/terraform/cloudcore /app/infra/terraform/cloudcore
 COPY nodes/ansible/rotation /app/nodes/ansible/rotation
 COPY infra/node-rotation-worker /app/infra/node-rotation-worker
 COPY tests/e2e/rotation_worker_rehearsal.py /app/tests/e2e/rotation_worker_rehearsal.py
+COPY tests/e2e/rotation_disk_clone_rehearsal.py /app/tests/e2e/rotation_disk_clone_rehearsal.py
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 # SSH has remote root privileges. No Docker socket or local privileged mode needed.
 ENTRYPOINT ["python", "-m", "control_plane.rotation_runtime"]

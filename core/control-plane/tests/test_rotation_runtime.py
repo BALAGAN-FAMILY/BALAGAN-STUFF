@@ -341,6 +341,64 @@ def test_pre_dns_failure_restores_source_automatically_and_retains_candidate(
     assert runner.run_once() == 0
 
 
+def test_initial_clone_snapshot_failure_recovers_source_without_candidate(
+    runner, operation_id, monkeypatch
+):
+    runner.run_once()
+    runner.backend.source_config["disk_clone"] = True
+
+    def failed_provision(operation, journal):
+        journal.save(test_stop_intent=True)
+        raise InfrastructureError("CLONE_SNAPSHOT_FAILED")
+
+    restored = []
+    monkeypatch.setattr(runner.backend, "provision", failed_provision)
+    monkeypatch.setattr(
+        runner.backend,
+        "clone_call",
+        lambda *args: restored.append(args[-1]),
+        raising=False,
+    )
+    runner.run_once()
+    failed = runner.load(operation_id)
+    assert failed.failed_stage == "provisioning"
+    assert failed.failure_code == "CLONE_SNAPSHOT_FAILED"
+    assert restored == ["restore_source"]
+    assert failed.runtime_state["pre_switch_restore_pending"] is False
+    assert "stop_candidate" not in runner.backend.calls
+    assert "restore_rotation_node" not in runner.backend.calls
+
+
+def test_clone_failed_restore_remains_retryable_across_worker_restart(
+    runner, operation_id, monkeypatch
+):
+    runner.run_once()
+    runner.backend.source_config["disk_clone"] = True
+    journal = runner.backend.journal(operation_id)
+    journal.save(test_stop_intent=True)
+    runner.transition(
+        runner.load(operation_id),
+        "failed",
+        failure_code="CLONE_SNAPSHOT_FAILED",
+        runtime_state={"pre_switch_restore_pending": True},
+    )
+
+    def unavailable(*args):
+        raise InfrastructureError("CLONE_COMPUTE_REQUEST_FAILED")
+
+    monkeypatch.setattr(runner.backend, "clone_call", unavailable, raising=False)
+    runner.run_once()
+    assert runner.load(operation_id).runtime_state["pre_switch_restore_pending"]
+    assert runner.run_once() == 0
+    runner.checkpoint(
+        runner.load(operation_id), next_attempt_at=utcnow() - timedelta(seconds=1)
+    )
+    monkeypatch.setattr(runner.backend, "clone_call", lambda *args: True)
+    reopened = runtime.RotationRunner(runner.engine, runner.backend, runner.cipher)
+    reopened.run_once()
+    assert not reopened.load(operation_id).runtime_state["pre_switch_restore_pending"]
+
+
 def test_source_restoration_retries_durably_after_worker_restart(
     runner, operation_id, monkeypatch
 ):

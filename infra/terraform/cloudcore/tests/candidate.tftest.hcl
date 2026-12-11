@@ -119,13 +119,13 @@ run "candidate_plan" {
         rule.ethertype == "IPv4" && rule.direction == "ingress" && rule.protocol == "tcp" &&
         rule.port_range_min == tonumber(port) && rule.port_range_max == tonumber(port) && rule.remote_ip_prefix == "0.0.0.0/0"
       ]) &&
-      openstack_networking_secgroup_rule_v2.vpn_udp.port_range_min == 443 &&
-      openstack_networking_secgroup_rule_v2.vpn_udp.port_range_max == 443 &&
-      openstack_networking_secgroup_rule_v2.vpn_udp.protocol == "udp" &&
-      openstack_networking_secgroup_rule_v2.vpn_udp.ethertype == "IPv4" &&
-      openstack_networking_secgroup_rule_v2.vpn_udp.remote_ip_prefix == "0.0.0.0/0" &&
-      openstack_networking_secgroup_rule_v2.egress_ipv4.ethertype == "IPv4" &&
-      openstack_networking_secgroup_rule_v2.egress_ipv4.direction == "egress"
+      openstack_networking_secgroup_rule_v2.vpn_udp[0].port_range_min == 443 &&
+      openstack_networking_secgroup_rule_v2.vpn_udp[0].port_range_max == 443 &&
+      openstack_networking_secgroup_rule_v2.vpn_udp[0].protocol == "udp" &&
+      openstack_networking_secgroup_rule_v2.vpn_udp[0].ethertype == "IPv4" &&
+      openstack_networking_secgroup_rule_v2.vpn_udp[0].remote_ip_prefix == "0.0.0.0/0" &&
+      openstack_networking_secgroup_rule_v2.egress_ipv4[0].ethertype == "IPv4" &&
+      openstack_networking_secgroup_rule_v2.egress_ipv4[0].direction == "egress"
     )
     error_message = "Публичны только TCP 80/443 и UDP 443; egress IPv4 разрешён."
   }

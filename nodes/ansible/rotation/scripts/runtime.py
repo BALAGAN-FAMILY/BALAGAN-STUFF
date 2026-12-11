@@ -292,7 +292,7 @@ def prepare(plan, host_root=Path('/')):
     for value in plan.get('restore_extra_paths', []):
         __import__('snapshot').checked_path(value)
     for key, binary in [('xui', '/usr/local/x-ui/x-ui'), ('xray', '/usr/local/x-ui/bin/xray-linux-amd64')]:
-        if manifest['versions'][key]['version'] != str(plan[key + '_version']):
+        if not plan.get('disk_clone', False) and manifest['versions'][key]['version'] != str(plan[key + '_version']):
             raise IntegrityError('SOURCE_VERSION_MISMATCH')
         if digest((Path(host_root) / binary.lstrip('/')).read_bytes()) != manifest['versions'][key]['binary_sha256']:
             raise IntegrityError('SOURCE_BINARY_MISMATCH')

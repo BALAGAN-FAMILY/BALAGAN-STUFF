@@ -25,6 +25,7 @@
       - rotation_xray_release.sha256 is match('^[a-f0-9]{64}$')
       - rotation_images.vpn_agent.ref | length > 0
       - rotation_images.node_agent.ref | length > 0
+  when: not (rotation_disk_clone | default(false) | bool)
 
 - name: Create candidate rotation working directory
   ansible.builtin.file:

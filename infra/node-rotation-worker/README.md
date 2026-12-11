@@ -1,5 +1,18 @@
 # Отдельный worker ротации
 
+Для переноса без SSH к источнику доступен opt-in `terraform.disk_clone: true`:
+см. [копирование диска](../../docs/node-rotation.md). Нужны Nova stop/start,
+createImage/rebuild, Glance private images и Neutron SG API. Источник должен быть
+Cloudcore VPS с локальным root disk, без Cinder/дополнительных дисков, и сохранённым
+state предыдущей операции. Клон наследует фактический тариф источника. Менять
+этот параметр для уже начатой операции бесполезно: режим зафиксирован в её journal.
+Клонированные OS, x-ui и Xray не переустанавливаются; final capture сверяет их
+хеши с сохранённым образом. Snapshot-режим останавливает источник до approve для
+первого снимка и снова после approve для финального; остальные разделы ниже
+описывают прежний SSH-режим. После cutover клонируемый источник остаётся выключен,
+drain/DNAT на старом госте не выполняется. Его исходный IP больше не обслуживает
+панель, но доменные URL панели и клиентских подписок сохраняются.
+
 Образ собирается из корня репозитория: `docker build -f
 infra/node-rotation-worker/Dockerfile .`. Entrypoint —
 `python -m control_plane.rotation_runtime --manifest /run/rotation/manifest.yml`.
@@ -125,6 +138,18 @@ Rehearsal: tests/e2e/rotation_worker_rehearsal.py --manifest PRIVATE_MANIFEST
 worker --once дважды, helper --mode reject, worker --once, helper --mode verify.
 URL БД и synthetic Fernet key передаются через worker environment. Verify проверяет
 rejected, освобождённый slot, destroyed state, удаление DNS и test secrets.
+
+Отдельный платный disk-clone rehearsal:
+`python tests/e2e/rotation_disk_clone_rehearsal.py --manifest PRIVATE_MANIFEST
+--state-root NEW_EMPTY_PRIVATE_DIRECTORY --protected-server PRODUCTION_SERVER_UUID
+--source-flavor VERIFIED_FLAVOR_UUID --network VERIFIED_NETWORK_NAME`.
+Запускать в ограниченном контейнере на Core с read-only cloud credentials и
+новым пустым state directory. Он создаёт только две disposable VPS с искусственными
+клиентами/сертификатом, проверяет private snapshot, DHCP/SSH при закрытом WSS,
+полную копию файлов, финальный rebuild с поздними изменениями и rollback.
+Production server используется только для GET/сравнения состояния. В `finally`
+удаляются обе VPS и образы строго по journal/state; результат — private drill.json.
+Нельзя удалять state при неполной очистке: он нужен для адресного recovery.
 
 По умолчанию terraform.network_discovery=all_public: networks/subnets читаются
 из OpenStack API для OS_REGION_NAME и OS_INTERFACE (по умолчанию public).

@@ -4,13 +4,15 @@ from pathlib import Path
 import sqlite3
 
 import yaml
+import pytest
 
 import runtime
 import snapshot
 from test_preservation import PROFILES, create_database
 
 
-def test_promoted_node_can_be_captured_and_promoted_again_with_latest_state(tmp_path, monkeypatch):
+@pytest.mark.parametrize('disk_clone', [False, True])
+def test_promoted_node_can_be_captured_and_promoted_again_with_latest_state(tmp_path, monkeypatch, disk_clone):
     monkeypatch.setattr(runtime, 'own_tree', lambda path: None)
     source = tmp_path / 'source'
     defaults = yaml.safe_load((Path(__file__).parents[1] / 'defaults.yml').read_text())
@@ -71,7 +73,16 @@ def test_promoted_node_can_be_captured_and_promoted_again_with_latest_state(tmp_
                        xui_version='3.6.0', xray_version='26.6.27',
                        images={'vpn_agent': {'ref': 'new-adapter-' + attempt},
                                'node_agent': {'ref': 'new-node-' + attempt}})
+        if disk_clone:
+            request.update(disk_clone=True, xui_version='0.0.0', xray_version='0.0.0')
         runtime.prepare(request, host_root=target_root)
+        if disk_clone:
+            binary = target_root / 'usr/local/x-ui/x-ui'
+            original = binary.read_bytes()
+            binary.write_bytes(b'wrong binary')
+            with pytest.raises(snapshot.IntegrityError, match='SOURCE_BINARY_MISMATCH'):
+                runtime.prepare(request, host_root=target_root)
+            binary.write_bytes(original)
         runtime.promote(request, host_root=target_root)
         return request, manifest
 

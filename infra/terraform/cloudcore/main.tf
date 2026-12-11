@@ -4,6 +4,8 @@ locals {
   input_fingerprint = sha256(jsonencode({
     image_id          = var.image_id
     image_name        = var.image_name
+    clone_image_id    = var.clone_image_id
+    clone_flavor      = var.clone_flavor
     flavor_id         = var.flavor_id
     network_name      = var.network_name
     network_id        = var.network_id
@@ -65,20 +67,21 @@ resource "terraform_data" "attempt" {
 }
 
 data "openstack_compute_flavor_v2" "selected" {
-  name  = "hostvds-2"
-  vcpus = 1
-  ram   = 2048
-  disk  = 20
+  name  = var.clone_image_id == null ? "hostvds-2" : var.clone_flavor.name
+  vcpus = var.clone_image_id == null ? 1 : var.clone_flavor.vcpus
+  ram   = var.clone_image_id == null ? 2048 : var.clone_flavor.ram
+  disk  = var.clone_image_id == null ? 20 : var.clone_flavor.disk
 
   lifecycle {
     postcondition {
-      condition     = self.id == var.flavor_id && self.name == "hostvds-2" && self.vcpus == 1 && self.ram == 2048 && self.disk == 20
-      error_message = "flavor_id должен указывать на hostvds-2: 1 vCPU, 2048 MiB RAM, 20 GB диск."
+      condition     = self.id == var.flavor_id && (var.clone_image_id == null ? (self.name == "hostvds-2" && self.vcpus == 1 && self.ram == 2048 && self.disk == 20) : (self.name == var.clone_flavor.name && self.vcpus == var.clone_flavor.vcpus && self.ram == var.clone_flavor.ram && self.disk == var.clone_flavor.disk))
+      error_message = "flavor_id должен совпадать с проверенным тарифом: hostvds-2 для чистого bootstrap или фактический тариф source для клона."
     }
   }
 }
 
 data "openstack_images_image_v2" "selected" {
+  count       = var.clone_image_id == null ? 1 : 0
   name        = var.image_name
   visibility  = "public"
   most_recent = false
@@ -138,6 +141,7 @@ resource "openstack_networking_secgroup_v2" "candidate" {
 }
 
 resource "openstack_networking_secgroup_rule_v2" "egress_ipv4" {
+  count             = var.clone_image_id == null ? 1 : 0
   direction         = "egress"
   ethertype         = "IPv4"
   remote_ip_prefix  = "0.0.0.0/0"
@@ -156,8 +160,23 @@ resource "openstack_networking_secgroup_rule_v2" "ssh" {
   security_group_id = openstack_networking_secgroup_v2.candidate.id
 }
 
+resource "openstack_networking_secgroup_rule_v2" "clone_dhcp" {
+  for_each = var.clone_image_id == null ? {} : {
+    discover = { direction = "egress", port = 67, cidr = "255.255.255.255/32" }
+    renew    = { direction = "egress", port = 67, cidr = data.openstack_networking_subnet_v2.selected.cidr }
+    reply    = { direction = "ingress", port = 68, cidr = data.openstack_networking_subnet_v2.selected.cidr }
+  }
+  direction         = each.value.direction
+  ethertype         = "IPv4"
+  protocol          = "udp"
+  port_range_min    = each.value.port
+  port_range_max    = each.value.port
+  remote_ip_prefix  = each.value.cidr
+  security_group_id = openstack_networking_secgroup_v2.candidate.id
+}
+
 resource "openstack_networking_secgroup_rule_v2" "vpn_tcp" {
-  for_each = toset(["80", "443"])
+  for_each = var.clone_image_id == null ? toset(["80", "443"]) : toset([])
 
   direction         = "ingress"
   ethertype         = "IPv4"
@@ -169,6 +188,7 @@ resource "openstack_networking_secgroup_rule_v2" "vpn_tcp" {
 }
 
 resource "openstack_networking_secgroup_rule_v2" "vpn_udp" {
+  count             = var.clone_image_id == null ? 1 : 0
   direction         = "ingress"
   ethertype         = "IPv4"
   protocol          = "udp"
@@ -179,7 +199,7 @@ resource "openstack_networking_secgroup_rule_v2" "vpn_udp" {
 }
 
 resource "openstack_networking_secgroup_rule_v2" "xui" {
-  for_each = var.xui_panel_port == null ? toset([]) : var.xui_allowed_cidrs
+  for_each = var.xui_panel_port == null || var.clone_image_id != null ? toset([]) : var.xui_allowed_cidrs
 
   direction         = "ingress"
   ethertype         = "IPv4"
@@ -215,10 +235,16 @@ resource "openstack_networking_port_v2" "candidate" {
 
 resource "openstack_compute_instance_v2" "candidate" {
   name         = local.instance_name
-  image_id     = data.openstack_images_image_v2.selected.id
+  image_id     = var.clone_image_id != null ? var.clone_image_id : data.openstack_images_image_v2.selected[0].id
   flavor_id    = data.openstack_compute_flavor_v2.selected.id
   user_data    = local.cloud_init
   config_drive = true
+
+  lifecycle {
+    # Disk-clone worker owns the audited test -> final image rebuild. Reapplying
+    # the original Terraform inputs must never revert the disk to the test image.
+    ignore_changes = [image_id]
+  }
 
   metadata = {
     managed_by          = "terraform"
@@ -232,6 +258,7 @@ resource "openstack_compute_instance_v2" "candidate" {
 
   depends_on = [
     openstack_networking_secgroup_rule_v2.egress_ipv4,
+    openstack_networking_secgroup_rule_v2.clone_dhcp,
     openstack_networking_secgroup_rule_v2.ssh,
     openstack_networking_secgroup_rule_v2.vpn_tcp,
     openstack_networking_secgroup_rule_v2.vpn_udp,
