@@ -735,6 +735,50 @@ def test_rotation_absent_suspended_client_preserves_history_without_create(
             assert op.runtime_state["absent_suspended_readback_ids"] == [command.id]
 
 
+@pytest.mark.parametrize("receipt", ["preserved", "missing", "changed_entitlement"])
+def test_rotation_unchanged_deleted_assignment_uses_frozen_receipt(
+    session_factory, source, receipt
+):
+    with session_factory() as session:
+        service = core(session)
+        service.update_capabilities(source, capability_payload("kept"))
+        user, _ = service.create_user()
+        finish_commands(session, source)
+        user.status = "deleting"
+        assignment = session.scalar(select(UserAssignment))
+        assignment.desired_status = "deleted"
+        assignment.actual_status = "deleted"
+        assignment.updated_at = utcnow() - timedelta(days=1)
+        session.commit()
+        before = assignment.updated_at
+        op = awaiting(session)
+        rotations.approve_operation(session, op.id, 123)
+        assert rotations.quiesce_rotation_node(session, op.id)
+        started = utcnow()
+        service.update_capabilities(source, capability_payload("kept"))
+        node = session.get(Node, source)
+        node.connected = True
+        session.commit()
+        rotations.apply_rotation_migration(
+            session, op.id, ["kept"], started_after=started
+        )
+        node.last_seen = utcnow()
+        if receipt == "missing":
+            op.runtime_state = {**op.runtime_state, "source_assignment_states": {}}
+        elif receipt == "changed_entitlement":
+            op.runtime_state = {**op.runtime_state, "original_entitlements": {}}
+        session.commit()
+        count = session.scalar(select(func.count()).select_from(Command))
+        assert rotations.rotation_readiness(
+            session, op.id, started, config_cipher=service.config_cipher
+        ) is (receipt == "preserved")
+        assert assignment.updated_at == before
+        assert session.scalar(select(func.count()).select_from(Command)) == count
+        assert not list(
+            session.scalars(select(Command).where(Command.status == "queued"))
+        )
+
+
 def test_postgresql_migration_ddl_has_uuid_constraints_and_unique_slot():
     path = Path(__file__).parents[1] / "migrations/versions/0018_node_rotations.py"
     spec = importlib.util.spec_from_file_location("rotation_pg_ddl", path)
