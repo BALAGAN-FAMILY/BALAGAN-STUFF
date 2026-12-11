@@ -651,6 +651,90 @@ def test_identical_config_readback_updates_produced_revision(session_factory, so
         assert first.produced_revision > old_revision
 
 
+@pytest.mark.parametrize(
+    ("status", "message", "retryable", "superseded", "ready"),
+    [
+        ("suspended", "legacy agent returned HTTP 404", False, False, True),
+        ("active", "legacy agent returned HTTP 404", False, False, False),
+        ("suspended", "legacy agent returned HTTP 500", False, False, False),
+        ("suspended", "legacy agent returned HTTP 404", True, False, False),
+        ("suspended", "legacy agent returned HTTP 404", False, True, False),
+    ],
+)
+def test_rotation_absent_suspended_client_preserves_history_without_create(
+    session_factory, source, status, message, retryable, superseded, ready
+):
+    with session_factory() as session:
+        service = core(session)
+        service.update_capabilities(source, capability_payload("kept"))
+        user, _ = service.create_user()
+        finish_commands(session, source)
+        assignment = session.scalar(select(UserAssignment))
+        user.status = status
+        assignment.desired_status = status
+        assignment.actual_status = status
+        session.commit()
+        previous = [
+            (c.id, c.content, c.published, c.produced_revision)
+            for c in session.scalars(select(ClientConfig))
+        ]
+        op = awaiting(session)
+        rotations.approve_operation(session, op.id, 123)
+        assert rotations.quiesce_rotation_node(session, op.id)
+        started = utcnow()
+        service.update_capabilities(source, capability_payload("kept"))
+        node = session.get(Node, source)
+        node.connected = True
+        session.commit()
+        rotations.apply_rotation_migration(
+            session, op.id, ["kept"], started_after=started
+        )
+        command = session.get(Command, op.runtime_state["preserved_readback_ids"][0])
+        assert command.command_type == "client_configs.get"
+        error = {
+            "code": "VALIDATION_FAILED",
+            "message": message,
+            "retryable": retryable,
+            "details": {},
+            "causes": [],
+        }
+        result = _result(
+            command,
+            [
+                {
+                    "inbound_instance_id": "kept",
+                    "status": "failed",
+                    "superseded": superseded,
+                    "error": error,
+                }
+            ],
+            [],
+            "failed",
+        )
+        result["error"] = {**error, "code": "PARTIAL_TARGET_FAILURE"}
+        service.apply_command_result(source, result)
+        node.last_seen = utcnow()
+        session.commit()
+        count = session.scalar(select(func.count()).select_from(Command))
+        for _ in range(2):
+            assert (
+                rotations.rotation_readiness(
+                    session, op.id, started, config_cipher=service.config_cipher
+                )
+                is ready
+            )
+        assert session.scalar(select(func.count()).select_from(Command)) == count
+        assert command.status == "failed"  # Keep the actual GET result for audit.
+        assert [
+            (c.id, c.content, c.published, c.produced_revision)
+            for c in session.scalars(select(ClientConfig))
+        ] == previous
+        if ready:
+            assert assignment.actual_status == "suspended"
+            assert assignment.last_error is None
+            assert op.runtime_state["absent_suspended_readback_ids"] == [command.id]
+
+
 def test_postgresql_migration_ddl_has_uuid_constraints_and_unique_slot():
     path = Path(__file__).parents[1] / "migrations/versions/0018_node_rotations.py"
     spec = importlib.util.spec_from_file_location("rotation_pg_ddl", path)
