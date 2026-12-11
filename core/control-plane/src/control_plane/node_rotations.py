@@ -1069,7 +1069,7 @@ def _preserved_readbacks_ready(session, operation, cipher) -> bool:
     """
     for identifier in operation.runtime_state.get("preserved_readback_ids", []):
         command = session.get(Command, identifier)
-        if command is None or command.status != "succeeded" or not command.result:
+        if command is None or not command.result:
             return False
         payload = command.result
         targets = command.payload["payload"]["target_inbound_instance_ids"]
@@ -1098,7 +1098,34 @@ def _preserved_readbacks_ready(session, operation, cipher) -> bool:
                 if item.get("inbound_instance_id") == target
             ]
             if (
-                not effects
+                assignment.desired_status == "suspended"
+                and command.command_type == "client_configs.get"
+                and command.status == "failed"
+                and len(effects) == 1
+                and effects[0].get("status") == "failed"
+                and not effects[0].get("superseded")
+                and effects[0].get("error", {}).get("code") == "VALIDATION_FAILED"
+                and effects[0].get("error", {}).get("message")
+                == "legacy agent returned HTTP 404"
+                and effects[0].get("error", {}).get("retryable") is False
+            ):
+                # Absence already denies access. Do not recreate an unpaid client
+                # or discard its historical config just to obtain a GET result.
+                assignment.actual_status = "suspended"
+                assignment.last_error = None
+                assignment.updated_at = utcnow()
+                accepted = operation.runtime_state.get(
+                    "absent_suspended_readback_ids", []
+                )
+                if identifier not in accepted:
+                    operation.runtime_state = {
+                        **operation.runtime_state,
+                        "absent_suspended_readback_ids": [*accepted, identifier],
+                    }
+                continue
+            if (
+                command.status != "succeeded"
+                or not effects
                 or effects[0].get("status") != "applied"
                 or effects[0].get("superseded")
             ):
