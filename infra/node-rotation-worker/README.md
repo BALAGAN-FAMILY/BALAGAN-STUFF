@@ -1,5 +1,18 @@
 # Отдельный worker ротации
 
+Для переноса без SSH к источнику доступен opt-in `terraform.disk_clone: true`:
+см. [копирование диска](../../docs/node-rotation.md). Нужны Nova stop/start,
+createImage/rebuild, Glance private images и Neutron SG API. Источник должен быть
+Cloudcore VPS с локальным root disk, без Cinder/дополнительных дисков, и сохранённым
+state предыдущей операции. Клон наследует фактический тариф источника. Менять
+этот параметр для уже начатой операции бесполезно: режим зафиксирован в её journal.
+Клонированные OS, x-ui и Xray не переустанавливаются; final capture сверяет их
+хеши с сохранённым образом. Snapshot-режим останавливает источник до approve для
+первого снимка и снова после approve для финального; остальные разделы ниже
+описывают прежний SSH-режим. После cutover клонируемый источник остаётся выключен,
+drain/DNAT на старом госте не выполняется. Его исходный IP больше не обслуживает
+панель, но доменные URL панели и клиентских подписок сохраняются.
+
 Образ собирается из корня репозитория: `docker build -f
 infra/node-rotation-worker/Dockerfile .`. Entrypoint —
 `python -m control_plane.rotation_runtime --manifest /run/rotation/manifest.yml`.

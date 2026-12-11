@@ -190,6 +190,10 @@ class RotationRunner:
                             current.stage == "migrating"
                             and bool(journal.data.get("freeze_intent"))
                             and not journal.data.get("dns_switch_intent")
+                        ) or (
+                            current.stage == "provisioning"
+                            and bool(journal.data.get("test_stop_intent"))
+                            and not journal.data.get("test_source_restarted")
                         )
                         self.transition(
                             current,
@@ -218,6 +222,15 @@ class RotationRunner:
                 or record.get("content") != operation.old_server_ip
             ):
                 raise InfrastructureError("SOURCE_RESTORE_DNS_MISMATCH")
+            if operation.failed_stage == "provisioning" and source.get("disk_clone"):
+                self.backend.clone_call(operation, journal, "action", "restore_source")
+                journal.save(test_source_restarted=True)
+                self.checkpoint(
+                    self.load(operation.id),
+                    runtime_state={"pre_switch_restore_pending": False},
+                    next_attempt_at=None,
+                )
+                return
             journal.once(
                 "candidate_stopped",
                 lambda: self.backend.ssh_action(operation, journal, "stop_candidate"),
@@ -467,11 +480,11 @@ class RotationRunner:
             "candidate_stopped",
             lambda: self.backend.ssh_action(operation, journal, "stop_candidate"),
         )
+        self.database_step("restore_rotation_node", operation)
         journal.once(
             "source_restored",
             lambda: self.backend.ssh_action(operation, journal, "restore_source"),
         )
-        self.database_step("restore_rotation_node", operation)
         self.backend.restore_active_source(operation, journal)
         self.transition(operation, "cleanup", rollback_completed_at=utcnow())
 

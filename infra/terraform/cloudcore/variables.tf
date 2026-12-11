@@ -1,3 +1,23 @@
+variable "clone_image_id" {
+  description = "Private snapshot UUID, checked against the operation/project by the worker. Null keeps clean Ubuntu bootstrap."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.clone_image_id == null ? true : can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.clone_image_id))
+    error_message = "clone_image_id must be a private snapshot UUID."
+  }
+}
+
+variable "clone_flavor" {
+  description = "Actual source flavor, read and verified through Nova for disk cloning."
+  type        = object({ name = string, vcpus = number, ram = number, disk = number })
+  default     = null
+  validation {
+    condition     = var.clone_image_id == null || var.clone_flavor != null
+    error_message = "A disk clone requires the verified source flavor."
+  }
+}
+
 variable "attempt_id" {
   description = "Уникальный неизменяемый идентификатор попытки и её отдельного state."
   type        = string

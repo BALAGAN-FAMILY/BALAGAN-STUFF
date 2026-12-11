@@ -110,6 +110,8 @@ class RotationManifest:
         )
         if not manifest.acme.get("email"):
             raise InfrastructureError("ACME_EMAIL_REQUIRED")
+        if not isinstance(manifest.terraform.get("disk_clone", False), bool):
+            raise InfrastructureError("DISK_CLONE_MODE_INVALID")
         if manifest.terraform.get("network_discovery", "all_public") not in {
             "all_public",
             "static",
@@ -500,8 +502,24 @@ class InfrastructureBackend:
         if source is None or source["node_id"] != operation.target_node_id:
             raise InfrastructureError("SOURCE_IDENTITY_MISMATCH")
         if "source" not in journal.data:
+            source = dict(source)
+            source["disk_clone"] = bool(
+                self.manifest.terraform.get("disk_clone", False)
+            )
+            if source["disk_clone"] and (
+                source.get("provider") != "cloudcore"
+                or source.get("retirement_mode") != "managed"
+                or not source.get("server_id")
+                or not source.get("previous_operation_id")
+            ):
+                raise InfrastructureError("CLONE_MANAGED_SOURCE_REQUIRED")
             journal.save(source=source)
         return source
+
+    def clone_call(self, operation, journal, method, *args):
+        from .rotation_clone import clone_call
+
+        return clone_call(self, operation, journal, method, *args)
 
     def activate_source(self, operation, journal: Journal) -> None:
         source = self.source(operation)
@@ -654,7 +672,7 @@ class InfrastructureBackend:
         return mapping
 
     def provision(self, operation, journal: Journal) -> dict[str, Any]:
-        self.source(operation)
+        source = self.source(operation)
         if self.core_gate is None:
             raise InfrastructureError("TEST_CORE_GATE_REQUIRED")
         self.core_gate.prepare(operation, journal)
@@ -680,15 +698,21 @@ class InfrastructureBackend:
             except (KeyError, ValueError, TypeError):
                 raise InfrastructureError("CORE_SSH_IPV4_REQUIRED") from None
             inputs["ssh_allowed_cidrs"] = [str(core_ip) + "/32"]
-        journal.once(
-            "test_egress", lambda: self.capture_test_egress(operation, journal)
-        )
+        if source.get("disk_clone"):
+            inputs.update(self.clone_call(operation, journal, "image_inputs"))
+        else:
+            journal.once(
+                "test_egress", lambda: self.capture_test_egress(operation, journal)
+            )
         network = self.network_inputs(operation, journal)
         selected = journal.data["network"]
         inputs.update(network, attempt_id=journal.id)
         candidate = journal.once(
             "candidate", lambda: Terraform(self.manifest, journal).provision(inputs)
         )
+        if source.get("disk_clone"):
+            self.clone_call(operation, journal, "verify_candidate_state")
+            self.clone_call(operation, journal, "test")
         if "test_hostname" not in journal.data:
             journal.save(
                 test_hostname="test-"
@@ -757,7 +781,9 @@ class InfrastructureBackend:
             "network": selected,
         }
 
-    def capture_test_egress(self, operation, journal: Journal) -> dict[str, str]:
+    def capture_test_egress(
+        self, operation, journal: Journal, *, target_host=None
+    ) -> dict[str, str]:
         import base64
         import hashlib
 
@@ -774,8 +800,8 @@ class InfrastructureBackend:
                 "ssh",
                 *self.ssh_options(source, journal),
                 "-p",
-                str(source.get("ssh_port", 22)),
-                "root@" + source["ssh_host"],
+                str(22 if target_host else source.get("ssh_port", 22)),
+                "root@" + (target_host or source["ssh_host"]),
                 "python3 -c \"import base64;exec(base64.b64decode('"
                 + program
                 + "'))\"",
@@ -785,6 +811,7 @@ class InfrastructureBackend:
             stdin=json.dumps(
                 {"database": "/etc/x-ui/x-ui.db", "balancer_tag": balancer}
             ),
+            output_file=journal.root / "logs" / "egress-export.json",
         )
         try:
             exported = json.loads(result)
@@ -949,6 +976,11 @@ class InfrastructureBackend:
             raise InfrastructureError("PLAYBOOK_NOT_ALLOWLISTED")
         source = self.source(operation)
         candidate = journal.data["candidate"]
+        clone_capture = source.get("disk_clone") and name == "capture"
+        if clone_capture:
+            self.clone_call(operation, journal, "final_disk")
+        if source.get("disk_clone") and name == "promote":
+            self.clone_call(operation, journal, "release")
         if candidate["ip"] == source["ssh_host"]:
             raise InfrastructureError("CANDIDATE_EQUALS_SOURCE")
         inventory = {
@@ -957,9 +989,13 @@ class InfrastructureBackend:
                     "rotation_source": {
                         "hosts": {
                             "source": {
-                                "ansible_host": source["ssh_host"],
+                                "ansible_host": candidate["ip"]
+                                if clone_capture
+                                else source["ssh_host"],
                                 "ansible_user": "root",
-                                "ansible_port": source.get("ssh_port", 22),
+                                "ansible_port": 22
+                                if clone_capture
+                                else source.get("ssh_port", 22),
                             }
                         }
                     },
@@ -984,6 +1020,8 @@ class InfrastructureBackend:
             rotation_source_node_container=source["node_container"],
             rotation_capture_require_stopped=True,
             rotation_isolated_rehearsal=False,
+            rotation_disk_clone=bool(source.get("disk_clone")),
+            rotation_capture_from_clone=bool(clone_capture),
         )
         variables["rotation_test"] = {
             **variables["rotation_test"],
@@ -1049,6 +1087,8 @@ class InfrastructureBackend:
         allowed = {"freeze", "drain", "restore_source", "stop_candidate"}
         if action not in allowed or not operation.approved_by:
             raise InfrastructureError("APPROVAL_REQUIRED")
+        if source.get("disk_clone"):
+            return self.clone_call(operation, journal, "action", action)
         host = (
             journal.data["candidate"]["ip"]
             if action == "stop_candidate"
@@ -1152,6 +1192,8 @@ class InfrastructureBackend:
                 lambda: self.ssh_action(operation, journal, "restore_source"),
             )
         Terraform(self.manifest, journal).destroy(operation.candidate_id)
+        if self.source(operation).get("disk_clone"):
+            self.clone_call(operation, journal, "cleanup_images")
         self.restore_active_source(operation, journal)
         if "test_hostname" in journal.data and "candidate" in journal.data:
             self.dns().delete_owned(
@@ -1181,3 +1223,5 @@ class InfrastructureBackend:
         ):
             raise InfrastructureError("UNSAFE_RETIREMENT_TARGET")
         Terraform(self.manifest, previous).destroy(source["server_id"])
+        if source.get("disk_clone"):
+            self.clone_call(operation, journal, "cleanup_images")

@@ -48,6 +48,14 @@
         that: not rotation_imported.stat.exists
 
     - ansible.builtin.import_tasks: tasks/install.yml
+      when: not (rotation_disk_clone | default(false) | bool)
+
+    - name: Use copied OS and binaries and prepare only declared adapter images
+      ansible.builtin.include_tasks: tasks/image.yml
+      loop: "{{ rotation_images | dict2items }}"
+      loop_control:
+        loop_var: rotation_image
+      when: rotation_disk_clone | default(false) | bool
     - ansible.builtin.import_tasks: tasks/request.yml
 
     - name: Create private candidate test TLS directory

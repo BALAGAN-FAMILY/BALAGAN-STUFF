@@ -11,7 +11,7 @@
           - groups['rotation_source'] | length == 1
           - rotation_id is match('^[A-Za-z0-9_-]{1,100}$')
           - rotation_artifact_dir is match('^/[^\n]+$')
-          - hostvars[inventory_hostname].ansible_host != rotation_candidate_address
+          - (hostvars[inventory_hostname].ansible_host != rotation_candidate_address) or (rotation_disk_clone | default(false) | bool and rotation_capture_from_clone | default(false) | bool)
       delegate_to: localhost
 
     - name: Create private controller capture directory

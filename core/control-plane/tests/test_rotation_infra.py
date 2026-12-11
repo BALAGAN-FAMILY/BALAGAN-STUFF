@@ -34,6 +34,32 @@ class FakeCoreGate:
         pass
 
 
+def test_clone_mode_is_immutable_per_operation_and_requires_managed_source(manifest):
+    manifest.terraform["disk_clone"] = True
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
+    op = operation()
+    with pytest.raises(InfrastructureError, match="CLONE_MANAGED_SOURCE_REQUIRED"):
+        backend.source(op)
+    manifest.sources["neth1"].update(
+        provider="cloudcore",
+        retirement_mode="managed",
+        server_id=str(uuid4()),
+        previous_operation_id=str(uuid4()),
+    )
+    assert backend.source(op)["disk_clone"] is True
+    manifest.terraform["disk_clone"] = False
+    assert backend.source(op)["disk_clone"] is True
+    assert backend.source(operation())["disk_clone"] is False
+
+
+def test_legacy_source_journal_is_never_reinterpreted_as_a_clone(manifest):
+    backend = InfrastructureBackend(manifest, core_gate=FakeCoreGate())
+    op = operation()
+    backend.journal(op.id).save(source=dict(manifest.sources["neth1"]))
+    manifest.terraform["disk_clone"] = True
+    assert not backend.source(op).get("disk_clone")
+
+
 def test_command_records_output_only_in_private_operation_file(tmp_path):
     log = tmp_path / "logs" / "promote.json"
     with pytest.raises(InfrastructureError, match="^EXTERNAL_COMMAND_FAILED$"):

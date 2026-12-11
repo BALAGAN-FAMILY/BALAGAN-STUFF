@@ -12,7 +12,9 @@ Terraform не управляет DNS, действующей нодой, про
 | `attempt_id` | string | Уникальный неизменяемый slug/UUID попытки; используется в именах и metadata. |
 | `image_id` | string | ID заранее проверенного образа Ubuntu 24.04. |
 | `image_name` | string | Точное имя того же образа, по умолчанию `Ubuntu 24.04`. |
-| `flavor_id` | string | ID `hostvds-2`: 1 vCPU, 2048 MiB RAM, 20 GB локального диска. |
+| `clone_image_id` | string/null | Private snapshot UUID, owner/project/source проверены worker; заменяет public image в clone-режиме. |
+| `clone_flavor` | object/null | Фактические name/vcpus/ram/disk источника из Nova; обязателен для клона. |
+| `flavor_id` | string | Для чистого bootstrap — hostvds-2; для клона — проверенный ID фактического тарифа источника. |
 | `network_name` | string | Фактическое имя обнаруженной публичной сети; выбор по UUID. |
 | `network_id` | string | ID выбранной сети из проверенного OpenStack mapping. |
 | `subnet_id` | string | ID её IPv4 subnet. |
@@ -30,6 +32,13 @@ runner. Модуль повторно читает flavor, image, network и sub
 flavor, имя/ID образа, имя/ID сети, принадлежность subnet и IP version. Образ
 ищется по точному имени среди public images, без `most_recent`: неоднозначный
 результат либо несовпадение ID останавливает plan.
+
+При `clone_image_id != null` public image не запрашивается. Кандидат создаётся
+только с ingress SSH от Core, без egress, VPN и панели. После остановки скопированных
+сервисов worker управляет временными правилами принадлежащей попытке SG через
+Neutron. Для финального Nova rebuild Terraform сохраняет server/port/IP и игнорирует
+изменение image_id; переход образов и ownership контролирует журнал worker.
+Нельзя применять этот модуль для произвольных VM или запускать apply без worker.
 
 ## State и запуск
 

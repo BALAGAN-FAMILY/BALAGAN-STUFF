@@ -21,6 +21,9 @@ sources:
     # Для managed обязательны точные server_id и previous_operation_id;
     # state предыдущей успешной операции должен быть на том же persistent volume.
 terraform:
+  # Только для Cloudcore source с server_id и state предыдущей операции.
+  # Включать после проверки API snapshot/rebuild; текущую операцию не переопределяет.
+  disk_clone: false
   binary: terraform
   # Все доступные ACTIVE external сети с публичным IPv4, без фильтра по имени.
   network_discovery: all_public
