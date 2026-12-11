@@ -1040,8 +1040,23 @@ def rotation_readiness(
                 assignment is None
                 or assignment.desired_status != desired
                 or assignment.actual_status != desired
-                or _aware(assignment.updated_at) < boundary
             ):
+                return False
+            preserved_deleted = (
+                desired == "deleted"
+                and operation.runtime_state.get("source_assignment_states", {}).get(
+                    str(assignment.id)
+                )
+                == "deleted"
+                and operation.runtime_state.get("original_entitlements", {}).get(
+                    str(user.id)
+                )
+                == _entitlement_fingerprint(user)
+            )
+            # Unchanged deleted assignments deliberately produce no new command.
+            # Their frozen source receipt, not a fabricated fresh timestamp,
+            # proves that the copied node already had the required state.
+            if _aware(assignment.updated_at) < boundary and not preserved_deleted:
                 return False
             if (
                 desired == "active"
