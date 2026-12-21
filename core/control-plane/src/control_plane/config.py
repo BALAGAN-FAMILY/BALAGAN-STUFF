@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     subscription_optional_node_names: list[str] = Field(default_factory=list)
     subscription_replica_interval_seconds: int = Field(default=60, ge=5, le=60)
     subscription_traffic_sync_interval_seconds: int = Field(default=900, ge=60)
+    replica_command_retention_days: int = Field(default=7, ge=1)
     subscription_profile_title: str = Field(default="BALAGAN VPN", max_length=25)
     subscription_country_flag: str = "🇳🇱"
     subscription_country_name: str = "Нидерланды"
