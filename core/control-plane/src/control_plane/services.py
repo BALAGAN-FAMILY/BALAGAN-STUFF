@@ -816,12 +816,30 @@ class CoreService:
             command.result = payload
         self.session.commit()
 
-    def apply_command_result(self, node_id: str, payload: dict[str, Any]) -> Command:
+    def apply_command_result(
+        self, node_id: str, payload: dict[str, Any]
+    ) -> Command | None:
         try:
             command_id = int(payload.get("command_id"))
         except (TypeError, ValueError):
             raise NotFound("command not found for node") from None
         command = self.session.get(Command, command_id)
+        if command is None:
+            node = self._node(node_id)
+            revision = payload.get("desired_revision")
+            if (
+                node.role == "subscription_edge"
+                and command_id > 0
+                and type(revision) is int
+                and 0 < revision < node.applied_revision
+                and isinstance(payload.get("status"), str)
+                and payload.get("status") in TERMINAL_COMMAND_STATES
+                and payload.get("effects") == []
+                and payload.get("client_configs") == []
+            ):
+                # A late replica receipt can outlive retained command history.
+                # Acknowledge it without applying any state or advancing revision.
+                return None
         if command is None or command.node_id != int(node_id):
             raise NotFound("command not found for node")
         if command.status in TERMINAL_COMMAND_STATES and command.result is not None:

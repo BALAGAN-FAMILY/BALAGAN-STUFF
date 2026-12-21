@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from .command_retention import prune_replica_commands
 from .config import Settings
 from .crypto import ConfigCipher
 from .dispatcher import CommandDispatcher
@@ -29,12 +30,14 @@ async def worker_loop(
     config_cipher: ConfigCipher,
     offline_after_seconds: int,
     replica_settings: Settings | None = None,
+    replica_command_retention_days: int | None = None,
     poll_interval_seconds: float = 1.0,
 ) -> None:
     next_reconcile = utcnow()
     next_presence_scan = utcnow()
     next_entitlement_scan = utcnow()
     next_replica_scan = utcnow()
+    next_retention_scan = utcnow()
     consecutive_failures = 0
     while not stop_event.is_set():
         try:
@@ -104,6 +107,13 @@ async def worker_loop(
                 next_replica_scan = now + timedelta(
                     seconds=replica_settings.subscription_replica_interval_seconds
                 )
+            if replica_command_retention_days is not None and now >= next_retention_scan:
+                next_retention_scan = now + timedelta(minutes=1)
+                await asyncio.to_thread(
+                    _prune_replica_history,
+                    session_factory,
+                    now - timedelta(days=replica_command_retention_days),
+                )
         except Exception:
             consecutive_failures += 1
             logger.exception("Core background worker iteration failed")
@@ -134,6 +144,13 @@ def _process_refresh_job(
             command_deadline_seconds=command_deadline_seconds,
             replica_settings=replica_settings,
         )
+
+
+def _prune_replica_history(session_factory: sessionmaker[Session], cutoff: datetime) -> None:
+    with session_factory() as session:
+        removed = prune_replica_commands(session, cutoff=cutoff, limit=5000)
+        if removed:
+            logger.info("Removed %d superseded replica commands", removed)
 
 
 def _run_maintenance(

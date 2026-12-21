@@ -483,7 +483,11 @@ def build_router(
                         correlation_id=str(message.get("message_id")),
                         payload={
                             "result_message_id": str(message.get("message_id")),
-                            "command_id": command.id,
+                            "command_id": (
+                                command.id
+                                if command is not None
+                                else int(payload["command_id"])
+                            ),
                         },
                     )
             elif message_type == "resync_request":
