@@ -107,7 +107,10 @@ async def worker_loop(
                 next_replica_scan = now + timedelta(
                     seconds=replica_settings.subscription_replica_interval_seconds
                 )
-            if replica_command_retention_days is not None and now >= next_retention_scan:
+            if (
+                replica_command_retention_days is not None
+                and now >= next_retention_scan
+            ):
                 next_retention_scan = now + timedelta(minutes=1)
                 await asyncio.to_thread(
                     _prune_replica_history,
@@ -146,7 +149,9 @@ def _process_refresh_job(
         )
 
 
-def _prune_replica_history(session_factory: sessionmaker[Session], cutoff: datetime) -> None:
+def _prune_replica_history(
+    session_factory: sessionmaker[Session], cutoff: datetime
+) -> None:
     with session_factory() as session:
         removed = prune_replica_commands(session, cutoff=cutoff, limit=5000)
         if removed:

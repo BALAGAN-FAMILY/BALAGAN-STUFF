@@ -35,7 +35,9 @@ def prune_replica_commands(session: Session, *, cutoff: datetime, limit: int) ->
             select(Command.id)
             .join(CommandOutbox, CommandOutbox.command_id == Command.id)
             .where(
-                Command.command_type.in_(("subscription.upsert", "subscription.delete")),
+                Command.command_type.in_(
+                    ("subscription.upsert", "subscription.delete")
+                ),
                 Command.status.in_(TERMINAL_COMMAND_STATES),
                 Command.updated_at < cutoff,
                 CommandOutbox.status == "completed",
