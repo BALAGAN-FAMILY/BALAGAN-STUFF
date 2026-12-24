@@ -1,0 +1,31 @@
+{% set previous = (core_rotation_source.content | b64decode | from_json).services %}
+{% set base = core_worker_previous_files[0] | dirname %}
+{% set services = {} %}
+{% for service, config in previous.items() %}
+{% set updated = config | combine({"image": core_release_image_refs[service]}) %}
+{# Compose resolves override paths against the first Compose file. #}
+{% if "env_file" in config %}
+{% set files = [] %}
+{% set entries = config.env_file %}
+{% for entry in ([entries] if entries is string or entries is mapping else entries) %}
+{% set path = entry.path if entry is mapping else entry %}
+{% set absolute = path if path.startswith("/") else base ~ "/" ~ path %}
+{% set _ = files.append(entry | combine({"path": absolute}) if entry is mapping else absolute) %}
+{% endfor %}
+{% set _ = updated.update({"env_file": files}) %}
+{% endif %}
+{% if "volumes" in config %}
+{% set mounts = [] %}
+{% for mount in config.volumes %}
+{% if mount is mapping and mount.type == "bind" and not mount.source.startswith("/") %}
+{% set mount = mount | combine({"source": base ~ "/" ~ mount.source}) %}
+{% elif mount is string and ":" in mount and mount.startswith(".") %}
+{% set mount = base ~ "/" ~ mount %}
+{% endif %}
+{% set _ = mounts.append(mount) %}
+{% endfor %}
+{% set _ = updated.update({"volumes": mounts}) %}
+{% endif %}
+{% set _ = services.update({service: updated}) %}
+{% endfor %}
+{{ {"services": services} | to_json }}
