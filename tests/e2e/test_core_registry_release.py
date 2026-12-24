@@ -1,5 +1,6 @@
 import base64
 import json
+import os
 from pathlib import Path
 
 from jinja2 import Environment, StrictUndefined
@@ -58,8 +59,9 @@ def test_rotation_override_preserves_private_worker_settings_and_pins_images():
             "family_bot": {"image": "old", "environment": {"NODES": "example"}},
             worker: {
                 "image": "old",
-                "env_file": ["/private/cloud.env", "/private/worker.env"],
-                "volumes": ["/private:/run/rotation:ro", "/state:/var/lib/balagan/rotation"],
+                "env_file": ["/private/cloud.env", {"path": "worker.env", "required": False}],
+                "volumes": ["/private:/run/rotation:ro", "./state:/var/lib/balagan/rotation",
+                    {"type": "bind", "source": "../data", "target": "/data"}, "logs:/logs"],
                 "read_only": True,
                 "networks": ["backend", "egress"],
             },
@@ -68,6 +70,7 @@ def test_rotation_override_preserves_private_worker_settings_and_pins_images():
     images = {name: f"ghcr.io/example/{name}@sha256:{'a' * 64}" for name in previous["services"]}
     env = Environment(undefined=StrictUndefined)
     env.filters.update(
+        dirname=os.path.dirname,
         b64decode=base64.b64decode,
         from_json=json.loads,
         combine=lambda left, right: left | right,
@@ -75,11 +78,15 @@ def test_rotation_override_preserves_private_worker_settings_and_pins_images():
     )
     template = env.from_string((role / "templates/rotation.override.json.j2").read_text())
     rendered = template.render(
+        core_worker_previous_files=["/old/docker-compose.json", "/other/rotation.override.json"],
         core_rotation_source={"content": base64.b64encode(json.dumps(previous).encode()).decode()},
         core_release_image_refs=images,
     )
     for name, service in previous["services"].items():
         service["image"] = images[name]
+    previous["services"][worker]["env_file"][1]["path"] = "/old/worker.env"
+    previous["services"][worker]["volumes"][1] = "/old/./state:/var/lib/balagan/rotation"
+    previous["services"][worker]["volumes"][2]["source"] = "/old/../data"
     assert json.loads(rendered) == previous
 
 
