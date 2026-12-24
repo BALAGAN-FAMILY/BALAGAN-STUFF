@@ -1,8 +1,8 @@
 # BALAGAN Core control plane
 
-FastAPI Core для MVP: PostgreSQL desired state, transactional command outbox,
-node-initiated WebSocket gateway, enrollment, reconciliation и стабильные
-subscription URL.
+Core хранит желаемое состояние доступа в PostgreSQL, ставит команды в outbox
+вместе с изменениями подписки и доставляет их через исходящий WSS ноды.
+[Маршруты](../../docs/backend.md) · [Агенты](../../docs/provisioner.md) · [Выдача](../../docs/subscription.md)
 
 Family API также хранит управляемые операции замены ноды (ADR 0032):
 `/api/v1/family/node-rotations`. `prepare` не создаёт платных ресурсов;
@@ -10,7 +10,7 @@ Family API также хранит управляемые операции за�
 Доступ требует `X-Family-Key`, `X-Family-Admin-Id` и явной настройки
 `BALAGAN_CORE_NODE_ROTATION_ADMIN_IDS` (JSON список Telegram ID, по умолчанию
 пустой). Допустимые logical targets задаёт
-`BALAGAN_CORE_NODE_ROTATION_SOURCE_NAMES` (по умолчанию `["neth1"]`).
+`BALAGAN_CORE_NODE_ROTATION_SOURCE_NAMES` (список исходных нод задаётся в закрытой конфигурации).
 Миграция `0018` создаёт durable операции и notification outbox; preview URL
 шифруется тем же ConfigCipher, что client configs. Worker выполняет внешние
 действия отдельно от HTTP API и сохраняет logical Node ID при переносе.
@@ -39,7 +39,7 @@ Background worker перехватывает временные ошибки Pos
 exponential backoff до 30 секунд. Краткий перезапуск зависимости не требует
 ручного рестарта Core.
 
-## Entitlement lifecycle
+## Жизненный цикл доступа
 
 Core хранит одну строку `users` на Telegram account и несколько строк
 `subscriptions` на пользователя. У каждой подписки независимы token, status,
@@ -68,7 +68,7 @@ Agent в поле протокола `user_id`. Миграция сохраня�
 Billing. `admins` выбирает только активные личные (`kind=regular`) подписки
 этих Telegram ID; `all` выбирает все активные, включая family. Запрос
 возвращает `202` и `job_id`; `GET /api/v1/maintenance/refresh-jobs/{job_id}`
-показывает прогресс постановки команд в outbox. Одновременно работает не более
+показывает ход обновления, состояние команд и подтверждения реплики. Одновременно работает не более
 одного задания (`409` для второго). Worker обрабатывает по одной подписке за
 транзакцию и продолжает после рестарта. После постановки он ждёт успешного
 результата всех команд `user.upsert` от нод, затем сверяет обновлённое тело
@@ -76,7 +76,7 @@ Billing. `admins` выбирает только активные личные (`
 возвращает `complete`; ошибка или истечение команды возвращает `failed`.
 
 Перед обновлением Core для админского refresh необходимо применить миграции
-до `0016` (существующие требования для миграции `0015` сохраняются):
+как минимум до `0016` для функции refresh. Для полного выпуска нужен head выбранной версии. Используйте отдельную роль мигратора по [инструкции](../../docs/database-role-isolation.md). Команда в подготовленном окружении:
 
 ```bash
 .venv/bin/alembic -c core/control-plane/alembic.ini upgrade head

@@ -1,202 +1,58 @@
-# Provisioner BALAGAN
+# Управление доступом на VPN-нодах
 
-Фоновый worker. Единственный компонент, взаимодействующий с VPN-нодами.  
-Не является HTTP-сервером. Не открывает порты.
+По [ADR 0006](adr/0006-mvp-control-plane.md) команды доставляет Core, а применяет Node Agent через локальные адаптеры. Сервис из каталога `provisioner/` относится к прежней архитектуре. В `docker-compose.yml` и `docker-compose.production.yml` отдельного сервиса Provisioner нет.
 
----
+## Кто за что отвечает
 
-## Структура
-
-```
-provisioner/
-├── app/
-│   ├── main.py           ← asyncio.run(main()): recover → worker + reconciler
-│   ├── config.py         ← Settings (BACKEND_URL, POLL_INTERVAL, RECONCILE_INTERVAL)
-│   ├── backend_client.py ← HTTP-клиент к Backend Internal API (httpx AsyncClient)
-│   ├── worker.py         ← основной цикл: poll jobs каждые 5 сек
-│   ├── reconciler.py     ← сверка нод каждые 30 мин + прогон при старте
-│   └── xray_client/
-│       ├── client.py         ← HTTP к 3x-ui: auth, CRUD
-│       ├── models.py         ← Request/Response DTO для 3x-ui API
-│       └── exceptions.py     ← XrayAuthError, XrayClientNotFoundError, etc.
-├── tests/
-├── Dockerfile
-└── pyproject.toml
-```
-
----
-
-## Запуск
-
-```python
-async def main():
-    await recover_stale_jobs()   # сбросить in_progress → pending
-    await run_reconciler_once()  # немедленный прогон reconciler
-    await asyncio.gather(
-        run_worker(),
-        run_reconciler_loop(),
-    )
-```
-
----
-
-## Worker: цикл обработки jobs
-
-```
-Каждые 5 секунд:
-  jobs = GET /internal/v1/jobs/pending?limit=10
-  
-  Для каждого job (параллельно, с изоляцией по нодам):
-  
-    PATCH /internal/v1/jobs/{id} { status: "in_progress", started_at: now() }
-    
-    Выполнить операцию (xray_client):
-    
-      create        → add_client(email, expires_at, limit_ip)
-                      ← получить xray_uuid из ответа 3x-ui
-      
-      update_expiry → update_client(email, expires_at=new_ts)
-                      ← 3x-ui ротирует UUID: получить новый xray_uuid
-      
-      enable        → update_client(email, enabled=True)
-                      ← получить xray_uuid (может ротироваться)
-      
-      disable       → update_client(email, enabled=False)
-      
-      delete        → delete_client(email)
-      
-      sync          → get_client(email) → сравнить с payload → update если нужно
-    
-    Успех:
-      if xray_uuid изменился:
-        PATCH /internal/v1/vpn-clients/{vpn_client_id} { xray_uuid, last_synced_at }
-      PATCH /internal/v1/jobs/{id} { status: "completed", completed_at: now() }
-    
-    Ошибка сети / 3x-ui:
-      attempts += 1
-      if attempts < max_attempts:
-        backoff = [10s, 30s, 300s][attempts-1]
-        PATCH /internal/v1/jobs/{id} { status: "pending", scheduled_at: now+backoff, attempts }
-      else:
-        PATCH /internal/v1/jobs/{id} { status: "failed", error_message }
-```
-
-### Backoff
-
-| Попытка | Задержка перед следующей |
+| Компонент | Задача |
 |---|---|
-| 1 | 10 секунд |
-| 2 | 30 секунд |
-| 3 → failed | 5 минут (потом failed) |
+| [Core](../core/control-plane/) | Хранит требуемое состояние и команды в PostgreSQL, доставляет команды из `command_outbox` и получает результаты по каждому входу |
+| [Node Agent](../nodes/node-agent/) | Один на ноду. Открывает канал управления, ведёт журнал SQLite, обнаруживает входы, сообщает их возможности, состояние и трафик |
+| [vpn-agent](../nodes/vpn-agent/) | Один на вход. Обслуживает локальный HTTP API, вызывает API 3x-ui с Bearer-токеном и возвращает готовую конфигурацию клиента |
+| 3x-ui и Xray | Панель хранит настройки входов и клиентов, Xray обслуживает VPN-трафик |
 
-### Изоляция ошибок
+Параметры транспорта и правила выбора конфигурации описаны в [профилях VPN-ноды](vpn.md).
 
-Ошибка при обработке одной ноды не прерывает обработку другой.  
-`asyncio.gather(..., return_exceptions=True)` — каждая нода независима.
+## Подключение и настройки Node Agent
 
----
+При первичной регистрации агент локально создаёт закрытый ключ и запрос на сертификат. Одноразовый токен используется для HTTPS-запроса `/control/v1/enroll`. Агент открывает исходящее соединение WSS с взаимной проверкой сертификатов по пути `/control/v1/stream`. Для обновления сертификата используется `/control/v1/certificate/rotate`.
 
-## Reconciler: сверка нод
+В `config.yml` параметры `core_url` и `node_name` задают адрес Core и имя ноды, `state_dir` хранит состояние, `descriptors_dir` указывает на каталог описаний входов. Значения из [роли Ansible](../nodes/ansible/roles/node_agent/defaults/main.yml) по умолчанию:
 
-```
-Каждые 30 минут (и один раз при старте):
+| Параметр | Значение |
+|---|---|
+| `heartbeat_interval_seconds` | Сообщение о состоянии каждые 20 секунд |
+| `descriptor_scan_interval_seconds` | Проверка изменений описаний каждые 30 секунд |
+| `reconnect_max_seconds` | Пауза между попытками подключения до 60 секунд |
+| `certificate_check_interval_seconds` | Проверка срока сертификата каждые 21 600 секунд (6 часов) |
+| `certificate_renew_before_days` | Начало обновления за 7 дней до истечения |
 
-  Для каждой vpn_node WHERE is_active = TRUE:
+## Доставка и повтор команд
 
-    expected = GET /internal/v1/vpn-clients/active?node_id={id}
-    [{ user_id, vpn_client_id, xray_email, expires_at, is_enabled }]
-    Источник: пользователи с ACTIVE подпиской
+1. Core записывает команду в PostgreSQL в одной транзакции с изменением требуемого состояния. После обмена `hello` и `hello_ack` агент отправляет сведения о доступных входах. Core может повторно доставить команду после обрыва связи.
+2. Node Agent проверяет команду, включая срок исполнения новой команды, и сохраняет её в SQLite до отправки `command_ack` со статусом `accepted`. Это подтверждение приёма. Итог применения приходит отдельно в `command_result`.
+3. Для пользовательской операции агент проверяет поколение `user_generation` и ревизию `desired_revision`, затем вызывает адаптеры целевых входов. Для одного поколения пользователя агент сохраняет на ноде случайный клиентский UUID и передаёт его всем местным адаптерам. При переходе к новому поколению UUID меняется.
+4. Результат содержит данные по отдельным входам. При частичном успехе можно выдать уже полученные конфигурации и отдельно проверить ошибки остальных входов.
+5. Агент сохраняет результат в исходящей очереди SQLite перед отправкой. При согласованном расширении `result_ack.v1` он повторяет отправку до подтверждения по идентификаторам сообщения и команды. Без расширения агент помечает результат отправленным после передачи в WSS.
 
-    actual = xray_client.list_clients(inbound_id)
-    [{ email, uuid, enable, expiryTime }]
-    Источник: реальное состояние 3x-ui
+Журнал распознаёт повтор по `command_id`. Повтор с другими данными вызывает `COMMAND_REPLAY_CONFLICT`. Защита по поколению предотвращает применение старой команды к заново созданному пользователю. При диагностике после сбоя важно сохранить журнал вместе с привязками UUID.
 
-    expected_emails = { c.xray_email for c in expected }
-    actual_emails   = { c.email      for c in actual   }
+## Локальные операции
 
-    missing_on_node = expected_emails - actual_emails
-      → INSERT provisioning_job { operation=create }
+[Адаптер Node Agent](../nodes/node-agent/src/node_agent/adapters.py) обращается к `vpn-agent` через локальный HTTP. UUID в путях обозначает клиентский идентификатор из журнала.
 
-    extra_on_node = actual_emails - expected_emails
-      → INSERT provisioning_job { operation=disable }  (не delete)
+| Команда Core | Вызов адаптера |
+|---|---|
+| `user.upsert` | `POST /users` с полем `uuid` |
+| `user.disable` | `POST /users/{uuid}/disable` |
+| `user.enable` | `POST /users/{uuid}/enable` |
+| `user.delete` | `DELETE /users/{uuid}`, отсутствие клиента считается успехом |
+| `client_configs.get` | `GET /users/{uuid}/config` |
 
-    for common in expected_emails ∩ actual_emails:
-      exp = expected[email]
-      act = actual[email]
+Для проверки доступности служит `GET /health` без авторизации. Для `GET /info`, `GET /traffic` и операций с клиентами требуется локальный Bearer-токен. Команду `node.probe` обрабатывает сам Node Agent. Команды `subscription.upsert` и `subscription.delete` обновляют локальную реплику подписок. Выдача подписок через `subscription-edge` включается отдельно параметром `node_agent_subscription_edge_enabled`, по умолчанию он выключен.
 
-      if abs(exp.expires_at - act.expiryTime) > 60 сек:
-        → INSERT provisioning_job { operation=update_expiry }
+## Прежний Provisioner
 
-      if exp.xray_uuid != act.uuid:
-        → PATCH /internal/v1/vpn-clients/{id} { xray_uuid: act.uuid }
-        (без job — прямая синхронизация UUID, 3x-ui является истиной в UUID)
+В [старой реализации](../provisioner/app/) `worker.py` опрашивает Backend через `/internal/v1/jobs/pending` и напрямую вызывает панель. `reconciler.py` сверяет клиентов по email и может записать UUID из панели обратно в Backend. В `config.py` интервалы опроса и сверки по умолчанию составляют 5 и 1800 секунд соответственно.
 
-    Ошибка доступа к ноде:
-      → лог ошибки, продолжить следующую ноду
-
-    audit_log { action='reconciler.node.completed',
-                metadata={ node_id, created, disabled, updated, uuid_synced } }
-```
-
----
-
-## Восстановление после сбоя
-
-```
-Provisioner упал в момент выполнения job:
-  job.status = 'in_progress', job.started_at = T₀
-
-Provisioner перезапустился в T₁:
-
-  recover_stale_jobs():
-    GET /internal/v1/jobs/stale
-    ← jobs WHERE status='in_progress' AND started_at < now() - 10min
-
-    Для каждого:
-      PATCH /internal/v1/jobs/{id} { status='pending', started_at=null }
-
-  run_reconciler_once():
-    Немедленный полный прогон reconciler
-    Поймает все расхождения, накопленные за downtime
-
-  Далее: обычный worker + reconciler loop
-```
-
-3x-ui операции идемпотентны: `create` с уже существующим email не сломает систему — reconciler поймает и исправит.
-
----
-
-## Xray Client: взаимодействие с 3x-ui
-
-```
-Аутентификация:
-  GET <panel_url>/                      → cookie + CSRF из <meta name="csrf-token">
-  POST <panel_url>/login  JSON + X-Csrf-Token header
-  Сессия действует 6 часов.
-  Auto-reauth при 401/403/404.
-
-CRUD:
-  GET  /panel/api/inbounds/get/{id}        → конфиг inbound, список клиентов
-  POST /panel/api/clients/add              → { client: {...}, inboundIds: [N] }
-  POST /panel/api/clients/update/{email}   → обновление клиента
-  POST /panel/api/clients/del/{email}      → удаление
-  GET  /panel/api/clients/traffic/{email}  → статистика трафика
-```
-
-### Критические особенности
-
-**UUID ротация:**  
-3x-ui генерирует новый UUID при каждом `update`. После любого `update` — читать
-актуальный UUID из ответа и обновлять `vpn_clients.xray_uuid` в PostgreSQL.
-
-**Email — стабильный идентификатор:**  
-Клиент в 3x-ui идентифицируется по `email`, не UUID.  
-Формат: `{user_id}@balagan.vpn`. Email никогда не меняется.
-
-**CSRF:**  
-Каждый запрос к panel API требует CSRF-токен.  
-Xray Client получает его при аутентификации и прикладывает к каждому запросу.
-
-**limitIp:**  
-Работает только если в Xray настроен `access.log`.  
-Без access.log — лимит устройств не применяется (см. docs/vpn.md).
+Для диагностики текущей схемы проверьте по порядку запись в `command_outbox`, подключение ноды, подтверждение приёма и результат нужного `instance_id`. Если команда принята, но конфигурация отсутствует, проверьте состояние локального адаптера и совпадение публичных параметров с ответом панели.

@@ -1,5 +1,7 @@
 # REPORT — production VPN node handoff
 
+> Исторические данные. Действующая схема описана в [архитектуре](docs/architecture.md).
+
 Дата: 2026-07-04
 
 ## Что было реализовано
@@ -44,7 +46,7 @@
   - `encryption=none`.
 - TCP-путь до NL1 не является причиной:
   - `tcpdump` видит SYN/SYN-ACK/ACK от клиента;
-  - внешний `openssl s_client` до `45.128.232.102:8443` получает TLS 1.3 decoy certificate.
+  - внешний `openssl s_client` до `<example-host>:8443` получает TLS 1.3 decoy certificate.
 - UFW/nftables/iptables/DNAT на NL1 не объясняют проблему:
   - `8443/tcp` разрешен;
   - NAT-таблица пустая;
@@ -85,14 +87,14 @@ REALITY: processed invalid connection from <client-ip>:<port>: failed to read cl
 - Проверялись runtime Reality inbound, streamSettings, realitySettings, sniffing, routing, policy.
 - Сравнивалась текущая конфигурация с предыдущей рабочей конфигурацией из старого репозитория.
 - Получался native share link 3x-ui для NL1 и сравнивался с Sub Hub URI.
-- Старая DE-нода `45.9.116.138` подключена к новой архитектуре как `eu-de-old`.
+- Старая DE-нода `<example-host>` подключена к новой архитектуре как `eu-de-old`.
 - Provisioner создал клиента на DE-old:
-  - email: `22a7d5f4-baec-42bf-80aa-736393db6efb@balagan.vpn`
-  - UUID: `3fab4c1f-7749-43e1-9bf5-86581037e3b9`
+  - email: `<example-uuid>@balagan.vpn`
+  - UUID: `<example-uuid>`
 - Sub Hub выдал URI для DE-old:
 
 ```text
-vless://3fab4c1f-7749-43e1-9bf5-86581037e3b9@45.9.116.138:443?security=reality&sni=www.microsoft.com&pbk=zcYNXHkSgQAezSLA_Hc_i2QS94OkMMMSHoZdFQ9HIFg&sid=6c1cef265d081b44&fp=chrome&flow=xtls-rprx-vision&encryption=none&type=tcp#Germany%20DE%20Old
+<архивная клиентская ссылка удалена>
 ```
 - Начат, но остановлен пользователем, UI-контроль через 3x-ui web interface для создания manual client на DE-old.
 

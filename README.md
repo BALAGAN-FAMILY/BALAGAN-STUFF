@@ -1,132 +1,75 @@
 # BALAGAN
 
-BALAGAN — VPN-сервис на базе VLESS + Reality. Telegram-бот, автоматическое управление
-подписками, поддержка нескольких VPN-нод в разных геолокациях.
+BALAGAN управляет покупкой, продлением и выдачей VPN-подписок через Telegram.
+Один клиент может иметь несколько подписок. Каждая получает отдельную ссылку.
+По ссылке приложение скачивает конфигурации, затем подключается к выбранной VPN-ноде.
 
-Проект строится с нуля. Рабочий язык документации — русский.
+## Как проходит запрос
 
-Стабильная ветка — `main`. Проверенные изменения из рабочих веток объединяются
-в неё с сохранением истории; новые задачи начинаются от актуальной `main`.
-GitHub Actions проверяет код и сборку образов, но обновление `main` само по себе
-не развёртывает изменения на серверах. Эксплуатационное состояние и отдельные
+1. Пользовательский бот обращается к Billing за тарифами, заказом и состоянием оплаты. Billing сверяет платёж с ЮKassa и ставит выдачу доступа в очередь.
+2. Core хранит состояние подписки и назначений в PostgreSQL. Node Agent устанавливает исходящее WSS-соединение с Core и передаёт команды локальным VPN Agent. Агенты работают с 3x-ui и возвращают результат.
+3. Core собирает подписку и синхронизирует её с выделенным сервером выдачи. Billing проверяет готовность доставки. Бот передаёт пользователю URL подписки.
+4. Family-бот обращается к Core по отдельному API. Он управляет семейными подписками и даёт уполномоченным администраторам доступ к ротации ноды.
+
+[Архитектура и границы сервисов](docs/architecture.md) · [Состояние развёртывания](docs/current-state.md) · [Справочник API](docs/backend.md)
+
+## Как внести изменение
+
+Репозиторий публичный. Создавайте рабочую ветку от актуальной `main` и открывайте
+pull request. Для слияния требуется завершённое ревью Codex последнего коммита
+без открытых замечаний. Если ревью не запустилось, участник с доступом к Codex
+может написать `@codex review` в PR. [Как проверить статус ревью](docs/ci-cd.md#обязательное-ревью-codex)
+
+После слияния в `main` GitHub Actions запускает CI и при успехе публикует
+образы в GHCR. Для развёртывания на серверах проверьте [совместимость манифеста с ролью Ansible](docs/deployment.md#выпуск-из-ghcr).
+Эксплуатационное состояние и отдельные
 deployment overrides описаны в [docs/current-state.md](docs/current-state.md).
 
-Консолидация `main`, архив старых веток и границы восстановления описаны в
-[Git и восстановление](docs/git-and-recovery.md). Развёртывание всего проекта
-с нуля отдельно не проверялось; Git не содержит эксплуатационные секреты и БД.
+## С чего начать
 
-Повторная доставка команд защищена per-user/per-inbound revision fencing:
-устаревшая команда не отменяет более новое состояние, а её поздний результат
-не перезаписывает assignments и configs в Core. См. [ADR 0026](docs/adr/0026-monotonic-command-fencing.md).
+- **Разработчику** — [архитектура](docs/architecture.md), [настройки компонентов](docs/configuration.md), [API](docs/backend.md) и [изменения схемы](docs/database.md).
+- **Оператору** — [проверка окружения](docs/current-state.md), [диагностика](docs/operations.md), [критерии выпуска](docs/release-checklist.md) и [восстановление](docs/postgres-recovery.md).
+- **Поддержке** — [оплата](docs/payments.md), [выдача ссылки](docs/subscription.md), [продление](docs/customer-paid-renewals.md) и [восстановление меню](docs/bot-chat-recovery.md).
 
-Core и Billing используют раздельные ограниченные роли PostgreSQL. Перед стартом
-релиза миграции выполняются отдельными maintenance jobs, не внутри HTTP runtime.
-Подготовка секретов, права и откат: [A03](docs/database-role-isolation.md).
+## Карта проекта
 
-> **Текущий MVP baseline:** control plane переводится на один Node Agent на
-> каждой ноде, node-initiated WSS и PostgreSQL transactional outbox. Существующий
-> direct-to-3x-ui Provisioner является legacy-материалом для миграции. См.
-> [приоритетный план](docs/mvp-baseline-and-codex-plan.md) и
-> [ADR 0006](docs/adr/0006-mvp-control-plane.md).
+| Задача | Код и инструкции |
+|---|---|
+| Изменить жизненный цикл подписки | [Core](core/control-plane/), [выдача подписок](docs/subscription.md), [команды и повторы](docs/provisioner.md) |
+| Разобраться с оплатой или продлением | [Billing](core/billing/), [платежи](docs/payments.md), [продление](docs/customer-paid-renewals.md), [партнёры](docs/affiliate.md) |
+| Изменить интерфейс Telegram | [Основной бот](core/telegram-bot/), [Family](core/family-bot/), [сценарии](docs/commerce-and-telegram.md), [восстановление меню](docs/bot-chat-recovery.md) |
+| Проверить доступ к семейным подпискам | [Проверка владельца](docs/family-owner-verification.md) |
+| Разобраться с данными | [Схема БД](docs/database.md), [роли](docs/database-role-isolation.md), [финансовая выгрузка](docs/finance-export.md) |
+| Добавить или обновить ноду | [Агенты](nodes/), [профили](docs/vpn.md), [Ansible](nodes/ansible/README.md), [пробное развёртывание](docs/canary-deployment.md) |
+| Заменить сервер | [Ротация](docs/node-rotation.md), [worker](infra/node-rotation-worker/), [Terraform](infra/terraform/cloudcore/), [ADR 0038](docs/adr/0038-openstack-disk-clone.md) |
+| Проверить протокол | [Контракты](contracts/), [Core–Node E2E](tests/e2e/README.md) |
+| Выпустить релиз | [CI и GHCR](docs/ci-cd.md), [развёртывание](docs/deployment.md), [Ansible Core](infra/ansible/README.md) |
+| Разобрать оповещение или восстановить данные | [Диагностика](docs/operations.md), [резервные копии и восстановление](docs/postgres-recovery.md) |
+| Найти обоснование решения | [Архитектурные решения](docs/adr/), [восстановление исходников](docs/git-and-recovery.md), [приоритеты](docs/roadmap.md) |
 
-Family-бот работает отдельным контейнером. В текущем коде администратор видит
-и отзывает только свои семейные подписки; для обновления существующего
-развёртывания нужны миграция Core 0015 и назначение владельца старым записям.
-См. [Family Bot](core/family-bot/README.md) и
-[ADR 0022](docs/adr/0022-family-owner-isolation.md).
+В `core/` находятся действующие приложения. Корневые `backend/`, `provisioner/`,
+`telegram_bot/` и `sub_hub/` сохраняют прежнюю реализацию и её тесты.
+Для выбора рабочего компонента сверяйтесь с [картой сервисов](core/README.md).
 
----
+## Локальная проверка
 
-Отдельная финансовая выгрузка `core/finance-exporter` установлена на ядре:
-Billing и ЮKassa → Google Sheets. Она не изменяет данные Billing и работает
-независимо от продажи и выдачи подписок.
-См. [финансовую выгрузку](docs/finance-export.md) и ADR 0026.
-
-## Архитектура
-
-Система разделена на два слоя:
-
-- **Core Server** — управляет бизнес-логикой, хранит данные, оркестрирует ноды.
-- **VPN-ноды** — отдельные VPS в разных геолокациях, полностью независимы.
-
-Подробнее: [docs/architecture.md](docs/architecture.md)
-
----
-
-## Структура репозитория
-
-```text
-BALAGAN-STUFF/
-├── core/             ← FastAPI Core MVP и PostgreSQL migrations
-├── nodes/            ← Node Agent, legacy vpn-agent и безопасный Ansible
-├── backend/          ← FastAPI: API, бизнес-логика, Source of Truth
-├── provisioner/      ← прежний worker; исходный материал для миграции
-├── contracts/        ← executable Core–Node/descriptor contracts этапа 0
-├── release/          ← release manifest schema и synthetic example
-├── tests/e2e/        ← lifecycle, restart, partial failure и 2k load tests
-├── telegram_bot/     ← пользовательский интерфейс (aiogram)
-├── sub_hub/          ← выдача subscription-ссылок (VLESS URI)
-├── infra/            ← Nginx, PostgreSQL init.sql
-├── docs/             ← вся документация
-│   ├── adr/          ← Architecture Decision Records
-│   └── archive/      ← исторические документы
-├── scripts/          ← локальные операционные скрипты
-├── docker-compose.yml ← legacy compose до отдельной миграции
-└── README.md
-```
-
----
-
-## Документация
-
-| Документ | Содержание |
-| --- | --- |
-| [docs/architecture.md](docs/architecture.md) | Общая архитектура системы |
-| [docs/backend.md](docs/backend.md) | Backend: структура, API, слои |
-| [docs/database.md](docs/database.md) | PostgreSQL: схема, таблицы, индексы |
-| [docs/provisioner.md](docs/provisioner.md) | Provisioner: worker, reconciler, Xray Client |
-| [docs/subscription.md](docs/subscription.md) | Subscription Hub: VLESS URI |
-| [docs/vpn.md](docs/vpn.md) | VPN-ноды: протокол, 3x-ui, добавление нод |
-| [docs/payments.md](docs/payments.md) | Платёжная система: Robokassa |
-| [docs/deployment.md](docs/deployment.md) | Развёртывание: Docker Compose, окружение |
-| [docs/roadmap.md](docs/roadmap.md) | Roadmap и этапы реализации |
-| [MVP baseline](docs/mvp-baseline-and-codex-plan.md) | Приоритетные решения и последовательность этапов |
-| [Текущее состояние](docs/current-state.md) | Что реально развёрнуто, как взаимодействует и проверяется |
-| [Telegram и Billing](docs/commerce-and-telegram.md) | Автономная оплата, provisioning и выдача подписки |
-| [Production readiness](docs/production-readiness.md) | Обязательные внешние проверки перед production |
-| [Production gates этапа 4](docs/production-gates.md) | Выполненные canary-проверки и оставшиеся production gates |
-| [GitHub Actions](docs/ci-cd.md) | CI и ручная публикация образов без production-деплоя |
-
-### Architecture Decision Records
-
-| ADR | Решение |
-| --- | --- |
-| [ADR 0001](docs/adr/0001-core-server.md) | Архитектура Core Server |
-| [ADR 0002](docs/adr/0002-source-of-truth.md) | Backend + PostgreSQL как Source of Truth |
-| [ADR 0003](docs/adr/0003-provisioner.md) | Прежний Provisioner (заменён ADR 0006) |
-| [ADR 0004](docs/adr/0004-node-architecture.md) | Независимость VPN-нод (частично заменён) |
-| [ADR 0005](docs/adr/0005-project-structure.md) | Структура репозитория |
-| [ADR 0006](docs/adr/0006-mvp-control-plane.md) | Node Agent, WSS/HTTPS, outbox и legacy adapter |
-
----
-
-## Локальная проверка нового runtime path
+Из корня проекта в Bash с Python 3.12 выполните следующие команды для проверки
+Core, агентов и локальных интеграционных сценариев.
 
 ```bash
 python3.12 -m venv .venv
-.venv/bin/pip install -e './core/control-plane[dev]'
-.venv/bin/pip install -e './nodes/node-agent[dev]'
-.venv/bin/pip install -e './nodes/vpn-agent[dev]'
-.venv/bin/pytest core/control-plane/tests
-.venv/bin/pytest nodes/node-agent/tests
-.venv/bin/pytest nodes/vpn-agent/tests nodes/ansible/tests
-.venv/bin/pytest tests/e2e --durations=10
+source .venv/bin/activate
+python -m pip install -e './core/control-plane[dev]' -e './nodes/node-agent[dev]' -e './nodes/vpn-agent[dev]'
+python -m pip install -r nodes/ansible/requirements-dev.txt Jinja2
+python -m pytest core/control-plane/tests
+python -m pytest nodes/node-agent/tests
+python -m pytest nodes/vpn-agent/tests
+python -m pytest tests/e2e nodes/ansible/tests nodes/ansible/rotation/tests
 ```
 
-Это не deployment. Реальные серверы используются только после отдельного
-подтверждения и прохождения [production gates](docs/production-gates.md).
-
----
+Для остальных пакетов используйте [матрицу CI](.github/workflows/ci.yml).
+Для локального Compose подготовьте отдельные тестовые реквизиты, роли БД и CA
+по [инструкции развёртывания](docs/deployment.md).
 
 ## Правила безопасности
 

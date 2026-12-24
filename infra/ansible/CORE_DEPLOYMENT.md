@@ -71,10 +71,13 @@ ANSIBLE_CONFIG=infra/ansible/ansible.cfg ansible-playbook \
 
 ## Existing production Core: GHCR application release
 
-`playbooks/deploy-core-release.yml` updates only Core, Billing, Telegram Bot and
-Family Bot from an immutable `balagan-core-release-manifest` digest. It retains
-the active PostgreSQL and Nginx images, Docker networks, volumes, TLS/CA and
-private env-files. It does not run migrations.
+`playbooks/deploy-core-release.yml` updates Core, Billing, Telegram Bot, Family Bot
+and the existing rotation worker from one immutable manifest. It retains the
+PostgreSQL and Nginx images and restarts Nginx to refresh the Core address.
+The operator schedules deployment independently of VPS replacement. The role
+does not wait for active rotations or run migrations. Keep both Compose files
+from the previous release and their referenced private configuration available.
+See [the worker rollout prerequisites](../node-rotation-worker/README.md#обновление-из-ghcr).
 
 Create and encrypt a private vars file from
 `inventory/core-registry-release-vars.yml.example`. The GHCR credential needs

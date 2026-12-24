@@ -15,12 +15,18 @@
    получает изолированный PostgreSQL 16. Пакет `contracts` — обязательная
    проверка: фикстуры используют числовые ID как текущий Core–Node protocol,
    а синтетические URI включают VLESS, Trojan и Hysteria2.
-2. Core–Node E2E и тесты Ansible-шаблонов, не требующие реальных серверов.
-3. Сборку Docker-образов Core, Billing, Telegram Bot, Node Agent, VPN Agent и
-   PostgreSQL без отправки в registry.
+2. Ruff, Core–Node E2E, тесты шаблонов Ansible и ротации, проверка синтаксиса обновления ноды.
+3. В `infra/terraform/cloudcore` выполняются `init -backend=false`, `fmt -check -recursive`, `validate` и `test` с имитацией облачного API.
+4. Сборку девяти образов без отправки в registry. В матрицу входят Core, Billing, оба бота, оба агента, PostgreSQL, worker ротации и проверка восстановления.
 
 Задания не получают production-секретов. Проверки Ansible используют тестовые
 шаблоны, а не приватный inventory или Vault.
+
+Отдельное задание PostgreSQL 16 запускает тесты прав и миграций, проверяет
+ротацию и миграцию владельца Family. Скрипты `restart_drill.py` и
+`application_recovery_drill.py` создают одноразовые окружения для проверки
+восстановления. Используйте изолированный Docker-хост без рабочих томов.
+[Инструкции восстановления](postgres-recovery.md)
 
 ## Обязательное ревью Codex
 
@@ -39,22 +45,33 @@ Codex. Используется код из доверенной ветки, с 
 В текущих настройках Codex автоматическое ревью распространяется на PR
 участников команды. Остальные PR также должны получить ревью для слияния.
 
-Для блокировки слияния в настройках защиты `main` требуется добавить
-commit status `Codex Review Gate` в список обязательных проверок, сохранив
-действующие правила CI и одобрения. Администраторы также подчиняются этому
-правилу. При сбое доставки события можно вручную запустить workflow
-`Codex review gate` из `main` с номером PR. Он повторно читает комментарии
-через GitHub API.
+В публичном репозитории действует [правило защиты main](https://github.com/BALAGAN-FAMILY/BALAGAN-STUFF/settings/rules/30352718).
+Оно требует PR и успешного статуса `Codex Review Gate` от GitHub Actions.
+Список исключений пуст. Число обязательных одобрений от людей равно нулю.
+Тесты и сборка CI запускаются отдельно. Единственный обязательный статус
+в этом правиле — `Codex Review Gate`.
 
-В GitHub проверяется статус именно нового SHA после каждого push. Для
-диагностики используется строка `Codex Review Gate` в списке проверок PR
-и сводка `Codex Review Summary` в обсуждении текущего PR.
+В списке проверок PR откройте `Codex Review Gate` и сравните SHA последнего коммита
+со сводкой `Codex Review Summary` в обсуждении PR.
+
+| Статус | Действия автора |
+|---|---|
+| `pending` | Переведите черновик в Ready for review. Дождитесь результата для текущего SHA. Если ревью пропущено, запросите его через `@codex review`. |
+| `failure` | Исправьте замечания, отправьте изменения в ветку PR и дождитесь повторного ревью. Проверка читает признак открытых замечаний из сводки Codex. |
+| `success` | Codex завершил ревью текущего SHA без открытых замечаний. Перед слиянием проверьте также результат CI. |
+
+Если сводка обновилась, а статус отстаёт, откройте **Actions → Codex review gate
+→ Run workflow**, выберите `main` и укажите номер PR в `pr_number`. Этот запуск
+перечитает сводку через GitHub API. Для повторного анализа кода используйте
+комментарий `@codex review`.
 
 Интеграция зависит от формата машинной сводки `codex-review-state:v1`,
 публикуемой официальным ботом Codex. Если формат изменится, слияние останется
 заблокированным до обновления интеграции.
 
 ## Публикация в GHCR после push в main
+
+В задании `Tests / contracts` [тест манифеста](../contracts/tests/test_release_manifest.py) сверяет список сборки и отдельно добавленный `edge` с проверкой Ansible. Обязательны [все девять компонентов](deployment.md#выпуск-из-ghcr). [Тесты роли](../tests/e2e/test_core_registry_release.py) проверяют перенос настроек, выбор образов и команды обновления и отката worker.
 
 Каждый push в `main` запускает `Publish images`. Workflow полностью выполняет
 тот же CI, затем отправляет образы в GHCR с тегами `sha-<полный SHA>` и `main`.
@@ -72,11 +89,12 @@ Workflow использует `GITHUB_TOKEN`; персональный токе�
 не нужны. Если организация ограничивает Actions, нужно разрешить две
 закреплённые версии `actions/checkout` и `actions/setup-python`.
 
-Выпуск **не меняет работающие серверы**. Для обычного application release
+Выпуск **не меняет работающие серверы**. Для обновления приложений
 оператор передаёт digest manifest и read-only `read:packages` credential в
 приватный Vault-файл, затем запускает `deploy-core-release.yml`. Playbook
-извлекает manifest, создаёт backup, проверяет Compose bundle и обновляет Core,
-Billing и ботов с health checks и rollback. PostgreSQL, Nginx, сети, volumes,
+извлекает manifest, проверяет Compose, создаёт резервную копию и обновляет Core,
+Billing, обоих ботов и worker ротации. После обновления Core роль перезапускает
+Nginx для обновления адреса Core. Смена образов PostgreSQL и Nginx, сети, volumes,
 on-host secrets и миграции не входят в этот путь. Они требуют отдельного,
 явно согласованного rollout.
 
@@ -94,5 +112,32 @@ python3.12 -m pytest core/control-plane/tests
 `nodes/ansible/requirements-dev.txt` и выполните:
 
 ```bash
-python3.12 -m pytest tests/e2e nodes/ansible/tests
+python3.12 -m pytest tests/e2e nodes/ansible/tests nodes/ansible/rotation/tests
+```
+
+## Правила ветки и смена видимости
+
+`Require Codex review for main` — правило для ветки по умолчанию (Branch ruleset).
+При переходе с Private на Public GitHub отключает правила типа Push ruleset.
+Они регулируют отправку изменений в репозиторий и его форки. Требование
+`Codex Review Gate` относится к правилам ветки. Для проверки откройте
+[правила main](https://github.com/BALAGAN-FAMILY/BALAGAN-STUFF/rules?ref=refs%2Fheads%2Fmain)
+и проверьте источник статуса GitHub Actions. На GitHub Free для организаций правила
+ветки применяются к публичным репозиториям. При возврате к приватному режиму
+потребуется проверить тариф и фактическое применение защиты.
+[Смена видимости](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility) · [Доступность правил](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)
+
+## Проверка публичных PR
+
+Для PR из форка сначала проверьте допуск запуска Actions и наличие сводки Codex.
+В [workflow ревью](../.github/workflows/codex-review-gate.yml) используется
+`pull_request_target`. Проверяйте политики организации при изменении видимости
+или разрешений. Задание получает `statuses: write` и выполняет скрипт из
+`github.workflow_sha`. Сохраняйте эту привязку при изменении workflow.
+Выполнение тестов кода автора PR происходит в отдельном `ci.yml`.
+
+Локально логику обработки сводки проверяет команда из корня проекта.
+
+```bash
+python -m unittest discover -s .github/scripts -p test_codex_review_gate.py
 ```

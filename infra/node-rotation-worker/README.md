@@ -1,5 +1,11 @@
 # Отдельный worker ротации
 
+[Порядок действий оператора](../../docs/node-rotation.md) · [Проверка релиза](../../docs/deployment.md) · [Клонирование диска](../../docs/adr/0038-openstack-disk-clone.md)
+
+Режим операции фиксируется при её создании. Для `terraform.disk_clone` нужны
+приватные образы Glance, возможность rebuild и два окна остановки источника.
+При восстановлении ориентируйтесь на сохранённую операцию и фактических владельцев ресурсов.
+
 Для переноса без SSH к источнику доступен opt-in `terraform.disk_clone: true`:
 см. [копирование диска](../../docs/node-rotation.md). Нужны Nova stop/start,
 createImage/rebuild, Glance private images и Neutron SG API. Источник должен быть

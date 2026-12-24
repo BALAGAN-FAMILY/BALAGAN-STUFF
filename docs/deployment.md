@@ -1,393 +1,53 @@
 # Развёртывание BALAGAN
 
-## Обязательная подготовка PostgreSQL после A03, 11 октября 2026
+## Выбор сценария
 
-Core/Billing больше не используют `postgres` и не запускают Alembic при старте.
-Перед новым релизом явно выполнить миграционные jobs с отдельными секретами;
-затем запускать приложения с ограниченными `BALAGAN_*_DATABASE_URL`. Compose
-не подставляет административный URL при отсутствии рабочего. Ansible требует
-подтверждённую подготовку ролей/миграций и соответствующие переменные.
-Инструкции и ограничения установки с нуля: [database-role-isolation.md](database-role-isolation.md).
-Актуальные production overrides и откат: [current-state.md](current-state.md).
+| Задача | Точка входа | Область действия |
+|---|---|---|
+| Проверить состав локального проекта | `docker compose config --services` с заполненным закрытым окружением | `docker-compose.yml` |
+| Подготовить Core | `infra/ansible/playbooks/deploy-core.yml` | Подготовка хоста, TLS, сборка из репозитория, таймер копирования |
+| Проверить готовый комплект релиза | `preflight-core-release.yml` в том же каталоге | Проверка без запуска контейнеров |
+| Обновить приложения на существующем Core | `deploy-core-release.yml` | Core, Billing, оба бота, worker ротации и перезапуск Nginx |
+| Обновить одну VPN-ноду | [Пробное обновление](canary-deployment.md) | Ansible из `nodes/ansible` |
+| Заменить сервер ноды | [Ротация](node-rotation.md) | Отдельный worker, Terraform и Ansible |
+| Проверить копии обеих БД | [Восстановление PostgreSQL](postgres-recovery.md) | Отдельный получатель копий |
 
-## Refresh-задания администраторов, 30 сентября 2026
+Изменения серверов требуют отдельного согласования. Храните инвентарь, файлы окружения, ключи и состояние Terraform вне Git. Для Core используйте `infra/ansible/ansible.cfg` и закрытые переменные Ansible Vault. Сверяйте фактические файлы Compose в порядке их применения, имя проекта, сети и тома с выбранным сценарием. Историю развёртываний см. в [описании состояния](current-state.md).
 
-Core `balagan-refresh-core:ae8caef`, Billing
-`balagan-refresh-billing:421572f` и обычный Telegram Bot
-`balagan-refresh-telegram-bot:ae8caef` развёрнуты на Core VPS через
-`release/compose.admin-refresh.yml` поверх прежних Compose-файлов.
-Family Bot и PostgreSQL не пересоздавались. Перед миграцией Core `0016`
-созданы и проверены дампы обеих БД в
-`/opt/balagan/backups/admin-refresh-ae8caef-S2UAzH`.
+## Сервисы и первый запуск
 
-В production Billing ранее уже была применена миграция `billing_0015`,
-отсутствовавшая в исходной ветке. Первое переключение Billing поэтому не
-стартовало; прежний образ был немедленно восстановлен. Ревизия добавлена в
-репозиторий, новый образ `421572f` проверен на совпадение Alembic head с БД
-и успешно запущен. Старые образы сохранены для отката. Core и Billing
-отвечают `200`, три ноды подключены, число подписок до и после совпадает.
-Массовый refresh при deployment не запускался: его запускает администратор
-через кнопку бота. Статус `complete` появляется только после результатов нод
-и подтверждения реплики msk1. Существовавшая до rollout ошибка повторной
-доставки уведомления в недоступный Telegram-чат (`chat not found`) не связана
-с этим изменением.
+Базовый Compose поднимает PostgreSQL, Core, Billing и `telegram_bot`. Профиль `family` добавляет `family_bot` с собственным томом состояния. Профиль `node` включает `node_agent` и `vpn_agent`. На рабочей ноде один Node Agent устанавливает исходящее соединение WSS с Core по mTLS и передаёт команды локальным адаптерам. Пользовательский трафик идёт через ноду.
 
-2 октября 2026 Core обновлён отдельно до `balagan-refresh-core:619c5a3-wss1`.
-Образ собран поверх прежнего `ae8caef` с заменой только `workers.py` и
-`api.py` через `release/Dockerfile.core-worker-hotfix`; версии зависимостей и
-миграции не менялись. Прежний образ сохранён для отката. Регулярная сверка
-реплики и синхронная обработка WSS-отчётов теперь не блокируют event loop.
-После переключения 14 последовательных проверок статуса refresh-задания
-вернули `200/complete` (максимум около 2,1 с); первый запрос пришёлся на
-старт контейнера. Core и Billing `/health` возвращают `200`, четыре ноды
-отображаются подключёнными. В логах остаются исключения при обрыве WSS
-(`WebSocketDisconnected` и неудачная отправка команды в закрытый сокет);
-фоновые повторы продолжаются. Эта отдельная проблема требует наблюдения.
+1. Подготовьте окружение и хранилища. В базовом Compose PostgreSQL, Core и Billing публикуются на loopback хоста на портах 5432, 8080 и 8090 соответственно. В `docker-compose.production.yml` порты приложений на хосте меняются на 18080 и 18090. Для внешнего доступа проверьте выбранную конфигурацию TLS и прокси. Плейбук `provision-public-certificate.yml` работает с группой `certificate_hosts`.
+2. Подготовьте обе базы и раздельные роли по [инструкции PostgreSQL](database-role-isolation.md). Приложения требуют ограниченные `BALAGAN_CORE_DATABASE_URL` и `BALAGAN_BILLING_DATABASE_URL`. Проверьте резервные копии перед изменением схемы.
+3. Для исходной сборки подключите `release/compose.database-migrations.yml` к базовому Compose. В профиле `database-maintenance` выполните `core_migrate` и `billing_migrate` с отдельными файлами окружения мигратора. Обе задачи выполняют `alembic upgrade head`. Сверьте ревизии с выбранным кодом. Приложения стартуют без автоматического обновления схемы. Роль `core_deploy` требует подтверждения подготовки ролей и миграций.
+4. Проверьте готовность PostgreSQL, ответы `/health` Core и Billing, запросы к данным, подключение агентов и доставку команд. Для ботов отдельно проверьте получение обновлений. Для Family Bot задайте токен, список администраторов и отдельный семейный ключ API в закрытом окружении Core и бота. Проверьте изоляцию владельцев, выдачу и отзыв тестовой ссылки на Core и реплике.
+5. Проверьте активный таймер, свежесть пары дампов и результат восстановления на получателе. Варианты таймера описаны в [инструкции резервирования](postgres-recovery.md).
 
-## Family Bot (после отдельного разрешения на production)
+## Выпуск из GHCR
 
-В `docker-compose.yml` сервис `family_bot` вынесен в профиль `family` и
-работает отдельным контейнером без опубликованных портов и доступа к БД.
-Для запуска нужны непустые `BALAGAN_FAMILY_BOT_TOKEN`,
-`BALAGAN_FAMILY_BOT_ADMIN_IDS` (список Telegram ID через запятую) и
-`BALAGAN_FAMILY_API_KEY`. Последний передаётся Core как
-`BALAGAN_CORE_FAMILY_API_KEY`, боту — как `BALAGAN_FAMILY_BOT_CORE_API_KEY`.
-Ключ должен отличаться от общего Core admin key. Выполнить миграцию Core
-0014 до запуска бота. Перед включением в production проверить создание
-одного canary-родственника, отсутствие запрещённых заголовков на Core и
-msk1, доступность CDN URI, а затем отзыв ссылки и VPN credentials.
+[Роль Core](../infra/ansible/roles/core_registry_release/tasks/main.yml) требует ровно девять ключей в `images`. Пять образов обновляются на Core — `core`, `billing`, `telegram-bot`, `family-bot` и `rotation-worker`. Два образа агентов (`node-agent`, `vpn-agent`) предназначены для отдельной выкладки на ноды. Для `postgres` и `edge` роль сохраняет текущие образы с сервера. Манифест из восьми компонентов не пройдёт проверку, в том числе при выборе старого релиза для отката.
 
-Токен бота и семейный ключ хранятся только в секретах окружения, не в Git.
-Включение: `docker compose --profile family up -d --build family_bot` после
-обновления Core. На сервере Core с immutable snapshot вместо изменения
-основного Compose использован описанный ниже overlay.
+Публикация при отправке в `main` или ручном запуске формирует OCI-образ `balagan-core-release-manifest` с файлом `release-manifest.json`, полной ревизией Git и ссылками на образы по digest. Образ `restore-drill` публикуется отдельно. Выпуск образов и применение релиза на сервере выполняются раздельно.
 
-Для Core, запущенного из immutable snapshot без `.git`, предусмотрен overlay
-`core/family-bot/ops/compose.family-production.yml`: два контекста сборки
-указывают на изолированный release directory, а секреты находятся в отдельном
-файле окружения с режимом `0600`. Overlay сохраняет рабочий production Compose
-и даёт новым образам отдельные теги; предыдущий Core-образ остаётся доступен
-для быстрого отката. Перед применением migration 0014 нужен проверенный
-`pg_dump -Fc` базы `balagan`; прежние системные backup/healthcheck units
-могут не соответствовать контейнерному deployment и не являются доказательством
-наличия актуального бэкапа.
+### Подготовка и порядок обновления
 
-25 сентября 2026 family release `e740123` развёрнут на Core отдельным
-контейнером `family_bot` и новым Core-образом с миграцией `0014`. Перед
-миграцией создан и проверен custom-format backup Core; работающий production
-Compose и прежние образы не перезаписывались. Canary-ссылка получила XHTTP CDN,
-точные family-заголовки и одинаковое тело на Core/msk1, затем была отозвана:
-оба endpoint ответили `410`, а команды нод были применены. Число обычных
-активных подписок осталось прежним. Системный `balagan-core-backup.service`
-уже до deployment был неисправен из-за попытки подключиться к host Unix socket
-вместо контейнерного PostgreSQL; это отдельная операционная проблема.
+`deploy-core-release.yml` требует уже установленный `balagan-live-node-rotation-worker` в проекте `balagan-live`. Из меток контейнера роль получает пути к файлам `docker-compose.json` и `rotation.override.json`. В новый каталог она переносит настройки Core, Family-бота и `node_rotation_worker`, заменяя ссылки на их образы версиями из манифеста. Сохраните старые каталоги с файлами окружения и данными, на которые ссылается Compose. См. [настройку worker](../infra/node-rotation-worker/README.md#обновление-из-ghcr).
 
-Кнопочное меню family-бота развёрнуто отдельным образом
-`balagan-family-bot:58e29a6`: Core и остальные контейнеры не пересоздавались.
-При переключении использован дополнительный Compose overlay
-`core/family-bot/ops/compose.bot-rollout.yml`, меняющий только image
-`family_bot`. Предыдущий образ `balagan-family-bot:e740123` сохранён для
-отката. После переключения polling запустился, Core `/health` вернул `200`.
+**Оператор выбирает время выкладки.** Плейбук не проверяет состояние замены VPS и не ждёт её завершения. Если контейнер worker перезапустится во время переноса, операция может прерваться.
 
-Следующий образ `balagan-family-bot:aaa2168` добавляет нативную кнопку
-копирования URL после создания и в списке действующих family-подписок.
-Переключён только контейнер `family_bot` через тот же bot-only overlay;
-предыдущий образ `58e29a6` сохранён для отката. После переключения Telegram
-polling запустился без перезапусков, Core и Billing вернули `200`.
+1. Передайте `core_release_manifest_reference` по digest, доступ GHCR на чтение, действующие пути Compose, внешние сети, тома и публичный URL проверки. Сверьте настройки с `infra/ansible/inventory/core-registry-release-vars.yml.example`. Для отдельной проверки готового комплекта используется `core-release-vars.yml`.
+2. Роль проверяет схему манифеста, владельца образов и ревизию, сохраняет закреплённые образы PostgreSQL и edge из действующих контейнеров. Создаёт каталог `sha-<ревизия>` и проверяет скачанные образы приложений по `RepoDigests`. Повторное использование существующего каталога блокируется.
+3. Роль устанавливает монитор из образа Core, сохраняет состояние инцидентов, запускает проверку Compose v2, файлов, сервисов и образов. Затем ждёт выполнения службы резервирования и сохраняет исходные файлы как `rollback-*.json`. Миграции согласуйте отдельно до запуска приложений.
+4. Роль последовательно обновляет Core и Billing с `--no-build --no-deps`, ожидая HTTP 200 после каждого. Перезапускает edge для обновления адреса Core, проверяет публичный HTTPS, обновляет обоих ботов, затем `node_rotation_worker`. Сверяет digest worker и проверяет, что все пять контейнеров запущены.
+5. При успехе укажите `docker-compose.json` и `rotation.override.json` из нового каталога в `core_release_current_compose_files` для следующей выкладки. Сверьте пять образов и повторное подключение нод по [чек-листу](release-checklist.md).
 
-## Family: изоляция владельцев, карточки и очистка чата, 27 сентября 2026
+### Откат
 
-Релиз `e278f7b` развёрнут на Core и Family Bot. Миграция `0015` назначила
-всех 20 существующих family-записей (18 активных, 2 отозванные) согласованному
-администратору. Проверено сохранение хэшей и зашифрованных токенов всех 83
-существующих подписок. До миграции получены custom-format дампы обеих БД,
-проверены через `pg_restore --list`, сохранены SHA-256 рядом с дампами.
-
-Новый список открывается одним экраном с кнопками и пагинацией. Карточки
-запрашиваются через owner-scoped API. Состояние очистки сообщений хранится
-в volume `family_bot_state`; пользовательские сообщения удаляются после
-обработки, предыдущий экран — после успешной отправки следующего.
-
-Проверены все 20 ссылок на Core/msk1: тела и family-заголовки активных совпадают,
-отозванные возвращают 410. Другие разрешённые администраторы видят пустой
-собственный список и получают 404 при запросе чужой карточки. Ноды подключены
-и синхронизированы. Контейнеры PostgreSQL, Billing и обычного Telegram Bot
-не пересоздавались.
-
-Исходный код релиза опубликован в `codex/family-owner-isolation`, commit
-`268a8b0`; Git tree совпадает с локальным `e278f7b`. Production использует
-новый release directory и существующие secret env files плюс `release.env`
-с путём/тегом релиза. Повторное развёртывание берёт точные пути из Compose
-labels контейнеров. Старые образы сохранены; rollback Core после 0015 нельзя
-выполнять старой командой `alembic upgrade head`, не учитывающей новую ревизию.
+При ошибке внутри блока обновления `rescue` пытается применить прежнюю конфигурацию четырёх приложений, проверить Core и Billing и перезапустить edge. Если роль уже пыталась обновить worker, она также запускает его из прежних файлов Compose. Откат контейнеров не отменяет операции в облаке. Плейбук завершается ошибкой даже после успешного отката. Проверьте фактические образы, публичный вход и доступность данных. Совместимость схемы со старым кодом и состояние монитора проверяются отдельно.
 
 ## Непрерывная реплика подписок
 
-Решение описано в [ADR 0020](adr/0020-subscription-edge-reconciliation.md).
-При развёртывании сначала обновляют Node Agent на subscription edge,
-проверяют `subscription-edge` на `127.0.0.1:2096`, включают
-`node_agent_subscription_edge_enabled: true` и проверяют Nginx
-`/subscription/{token}`. Следом обновляют Core и задают
-`BALAGAN_CORE_SUBSCRIPTION_REPLICA_NODE_NAME` (имя зарегистрированной ноды).
-Только после полной сверки body/headers для существующих подписок включают
-`BALAGAN_CORE_SUBSCRIPTION_PUBLIC_URL` и меняют выдаваемые billing-ссылки.
-Откат — вернуть клиентский URL на Core, не удаляя реплику. Порядок важен:
-старый Node Agent отвергает новые `subscription.*` команды. Edge-контейнер
-открывает общий SQLite-журнал только для чтения и не запускает миграцию;
-миграцию выполняет пишущий Node Agent.
+Сначала обновите Node Agent на узле выдачи, включите `node_agent_subscription_edge_enabled` и проверьте локальный сервис и маршрут Nginx `/subscription/{token}`. Состав контейнеров задан в `release/compose.subscription-edge.yml`. Пишущий агент мигрирует SQLite, `subscription_edge` читает общий журнал. Затем обновите Core и укажите зарегистрированную ноду в `BALAGAN_CORE_SUBSCRIPTION_REPLICA_NODE_NAME`. Перед сменой `BALAGAN_CORE_SUBSCRIPTION_PUBLIC_URL` и ссылок Billing сверьте тела, заголовки и отзыв подписок. Для отката верните публичную выдачу на Core и сохраните реплику. См. [ADR 0020](adr/0020-subscription-edge-reconciliation.md).
 
-На продакшене уже может быть применена миграция Core 0012; её ревизия
-сохранена в репозитории. Старые записи без `encrypted_token` не требуют
-backfill: для передачи снимка используется имеющийся `token_hash`.
-
-### Обслуживание журнала subscription edge
-
-Подтверждённый Core результат `subscription.upsert`/`subscription.delete`
-удаляется из очереди Node Agent сразу после `result_ack`. Содержимое актуальной
-подписки (`subscription_replicas`), её версия, user generations и revision
-fences при этом не удаляются.
-
-На уже работавшем edge мог сохраниться журнал до введения этой ретенции. Его
-уплотняют только в короткое окно обслуживания, когда остановлены и пишущий
-`node_agent`, и read-only `subscription_edge`, иначе SQLite не сможет выполнить
-`VACUUM`:
-
-```bash
-balagan-node-agent --config /etc/balagan/node-agent/config.yml \
-  compact-journal --retention-hours 24
-```
-
-Команда удаляет только отправленные более 24 часов назад сообщения и terminal
-`subscription.*` команды, для которых нет неотправленного результата. Она не
-касается активных реплик, неотправленных результатов и пользовательских команд.
-
-25 сентября 2026 решение развёрнуто на действующих Core и msk1 после
-отдельного разрешения оператора. Клиентские URL уже указывали на msk1;
-переключение URL при этом развёртывании не выполнялось. Перед следующими
-обновлениями нужно сверять код и конфигурацию работающих контейнеров с веткой:
-на серверах ранее были точечные изменения вне `main`, включая сбор статистики
-Node Agent.
-
----
-
-## Core Server
-
-Core Server — единственный VPS с управляющей логикой.
-Конкретный IP, провайдер и технические характеристики определяются
-при развёртывании и не хранятся в документации репозитория.
-
-Минимальные требования:
-- CPU: 2 vCPU
-- RAM: 2 GB
-- Диск: 20 GB SSD
-- ОС: Ubuntu 22.04 / 24.04 LTS
-
----
-
-## Директория проекта на сервере
-
-```
-/opt/balagan/
-├── BALAGAN-STUFF/  ← git clone репозитория
-├── logs/
-├── backups/
-└── scripts/
-```
-
----
-
-## Первый запуск
-
-```bash
-# 1. Клонировать репозиторий
-git clone git@github.com:Tim2la/BALAGAN-STUFF.git /opt/balagan/BALAGAN-STUFF
-cd /opt/balagan/BALAGAN-STUFF
-
-# 2. Создать .env из примера
-cp .env.example .env
-# Заполнить все переменные в .env
-
-# 3. Запустить из рабочей копии BALAGAN-STUFF
-docker compose --env-file .env up -d --build
-
-# Миграции применяются backend-контейнером при старте
-
-# 4. Проверить
-docker compose --env-file .env ps
-curl http://127.0.0.1:8000/health
-curl http://127.0.0.1:2097/healthz
-```
-
-Для локальной разработки используется единственная рабочая копия проекта:
-`BALAGAN-STUFF`. Старые compose-проекты должны быть остановлены перед запуском,
-потому что Backend и Sub Hub занимают фиксированные порты `8000` и `2097`.
-
-Production Core должен обновляться через `git pull` в рабочей копии
-`/opt/balagan/BALAGAN-STUFF`. Ручное копирование кода или отдельные compose-файлы
-не используются.
-
----
-
-## Переменные окружения (.env)
-
-```bash
-# === CORE ===
-APP_ENV=production
-LOG_LEVEL=INFO
-
-# === PostgreSQL ===
-POSTGRES_DB=balagan
-POSTGRES_USER=balagan
-POSTGRES_PASSWORD=          # сгенерировать: openssl rand -base64 32 | tr -d '=+/' | cut -c1-32
-POSTGRES_HOST=postgres
-POSTGRES_PORT=5432
-DATABASE_URL=postgresql+asyncpg://balagan:POSTGRES_PASSWORD@postgres:5432/balagan
-
-# === Backend ===
-BACKEND_SECRET_KEY=         # openssl rand -hex 32
-BACKEND_HOST=0.0.0.0
-BACKEND_PORT=8000
-
-# === Telegram Bot ===
-TELEGRAM_BOT_TOKEN=
-ADMIN_IDS=                  # telegram_id через запятую
-
-# === Robokassa ===
-ROBOKASSA_MERCHANT_LOGIN=
-ROBOKASSA_PASSWORD1=
-ROBOKASSA_PASSWORD2=
-ROBOKASSA_TEST_MODE=false
-
-# === Sub Hub ===
-SUB_HUB_HOST=0.0.0.0
-SUB_HUB_PORT=2097
-BACKEND_INTERNAL_URL=http://backend:8000
-
-# === Provisioner ===
-PROVISIONER_POLL_INTERVAL=5         # секунды
-PROVISIONER_RECONCILE_INTERVAL=1800 # секунды (30 мин)
-```
-
-Credentials VPN-нод (panel login/password) добавляются в `.env` отдельно
-при регистрации каждой ноды. Формат определяется в docs/vpn.md.
-
----
-
-## Docker Compose сервисы
-
-| Сервис | Образ | Порты | Зависимости |
-|---|---|---|---|
-| postgres | postgres:16-alpine | 127.0.0.1:5432 | — |
-| backend | ./backend | 127.0.0.1:8000 | postgres healthy |
-| provisioner | ./provisioner | — | backend healthy |
-| telegram_bot | ./telegram_bot | — | backend healthy |
-| sub_hub | ./sub_hub | 0.0.0.0:2097 | backend healthy |
-
-PostgreSQL volume закреплён в compose как `balagan_postgres_data`.
-Это production-safe настройка: повторный запуск compose из репозитория должен
-использовать существующие данные, а не создавать новый volume.
-
----
-
-## Обновление
-
-### Миграция Core account/subscription
-
-Переход на Core migration `0008` и Billing migration `billing_0010` выполняется
-единым release gate. Перед остановкой сервисов обязательны отдельные custom-format
-дампы `balagan` и `balagan_billing` с SHA-256 checksums.
-
-Порядок rollout:
-
-1. Собрать новые образы Core и Billing, пока старые контейнеры работают.
-2. Остановить Billing, затем Core, чтобы покупка не попала между версиями схемы.
-3. Выполнить обе миграции одноразовыми контейнерами.
-4. Запустить `python -m billing.backfill_core_subscription_links`, передав DSN
-   обеих баз только через environment. Скрипт не печатает токены и должен
-   завершиться с `unmatched=0`.
-5. Запустить Core и дождаться успешного healthcheck и WSS-подключения ноды.
-6. Запустить `python -m billing.repair_redacted_subscriptions`: он повторяет
-   идемпотентный Core create только для исторических redacted URL и не ротирует
-   identity. Затем запустить Billing.
-7. Сверить counts и checksums identity/token/assignment/config, отсутствие
-   queued/retrying jobs и desired/applied revision ноды.
-
-Rollback выполняется восстановлением обоих согласованных дампов; downgrade для
-этих миграций намеренно запрещён, поскольку обратное разделение account identity
-не должно выполняться частично.
-
-```bash
-cd /opt/balagan/BALAGAN-STUFF
-git pull origin main
-docker compose --env-file .env up -d --build
-docker compose --env-file .env ps
-```
-
----
-
-## Порты
-
-| Порт | Сервис | Доступ |
-|---|---|---|
-| 22 | SSH | Только авторизованные ключи |
-
-## Добавление VPN-ноды
-
-Штатный путь новой ноды находится в `nodes/ansible` и не требует ручного
-создания x-ui inbound или локальных агентов.
-
-1. Выдать чистый Ubuntu 24.04 server и проверить его SSH host key.
-2. Направить основной домен ноды и, если нужен CDN-профиль, CDN-домен на новый
-   IP. Настройка внешнего CDN edge выполняется в кабинете выбранного провайдера.
-3. Создать приватные inventory и vars командой `generate-node-bundle`.
-4. Передать Core admin key через скрытый environment prompt либо заранее
-   выпущенный `BALAGAN_NODE_ENROLLMENT_TOKEN`.
-5. Запустить `deploy-node clean`. Wrapper автоматически выбирает Python и
-   Ansible из `.venv`, собирает и хеширует wheel, получает одноразовый enrollment
-   token и последовательно выполняет playbooks `01`–`07`.
-6. Не добавлять приватный bundle, Vault password, admin key или enrollment token
-   в Git.
-
-Пример подготовки приватного bundle:
-
-```bash
-nodes/ansible/bin/generate-node-bundle \
-  --name nl-02 \
-  --ip 192.0.2.10 \
-  --domain neth2.example.test \
-  --cdn-domain cdn-neth2.example.test \
-  --acme-email operator@example.test \
-  --output-dir /private/balagan/nl-02
-
-BALAGAN_INVENTORY=/private/balagan/nl-02/hosts.ini \
-BALAGAN_VARS_FILE=/private/balagan/nl-02/node.yml \
-BALAGAN_CORE_ADMIN_KEY='read-from-secret-store' \
-nodes/ansible/bin/deploy-node clean
-```
-
-Значения в примере обезличены. До запуска DNS основного и CDN-домена должен
-указывать на новую машину, а SSH host key должен быть проверен оператором.
-
-После шага 07 должны быть зелёными public TLS, пять пользовательских inbound
-listener (`8443/tcp`, `9443/tcp`, `10443/tcp`, `5443/udp`, `6443/tcp`),
-loopback agents, WSS Core connection и full snapshot существующих активных
-пользователей. Ежедневный timer автоматически продлевает mTLS identity ноды.
-| 80 | Nginx (HTTP → HTTPS) | Открыт |
-| 443 | Nginx (HTTPS) | Открыт |
-| 2097 | Sub Hub | Открыт (subscription links) |
-| 5432 | PostgreSQL | 127.0.0.1 only |
-| 8000 | Backend | 127.0.0.1 only (через Nginx) |
-
----
-
-## Бэкапы
-
-```bash
-# Ручной бэкап PostgreSQL
-/opt/balagan/scripts/backup.sh
-
-# Автоматический (cron, каждую ночь в 03:00)
-0 3 * * * /opt/balagan/scripts/backup.sh
-```
-
-Бэкапы сохраняются в `/opt/balagan/backups/` и не входят в Git.
+После `result_ack` агент удаляет подтверждённые результаты команд репликации, сохраняя актуальные реплики и версии. Для уплотнения старого журнала остановите оба сервиса в окно обслуживания, выполните `balagan-node-agent --config /etc/balagan/node-agent/config.yml compact-journal --retention-hours 24`, затем запустите их и проверьте синхронизацию. Для `VACUUM` нужен исключительный доступ к SQLite.

@@ -1,237 +1,38 @@
-# Backend BALAGAN
+# HTTP API и WSS BALAGAN
 
-## Административный refresh актуального Core
+Для интеграции выбирайте процесс по владельцу данных. Core управляет доступом.
+Billing ведёт продажи. Перед изменением маршрута сверяйте [схемы Core](../core/control-plane/src/control_plane/schemas.py),
+[обработчики Billing](../core/billing/src/billing/app.py) и [контракты агентов](../contracts/).
+Внизу приведены все явно декорированные маршруты этих сервисов и локального VPN Agent.
+Путь указан внутри приложения, внешний reverse proxy может изменить префикс.
 
-Billing проверяет `customers.is_admin` и вызывает защищённые ключом Core API
-`POST /api/v1/maintenance/refresh-jobs` и
-`GET /api/v1/maintenance/refresh-jobs/{job_id}`. Первый принимает
-`scope=admins|all`, Telegram ID оператора и список текущих администраторов
-Billing. `admins` включает только активные личные подписки этих аккаунтов;
-`all` — все активные, включая family. Ответ `202` содержит `job_id`, `total`,
-`processed`, `skipped`, `status`, прогресс нод и edge-реплики; второй
-одновременный запуск даёт `409`. Состояние `complete` подтверждает успешный
-результат команд от всех целевых нод и совпадение опубликованных тел подписок
-с манифестом настроенной edge-реплики. Неуспешные/просроченные команды дают
-`failed`, а не ложный успех. Приостановленные подписки не затрагиваются.
+## Доступ и границы доверия
 
-## Family API в актуальном Core control-plane
+| Вызов | Как проверяется доступ |
+|---|---|
+| Billing → Core, административные маршруты `/api/v1` | Заголовок `X-Admin-Key`. При создании подписки передавайте стабильный `Idempotency-Key` для повторов одной операции. |
+| Family → Core, `/api/v1/family` | Отдельный `X-Family-Key` и `X-Family-Admin-Id`. Core проверяет владельца подписки. Ротация дополнительно проверяет список операторов и разрешённые имена нод. |
+| Telegram Bot → Billing | `X-Service-Key` на API клиентов и служебных маршрутах. Для административных операций требуется `X-Actor-Telegram-Id` с правами администратора в Billing. |
+| ЮKassa → Billing | На Core внешний путь `/billing/webhooks/yookassa` проксируется в `/webhooks/yookassa`. Подтверждение статуса выполняется через API провайдера. [Платежи](payments.md) |
+| Node Agent → Core | Первичная регистрация по одноразовому токену. Для WSS, целевого состояния и смены сертификата прокси удостоверяет клиента по mTLS и передаёт доверенный `X-Balagan-Node-Id`. Совпадение ID проверяет Core. |
+| Node Agent → VPN Agent | Локальный HTTP с `Authorization: Bearer <backend_token>` для операций адаптера. `GET /health` доступен без ключа. |
+| Приложение клиента → сервер выдачи | Токен в пути даёт доступ к конфигурациям. Обрабатывайте полный URL как секрет. [Правила ответа и диагностика](subscription.md) |
 
-Отдельный контейнер `family_bot` вызывает scoped API Core с заголовком
-`X-Family-Key` (не `X-Admin-Key`) и обязательным
-`X-Family-Admin-Id` (положительный Telegram ID оператора):
+В `/api/v1/subscriptions/{user_id}` параметр `user_id` — идентификатор конкретной подписки Core.
+В ответе `account_id` указывает на аккаунт, а `subscription_id` и его устаревший псевдоним `user_id` указывают на подписку. У пользователя могут быть несколько
+покупок. Для совместимости Core поддерживает маршруты `/api/v1/users/{user_id}`. В Billing используйте список `/api/v1/customers/{telegram_id}/subscriptions`, чтобы выбрать конкретную покупку.
 
-- `POST /api/v1/family/subscriptions` с `label` создаёт бессрочную подписку
-  класса `regions`, сохраняет её владельца и возвращает индивидуальную ссылку;
-- `GET /api/v1/family/subscriptions` возвращает семейные метки, статусы и
-  ссылки только текущего оператора, если токены сохранились в зашифрованном виде;
-- `GET /api/v1/family/subscriptions/{id}` открывает одну свою подписку;
-  чужой, отсутствующий или обычный ID возвращает `404`;
-- `POST /api/v1/family/subscriptions/{id}/revoke` отзывает токен и ставит
-  durable-команды удаления клиентов и edge-реплики только для своей подписки.
+## Проверка выдачи и обновления
 
-Бот берёт ID из `message.from_user.id` / `callback_query.from_user.id` после
-проверки allowlist, а не из текста или callback data. Core доверяет атрибуции
-этого сервисного клиента после проверки `X-Family-Key`; один заголовок ID без
-ключа не даёт доступа. Чужие ID, обычные подписки и family без владельца при
-отзыве возвращают одинаковый `404`. Пропущенный или некорректный ID оператора
-отклоняется без изменения состояния. Метки уникальны среди активных family
-подписок одного владельца, а не глобально.
-
-API не принимает произвольный HTTP-заголовок или access tier от бота.
-Стандартные платные API и Billing не могут создать `kind=family`.
-
-FastAPI-приложение. Единственный Source of Truth.  
-Порт: `8000` (localhost, доступ через Nginx).
-
----
-
-## Структура
-
-```
-backend/
-├── app/
-│   ├── main.py                  ← FastAPI: create_app(), lifespan, подключение роутеров
-│   ├── config.py                ← pydantic-settings: Settings, get_settings()
-│   ├── scheduler.py             ← asyncio task: expiry cron каждые 5 минут
-│   │
-│   ├── api/
-│   │   ├── deps.py              ← Depends: get_session, get_settings
-│   │   ├── service_deps.py      ← Depends для Service Layer
-│   │   ├── schemas.py           ← Pydantic Request/Response DTO
-│   │   ├── errors.py            ← централизованные exception handlers
-│   │   ├── v1/
-│   │   │   ├── router.py        ← APIRouter, include всех v1 роутеров
-│   │   │   ├── users.py         ← POST /users, GET /users/{telegram_id}
-│   │   │   ├── plans.py         ← GET /plans
-│   │   │   ├── subscriptions.py ← GET /users/{telegram_id}/subscription
-│   │   │   ├── payments.py      ← POST /payments/initiate
-│   │   │   └── tokens.py        ← GET /users/{telegram_id}/token
-│   │   ├── internal/
-│   │   │   ├── router.py
-│   │   │   ├── provisioner.py   ← jobs, vpn-clients, stale
-│   │   │   └── sub_hub.py       ← subscription-bundle
-│   │   └── webhooks/
-│   │       └── robokassa.py     ← POST /webhooks/robokassa
-│   │
-│   ├── services/
-│   │   ├── user_service.py          ← upsert, get_by_telegram_id, ban
-│   │   ├── subscription_service.py  ← activate_or_extend, expire_batch, get_active
-│   │   ├── payment_service.py       ← initiate, process_webhook
-│   │   ├── plan_service.py          ← list_active, get_by_code
-│   │   ├── provisioning_service.py  ← schedule_all_nodes, reset_stale
-│   │   └── token_service.py         ← get_or_create, revoke, get_bundle
-│   │
-│   ├── db/
-│   │   ├── models.py            ← все SQLAlchemy Mapped-модели (10 таблиц)
-│   │   ├── session.py           ← async_engine, AsyncSessionLocal, get_session()
-│   │   └── repositories/
-│   │       ├── base.py                  ← BaseRepository: get, list, save, delete
-│   │       ├── user_repo.py
-│   │       ├── plan_repo.py
-│   │       ├── subscription_repo.py
-│   │       ├── payment_repo.py
-│   │       ├── payment_event_repo.py
-│   │       ├── vpn_node_repo.py
-│   │       ├── vpn_client_repo.py
-│   │       ├── subscription_token_repo.py
-│   │       └── provisioning_repo.py
-│   │
-│   ├── adapters/
-│   │   └── robokassa.py         ← build_invoice_url(), verify_webhook_signature()
-│   │
-│   └── domain/
-│       ├── enums.py             ← Python-enum копии DB-enum'ов
-│       └── exceptions.py        ← доменные исключения: UserBannedError, etc.
-│
-├── migrations/
-│   ├── env.py
-│   ├── script.py.mako
-│   └── versions/
-│       └── 0001_initial.py
-│
-├── tests/
-│   ├── unit/
-│   ├── integration/
-│   └── e2e/
-│
-├── Dockerfile
-├── pyproject.toml
-└── alembic.ini
-```
-
----
-
-## API-эндпоинты
-
-### Health
-
-| Метод | Путь | Описание |
-|---|---|---|
-| GET | /health | Проверка доступности Backend |
-
-### API v1 (для Telegram Bot)
-
-| Метод | Путь | Описание |
-|---|---|---|
-| POST | /api/v1/users | Создать/обновить пользователя (upsert по telegram_id) |
-| GET | /api/v1/users/{telegram_id} | Получить пользователя |
-| GET | /api/v1/users/{telegram_id}/subscription | Статус активной подписки |
-| GET | /api/v1/users/{telegram_id}/token | Subscription-токен для Sub Hub |
-| POST | /api/v1/users/{telegram_id}/token/reissue | Перевыпустить subscription-токен |
-| GET | /api/v1/plans | Список активных тарифов; с `telegram_id` включает цену выбранного скидочного промокода |
-| POST | /api/v1/payments/initiate | Создать счёт → Robokassa URL |
-
-### Internal API (для Provisioner)
-
-| Метод | Путь | Описание |
-|---|---|---|
-| GET | /internal/v1/jobs/pending | Список pending задач (limit=N) |
-| GET | /internal/v1/jobs/stale | Задачи in_progress старше 10 минут |
-| PATCH | /internal/v1/jobs/{id} | Обновить статус, started_at, completed_at, error |
-| GET | /internal/v1/vpn-clients/active | Все активные клиенты для ноды (?node_id=) |
-| PATCH | /internal/v1/vpn-clients/{id} | Обновить xray_uuid, is_enabled, last_synced_at |
-
-### Internal API (для Sub Hub)
-
-| Метод | Путь | Описание |
-|---|---|---|
-| GET | /internal/v1/subscription-bundle/{token} | Данные для построения VLESS URI |
-
-### Webhooks
-
-| Метод | Путь | Описание |
-|---|---|---|
-| POST | /webhooks/robokassa | ResultURL от Robokassa |
-
----
-
-## Слои архитектуры
-
-```
-HTTP Request
-    ↓
-api/v1/*.py          ← парсинг HTTP, Pydantic-схемы, Depends, вызов service
-    ↓                  НЕ знает о repositories, SQL, моделях SQLAlchemy
-services/*.py        ← бизнес-логика, транзакции, оркестрация
-    ↓                  НЕ знает о HTTP, Pydantic Response
-db/repositories/*.py ← SELECT/INSERT/UPDATE/DELETE через AsyncSession
-    ↓                  НЕ знает о бизнес-правилах
-db/models.py         ← SQLAlchemy Mapped → таблицы PostgreSQL
-    ↓
-PostgreSQL
-```
-
-Правило: слой N не импортирует из слоя N+2. `api/` никогда не импортирует `repositories/`.
-
-### API Layer
-
-Реализован поверх Service Layer:
-
-- API валидирует входные данные через Pydantic DTO.
-- API вызывает только Service Layer через dependency injection.
-- API не импортирует repositories и не содержит SQL.
-- Ошибки домена (`UserNotFoundError`, `PlanNotFoundError`, `UserBannedError`,
-  `InvalidWebhookSignatureError` и др.) конвертируются централизованно в JSON:
-
-```json
-{
-  "error": {
-    "code": "plan_not_found",
-    "message": "active plan code='missing' not found"
-  }
-}
-```
-
-OpenAPI доступен по `/openapi.json`, Swagger UI — `/docs`.
-
----
-
-## Фоновый планировщик (scheduler.py)
-
-Запускается в `lifespan` FastAPI-приложения:
-
-```
-Каждые 5 минут:
-  subscription_service.expire_batch():
-    SELECT subscriptions WHERE status='active' AND expires_at < now()
-    
-    Для каждой истёкшей:
-      UPDATE subscription { status='expired' }
-      provisioning_service.schedule_all_nodes(user_id, operation=disable)
-      audit_log { action='subscription.expired' }
-```
-
----
-
-## Правила
-
-- Backend не вызывает 3x-ui напрямую. Никогда.
-- Backend не знает xray_uuid клиента до тех пор, пока Provisioner не сообщит.
-- `provisioning_service` только создаёт задачи в очереди — не выполняет их.
-- Все денежные суммы в копейках (INTEGER, не FLOAT, не Decimal в БД).
-- Webhook-идемпотентность: `payment_events` UNIQUE(provider, provider_event_id).
-- Robokassa InvId — integer (`payments.inv_id`, GENERATED ALWAYS AS IDENTITY).
-- Один активный токен на пользователя (partial unique index WHERE is_active=TRUE).
+1. Для конкретной подписки вызовите `POST /api/v1/subscriptions/{user_id}/delivery-check`.
+   Проверяйте готовность реплики и опубликованных конфигураций. Сам по себе успешный
+   ответ `/health` говорит только о работе HTTP.
+2. Для массового обновления бот вызывает Billing, который передаёт в Core задание
+   с областью `admins` или `all`. Core возвращает HTTP 202 и `job_id`.
+3. Читайте `GET /api/v1/maintenance/refresh-jobs/{job_id}`. После `queued` и `running`
+   возможны `waiting_nodes` и `waiting_replica`. Проверяйте счётчики обработанных
+   подписок и подтверждений. Завершение обозначается `complete`, при `failed`
+   проверьте `failure_reason`. [Диагностика очереди](operations.md)
 
 ### Временная регистрация кандидата ротации
 
@@ -240,3 +41,118 @@ OpenAPI доступен по `/openapi.json`, Swagger UI — `/docs`.
 до аренды. `POST /control/v1/rotation/enroll` принимает EnrollmentRequest
 с одноразовым token, привязанным к rotation_id; ответ EnrollmentResponse.
 Несовпадение scope даёт 409. Обычный `/control/v1/enroll` такой token отклоняет.
+
+## Справочник маршрутов
+
+В таблицах указаны имена обработчиков для поиска по коду. Входные параметры,
+типы тела запроса и коды доменных ошибок определены в исходном файле каждого раздела.
+Тестовая оплата доступна только с включённым тестовым провайдером.
+
+### Core
+
+[Реализация](../core/control-plane/src/control_plane/api.py)
+
+| Метод | Путь | Обработчик |
+|---|---|---|
+| GET | `/health` | `health` |
+| POST | `/api/v1/nodes` | `create_node` |
+| POST | `/api/v1/family/subscriptions` | `create_family_subscription` |
+| GET | `/api/v1/family/subscriptions` | `list_family_subscriptions` |
+| GET | `/api/v1/family/subscriptions/{subscription_id}` | `get_family_subscription` |
+| POST | `/api/v1/family/subscriptions/{subscription_id}/revoke` | `revoke_family_subscription` |
+| POST | `/api/v1/enrollment-tokens` | `create_enrollment_token` |
+| POST | `/control/v1/enroll` | `enroll_node` |
+| GET | `/control/v1/features` | `control_features` |
+| POST | `/control/v1/rotation/enroll` | `enroll_rotation_node` |
+| POST | `/control/v1/certificate/rotate` | `rotate_node_certificate` |
+| POST | `/api/v1/users` | `create_user` |
+| POST | `/api/v1/subscriptions` | `create_user` |
+| GET | `/api/v1/users/by-telegram-id/{telegram_id}` | `get_user_by_telegram_id` |
+| GET | `/api/v1/users/{user_id}` | `get_user` |
+| GET | `/api/v1/subscriptions/{user_id}` | `get_user` |
+| POST | `/api/v1/subscriptions/{user_id}/delivery-check` | `check_delivery` |
+| POST | `/api/v1/users/{user_id}/suspend` | `suspend_user` |
+| POST | `/api/v1/subscriptions/{user_id}/suspend` | `suspend_user` |
+| POST | `/api/v1/users/{user_id}/enable` | `enable_user` |
+| POST | `/api/v1/subscriptions/{user_id}/enable` | `enable_user` |
+| POST | `/api/v1/users/{user_id}/refresh-configs` | `refresh_user_configs` |
+| POST | `/api/v1/subscriptions/{user_id}/refresh-configs` | `refresh_user_configs` |
+| POST | `/api/v1/maintenance/refresh-active-configs` | `refresh_active_user_configs` |
+| POST | `/api/v1/maintenance/refresh-jobs` | `start_refresh_job` |
+| GET | `/api/v1/maintenance/refresh-jobs/{job_id}` | `refresh_job_status` |
+| PUT | `/api/v1/users/{user_id}/entitlement` | `set_entitlement` |
+| PUT | `/api/v1/subscriptions/{user_id}/entitlement` | `set_entitlement` |
+| GET | `/subscriptions/{raw_token}` | `subscription` |
+| GET | `/subscription/{raw_token}` | `subscription` |
+| GET | `/control/v1/nodes/{node_id}/desired-state` | `desired_state` |
+| WEBSOCKET | `/control/v1/stream` | `control_stream` |
+
+### Ротация через Family API
+
+[Реализация](../core/control-plane/src/control_plane/node_rotation_api.py)
+
+| Метод | Путь | Обработчик |
+|---|---|---|
+| GET | `/api/v1/family/node-rotations` | `current` |
+| POST | `/api/v1/family/node-rotations/prepare` | `prepare` |
+| GET | `/api/v1/family/node-rotations/{op_id}` | `get` |
+| POST | `/api/v1/family/node-rotations/{op_id}/start` | `start` |
+| POST | `/api/v1/family/node-rotations/{op_id}/approve` | `approve` |
+| POST | `/api/v1/family/node-rotations/{op_id}/reject` | `reject` |
+| POST | `/api/v1/family/node-rotations/{op_id}/cancel` | `cancel` |
+| POST | `/api/v1/family/node-rotations/{op_id}/recover` | `recover` |
+| POST | `/api/v1/family/node-rotations/{op_id}/retry` | `retry` |
+
+### Billing
+
+[Реализация](../core/billing/src/billing/app.py)
+
+| Метод | Путь | Обработчик |
+|---|---|---|
+| GET | `/health` | `health` |
+| POST | `/api/v1/customers` | `customer` |
+| POST | `/api/v1/promos` | `apply_promo` |
+| GET | `/api/v1/partners/{telegram_id}` | `partner_stats` |
+| GET | `/api/v1/plans` | `plans` |
+| POST | `/api/v1/orders` | `create_order` |
+| GET | `/api/v1/customers/{telegram_id}` | `get_customer` |
+| GET | `/api/v1/customers/{telegram_id}/subscriptions` | `customer_subscriptions` |
+| GET | `/api/v1/orders/{order_id}` | `get_order` |
+| POST | `/webhooks/yookassa` | `yookassa_webhook` |
+| POST | `/internal/v1/admin/partners` | `admin_create_partner` |
+| GET | `/internal/v1/admin/partners` | `admin_partners` |
+| GET | `/internal/v1/admin/partners/{ref_code}` | `admin_partner` |
+| POST | `/internal/v1/admin/partners/{ref_code}/active` | `admin_partner_active` |
+| DELETE | `/internal/v1/admin/partners/{ref_code}` | `admin_delete_partner` |
+| POST | `/internal/v1/admin/discount-promos` | `admin_create_discount_promo` |
+| GET | `/internal/v1/admin/discount-promos` | `admin_discount_promos` |
+| GET | `/internal/v1/admin/discount-promos/{promo_id}` | `admin_discount_promo` |
+| PATCH | `/internal/v1/admin/discount-promos/{promo_id}` | `admin_update_discount_promo` |
+| GET | `/internal/v1/notifications` | `notifications` |
+| POST | `/internal/v1/notifications/ack` | `acknowledge` |
+| POST | `/internal/v1/admin/grants` | `admin_grant` |
+| POST | `/internal/v1/admin/renewals` | `admin_renew` |
+| GET | `/internal/v1/admin/stats` | `admin_stats` |
+| POST | `/internal/v1/admin/refresh-jobs` | `admin_refresh_job` |
+| GET | `/internal/v1/admin/refresh-jobs/{job_id}` | `admin_refresh_job_status` |
+| GET | `/internal/v1/admin/customers` | `admin_customer_search` |
+| POST | `/internal/v1/admin/customers/{telegram_id}/suspend` | `admin_suspend` |
+| POST | `/internal/v1/test-payments/{order_id}/confirm` | `confirm_internal_test_payment` |
+| GET | `/test-pay/{order_id}` | `test_checkout` |
+| POST | `/test-pay/{order_id}/confirm` | `confirm` |
+
+### Локальный VPN Agent
+
+[Реализация](../nodes/vpn-agent/src/vpn_agent/api.py)
+
+| Метод | Путь | Обработчик |
+|---|---|---|
+| GET | `/health` | `health` |
+| GET | `/info` | `info` |
+| GET | `/traffic` | `traffic` |
+| POST | `/users` | `create_user` |
+| GET | `/users/{uuid}` | `get_user` |
+| DELETE | `/users/{uuid}` | `delete_user` |
+| POST | `/users/{uuid}/enable` | `enable_user` |
+| POST | `/users/{uuid}/disable` | `disable_user` |
+| GET | `/users/{uuid}/config` | `get_user_config` |
