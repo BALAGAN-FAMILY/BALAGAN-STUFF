@@ -187,8 +187,12 @@ git status               # рабочее дерево чистое?
 git diff --staged        # нет ли лишних файлов?
 git add <конкретные файлы>
 git commit -m "feat(...): ..."
-git push origin main     # или рабочую ветку
+git push -u <remote> HEAD  # рабочая ветка в BALAGAN-FAMILY/BALAGAN-STUFF
 ```
+
+Открой PR в `main`. Дождись успешного статуса `Codex Review Gate` для
+последнего коммита. После исправлений проверь повторное ревью по
+[инструкции CI](docs/ci-cd.md#обязательное-ревью-codex).
 
 Никогда не коммити: `.env`, пароли, ключи, дампы БД, `*.pyc`, `__pycache__/`
 
