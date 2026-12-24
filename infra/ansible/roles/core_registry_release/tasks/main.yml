@@ -121,7 +121,7 @@
           - core_release_manifest.revision is match('^[a-f0-9]{40}$')
           - core_release_manifest.release == 'sha-' ~ core_release_manifest.revision
           - core_release_manifest.images is mapping
-          - core_release_manifest.images.keys() | list | sort == ['billing', 'core', 'edge', 'family-bot', 'node-agent', 'postgres', 'telegram-bot', 'vpn-agent']
+          - core_release_manifest.images.keys() | list | sort == ['billing', 'core', 'edge', 'family-bot', 'node-agent', 'postgres', 'rotation-worker', 'telegram-bot', 'vpn-agent']
         fail_msg: "The OCI manifest is malformed or does not describe the complete BALAGAN release."
 
     - name: Require digest-pinned component references from the selected owner
@@ -140,16 +140,19 @@
         core_release_env_file: "{{ core_release_base_dir }}/{{ core_release_manifest.release }}/compose.env"
         core_release_compose_files:
           - "{{ core_release_base_dir }}/{{ core_release_manifest.release }}/docker-compose.json"
+          - "{{ core_release_base_dir }}/{{ core_release_manifest.release }}/rotation.override.json"
         core_release_image_refs:
           core: "{{ core_release_manifest.images.core }}"
           billing: "{{ core_release_manifest.images.billing }}"
           telegram_bot: "{{ core_release_manifest.images['telegram-bot'] }}"
           family_bot: "{{ core_release_manifest.images['family-bot'] }}"
+          node_rotation_worker: "{{ core_release_manifest.images['rotation-worker'] }}"
         core_release_application_image_refs:
           core: "{{ core_release_manifest.images.core }}"
           billing: "{{ core_release_manifest.images.billing }}"
           telegram_bot: "{{ core_release_manifest.images['telegram-bot'] }}"
           family_bot: "{{ core_release_manifest.images['family-bot'] }}"
+          node_rotation_worker: "{{ core_release_manifest.images['rotation-worker'] }}"
 
     - name: Read images pinned by the current PostgreSQL and edge containers
       ansible.builtin.command:
@@ -225,6 +228,69 @@
         owner: root
         group: root
         mode: "0600"
+
+    - name: Locate the deployed worker Compose sources without reading container secrets
+      ansible.builtin.command:
+        argv:
+          - docker
+          - inspect
+          - --format
+          - >-
+            {% raw %}{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.project.config_files"}}|{{.Config.Image}}{% endraw %}
+          - "{{ core_release_runtime_containers.node_rotation_worker }}"
+      register: core_worker_metadata
+      changed_when: false
+
+    - name: Record the worker rollback sources
+      ansible.builtin.set_fact:
+        core_worker_previous_files: "{{ core_worker_metadata.stdout.split('|')[1].split(',') }}"
+        core_worker_previous_image: "{{ core_worker_metadata.stdout.split('|')[2] }}"
+
+    - name: Require the existing Core rotation override
+      ansible.builtin.assert:
+        that:
+          - core_worker_metadata.stdout.split('|')[0] == core_release_project_name
+          - core_worker_previous_files | length == 2
+          - core_worker_previous_files[0] is match('^/.+/docker-compose[.]json$')
+          - core_worker_previous_files[1] is match('^/.+/rotation[.]override[.]json$')
+        fail_msg: "Expected an existing Core project with docker-compose.json and rotation.override.json."
+
+    - name: Validate the existing worker rollback bundle
+      ansible.builtin.command:
+        cmd: >-
+          docker compose -p {{ core_release_project_name | quote }}
+          --project-directory {{ core_worker_previous_files[0] | dirname | quote }}
+          {% for compose_file in core_worker_previous_files %}-f {{ compose_file | quote }} {% endfor %}
+          config --quiet
+      changed_when: false
+      no_log: true
+
+    - name: Read private rotation settings from the deployed release
+      ansible.builtin.slurp:
+        src: "{{ core_worker_previous_files[1] }}"
+      register: core_rotation_source
+      no_log: true
+
+    - name: Validate the rollback image and rotation service configuration
+      vars:
+        previous: "{{ (core_rotation_source.content | b64decode | from_json).services }}"
+      ansible.builtin.assert:
+        that:
+          - previous.keys() | sort == ['core', 'family_bot', 'node_rotation_worker']
+          - previous.node_rotation_worker.image == core_worker_previous_image
+          - previous.node_rotation_worker.container_name == core_release_runtime_containers.node_rotation_worker
+          - previous.node_rotation_worker.env_file | length > 0
+          - previous.node_rotation_worker.volumes | length > 0
+      no_log: true
+
+    - name: Preserve rotation settings and pin all override images to the selected release
+      ansible.builtin.template:
+        src: rotation.override.json.j2
+        dest: "{{ core_release_compose_files[1] }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
 
     - name: Pull all application images before changing any container
       ansible.builtin.command:
@@ -430,7 +496,7 @@
         group: root
         mode: "0600"
         remote_src: true
-      loop: "{{ core_release_current_compose_files }}"
+      loop: "{{ (core_release_current_compose_files + core_worker_previous_files) | unique }}"
       loop_control:
         extended: true
 
@@ -441,7 +507,7 @@
               docker compose -p {{ core_release_project_name | quote }}
               --project-directory {{ core_release_install_dir | quote }}
               --env-file {{ core_release_env_file | quote }}
-              -f {{ core_release_compose_files[0] | quote }}
+              {% for compose_file in core_release_compose_files %}-f {{ compose_file | quote }} {% endfor %}
               up -d --no-build --no-deps core
           changed_when: true
 
@@ -461,7 +527,7 @@
               docker compose -p {{ core_release_project_name | quote }}
               --project-directory {{ core_release_install_dir | quote }}
               --env-file {{ core_release_env_file | quote }}
-              -f {{ core_release_compose_files[0] | quote }}
+              {% for compose_file in core_release_compose_files %}-f {{ compose_file | quote }} {% endfor %}
               up -d --no-build --no-deps billing
           changed_when: true
 
@@ -499,9 +565,32 @@
               docker compose -p {{ core_release_project_name | quote }}
               --project-directory {{ core_release_install_dir | quote }}
               --env-file {{ core_release_env_file | quote }}
-              -f {{ core_release_compose_files[0] | quote }}
+              {% for compose_file in core_release_compose_files %}-f {{ compose_file | quote }} {% endfor %}
               up -d --no-build --no-deps telegram_bot family_bot
           changed_when: true
+
+        - name: Update the rotation worker from the same release
+          ansible.builtin.command:
+            cmd: >-
+              docker compose -p {{ core_release_project_name | quote }}
+              --project-directory {{ core_release_install_dir | quote }}
+              --env-file {{ core_release_env_file | quote }}
+              {% for compose_file in core_release_compose_files %}-f {{ compose_file | quote }} {% endfor %}
+              up -d --no-build --no-deps node_rotation_worker
+          register: core_worker_update
+          changed_when: true
+
+        - name: Verify the running worker uses the selected digest
+          ansible.builtin.command:
+            argv:
+              - docker
+              - inspect
+              - --format
+              - "{% raw %}{{.Config.Image}}{% endraw %}"
+              - "{{ core_release_runtime_containers.node_rotation_worker }}"
+          register: core_worker_image
+          changed_when: false
+          failed_when: core_worker_image.rc != 0 or core_worker_image.stdout != core_release_image_refs.node_rotation_worker
 
         - name: Require every application container to be running
           ansible.builtin.command:
@@ -529,8 +618,19 @@
             cmd: >-
               docker compose -p {{ core_release_project_name | quote }}
               --project-directory {{ core_release_current_project_directory | quote }}
-              {% for compose_file in core_release_current_compose_files %}-f {{ compose_file | quote }} {% endfor %}
+              {% for compose_file in (core_release_current_compose_files + [core_worker_previous_files[1]]) | unique %}-f {{ compose_file | quote }} {% endfor %}
               up -d --no-build --no-deps core billing telegram_bot family_bot
+          changed_when: true
+          ignore_errors: true
+
+        - name: Restore the previous worker if its update was attempted
+          ansible.builtin.command:
+            cmd: >-
+              docker compose -p {{ core_release_project_name | quote }}
+              --project-directory {{ core_worker_previous_files[0] | dirname | quote }}
+              {% for compose_file in core_worker_previous_files %}-f {{ compose_file | quote }} {% endfor %}
+              up -d --no-build --no-deps node_rotation_worker
+          when: core_worker_update is defined
           changed_when: true
           ignore_errors: true
 

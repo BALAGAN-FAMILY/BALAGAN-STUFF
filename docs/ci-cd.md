@@ -71,7 +71,7 @@ Codex. Используется код из доверенной ветки, с 
 
 ## Публикация в GHCR после push в main
 
-Перед применением нового манифеста проверьте [совместимость списка компонентов](deployment.md#выпуск-из-ghcr). В `main` на момент сверки workflow включает `rotation-worker`, а роль `core_registry_release` ожидает восемь компонентов без worker.
+В задании `Tests / contracts` [тест манифеста](../contracts/tests/test_release_manifest.py) сверяет список сборки и отдельно добавленный `edge` с проверкой Ansible. Обязательны [все девять компонентов](deployment.md#выпуск-из-ghcr). [Тесты роли](../tests/e2e/test_core_registry_release.py) проверяют перенос настроек, выбор образов и команды обновления и отката worker.
 
 Каждый push в `main` запускает `Publish images`. Workflow полностью выполняет
 тот же CI, затем отправляет образы в GHCR с тегами `sha-<полный SHA>` и `main`.
@@ -89,11 +89,12 @@ Workflow использует `GITHUB_TOKEN`; персональный токе�
 не нужны. Если организация ограничивает Actions, нужно разрешить две
 закреплённые версии `actions/checkout` и `actions/setup-python`.
 
-Выпуск **не меняет работающие серверы**. После проверки совместимости роли с манифестом для выпуска приложений
+Выпуск **не меняет работающие серверы**. Для обновления приложений
 оператор передаёт digest manifest и read-only `read:packages` credential в
 приватный Vault-файл, затем запускает `deploy-core-release.yml`. Playbook
-извлекает manifest, создаёт backup, проверяет Compose bundle и обновляет Core,
-Billing и ботов с health checks и rollback. PostgreSQL, Nginx, сети, volumes,
+извлекает manifest, проверяет Compose, создаёт резервную копию и обновляет Core,
+Billing, обоих ботов и worker ротации. После обновления Core роль перезапускает
+Nginx для обновления адреса Core. Смена образов PostgreSQL и Nginx, сети, volumes,
 on-host secrets и миграции не входят в этот путь. Они требуют отдельного,
 явно согласованного rollout.
 
