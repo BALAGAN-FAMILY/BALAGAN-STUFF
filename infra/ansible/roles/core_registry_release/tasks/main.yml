@@ -121,7 +121,7 @@
           - core_release_manifest.revision is match('^[a-f0-9]{40}$')
           - core_release_manifest.release == 'sha-' ~ core_release_manifest.revision
           - core_release_manifest.images is mapping
-          - core_release_manifest.images.keys() | list | sort == ['billing', 'core', 'edge', 'family-bot', 'node-agent', 'postgres', 'telegram-bot', 'vpn-agent']
+          - core_release_manifest.images.keys() | list | sort == ['billing', 'core', 'edge', 'family-bot', 'node-agent', 'postgres', 'rotation-worker', 'telegram-bot', 'vpn-agent']
         fail_msg: "The OCI manifest is malformed or does not describe the complete BALAGAN release."
 
     - name: Require digest-pinned component references from the selected owner
