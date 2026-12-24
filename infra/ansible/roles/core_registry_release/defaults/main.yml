@@ -11,17 +11,20 @@ core_release_runtime_services:
   - billing
   - telegram_bot
   - family_bot
+  - node_rotation_worker
 core_release_runtime_containers:
   core: balagan-live-core
   billing: balagan-live-billing
   telegram_bot: balagan-live-telegram-bot
   family_bot: balagan-live-family-bot
+  node_rotation_worker: balagan-live-node-rotation-worker
 core_release_required_services:
   - postgres
   - core
   - billing
   - telegram_bot
   - family_bot
+  - node_rotation_worker
   - edge
 core_release_health_checks:
   core: http://127.0.0.1:8080/health

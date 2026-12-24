@@ -1,0 +1,8 @@
+{% set previous = (core_rotation_source.content | b64decode | from_json).services %}
+{
+  "services": {
+{% for service, config in previous.items() %}
+    "{{ service }}": {{ config | combine({"image": core_release_image_refs[service]}) | to_json }}{{ "," if not loop.last else "" }}
+{% endfor %}
+  }
+}
