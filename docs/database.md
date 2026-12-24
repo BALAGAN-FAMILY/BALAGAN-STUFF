@@ -1,460 +1,198 @@
-# База данных BALAGAN
+# Базы данных BALAGAN
 
-С 11 октября 2026 Core/Billing используют отдельные runtime-роли без владения
-объектами и суперправ. Миграции выполняются отдельными ролями; прикладная схема
-и данные при A03 не менялись. Права финансовой выгрузки сохранены.
-Подробности: [database-role-isolation.md](database-role-isolation.md),
-[ADR 0027](adr/0027-database-role-isolation.md).
+PostgreSQL 16 обслуживает две независимые БД со схемой `public`. В каждой есть служебная таблица Alembic `alembic_version(version_num)`. Ниже указаны последние ревизии в Git. Версию конкретного экземпляра проверяют отдельно в каждой БД. [Роли и миграции](database-role-isolation.md).
 
-Миграция Core `0017` добавляет индекс
-`ix_command_outbox_ready(status, available_at, command_id)` для ограниченной
-выборки новых команд и повторов. В PostgreSQL индекс создаётся конкурентно,
-без длительной блокировки записи в очередь. Существующие команды и результаты
-миграция не удаляет.
+| Владелец данных | БД | Прикладных таблиц | Ревизия | Источники |
+|---|---|---:|---|---|
+| Core | `balagan` | 18 | `0019` | [Модели](../core/control-plane/src/control_plane/models.py), [миграции](../core/control-plane/migrations/versions/) |
+| Billing | `balagan_billing` | 10 | `billing_0015` | [Модели](../core/billing/src/billing/models.py), [миграции](../core/billing/migrations/versions/) |
 
-Core раз в минуту удаляет до 5000 завершённых команд репликации подписок
-(`subscription.upsert`, `subscription.delete`) старше 7 суток, если их outbox
-имеет статус `completed` и существуют как минимум 20 более новых успешных
-команд того же типа для той же пары нода/подписка. Последние результаты нужны
-для reconciliation и проверки refresh. Команды управления VPN-клиентами,
-незавершённые команды и их outbox остаются в БД. Поздний результат уже
-удалённой команды от subscription-edge подтверждается без изменения состояния.
-Срок задаётся `BALAGAN_CORE_REPLICA_COMMAND_RETENTION_DAYS`.
-PostgreSQL повторно использует очищенные страницы после VACUUM; физическое
-уменьшение существующего файла таблицы требует отдельного обслуживания.
+Core управляет доступом, назначениями и доставкой команд через транзакционный outbox и WSS, который открывает Node Agent. Billing ведёт заказы, платежи и выдачу подписок через API Core. `subscriptions.core_subscription_id` в Billing логически указывает на `subscriptions.id` в Core. Межбазового внешнего ключа нет. Для сверки важны оба идентификатора подписки, поскольку у одной учётной записи бывает несколько подписок. Историческая схема из `backend/` относится к прежнему стеку.
 
-Миграция Core `0016` создаёт `refresh_jobs`: область действия (`admins` или
-`all`), Telegram ID оператора, снимок ID активных подписок, текущий индекс,
-число пропусков, ID команд этого задания, подтверждённые репликой ID и время
-завершения. Уникальное nullable-поле `active_slot`
-разрешает только одно незавершённое массовое задание. Worker коммитит прогресс
-и команды outbox в одной транзакции на подписку; после рестарта продолжает со
-следующего индекса. `complete` выставляется только после успешных команд нод
-и проверки тел подписок по манифесту реплики. Токены и URI в этой таблице не
-хранятся.
+## Как читать справочник
 
-> Актуальная схема Core control-plane находится в
-> `core/control-plane/migrations/versions/` и SQLAlchemy-моделях. Миграция
-> 0012 добавляет nullable `subscription_tokens.encrypted_token`, которое
-> остаётся NULL для старых токенов. Репликация использует имеющийся
-> `token_hash`, без plaintext токена и без новой таблицы в Core PostgreSQL.
-> Миграция 0013 индексирует поиск последней команды репликации.
+Указаны столбцы моделей PostgreSQL. `?` допускает NULL, `U` означает уникальность одного столбца, `PK` — первичный ключ, стрелка ведёт к внешнему ключу внутри той же БД. Таблицы с `TimestampMixin` или `Timestamps` дополнительно содержат `created_at` и `updated_at` типа `timestamptz`. Исключения — `plans`, `audit_log` и `node_rotation_events`, для них перечислены все поля. Строковые статусы ниже отражают значения приложения. Ограничения CHECK отмечены отдельно.
 
-Миграция Core 0014 добавляет к актуальной таблице `subscriptions` поля
-`kind VARCHAR(16) NOT NULL DEFAULT 'regular'` и nullable
-`family_label VARCHAR(80)`. Только `kind='family'` может иметь непустую
-семейную метку. Для family `expires_at IS NULL`, `access_tier='regions'`;
-все существующие строки остаются `regular`. Исходный token новой семейной
-подписки хранится в существующем `subscription_tokens.encrypted_token`.
-Обычная Billing-БД семейных строк не создаёт.
+## Core — учётные записи и доступ
 
-Миграция Core 0015 добавляет nullable
-`family_owner_telegram_id BIGINT` в `subscriptions`. Для обычных подписок он
-всегда NULL; для новых family обязателен положительный ID автора.
-Уникальный индекс активных меток теперь включает владельца; отдельный индекс
-ускоряет выборку его подписок. Telegram ID владельца не меняет VPN credentials,
-публичный токен, HTTP-заголовки или Billing.
-
-Для существующих family требуется явное назначение владельца:
-`alembic -x family_legacy_owner_telegram_id=ADMIN_ID upgrade head`.
-Значение задаёт оператор по согласованному распределению; все существующие
-family (включая отозванные) получают этот ID. Если такие записи есть, а параметр
-не задан или некорректен, миграция останавливается до изменений схемы.
-При пустой family-таблице параметр не нужен. Nullable оставлен для обычных
-подписок и безопасного скрытия исторических строк без владельца; API их не
-выдаёт и не позволяет отзывать. Откат к глобальной уникальности меток невозможен
-без устранения одинаковых активных меток разных владельцев.
-
-PostgreSQL 16 на Core Server. Доступна только на `127.0.0.1:5432`.  
-База: `balagan`, пользователь: `balagan`.
-
-> Актуальный production runtime использует также отдельную БД
-> `balagan_billing`. Её таблица `partners` и поля атрибуции `customers` описаны
-> в `docs/affiliate.md`, а скидочные промокоды и снимок цены order — в
-> `core/billing/DATA_MODEL.md`. Актуальные изменения вводятся миграциями Billing,
-> включая `billing_0012`; раздел ниже сохраняет историческую схему старого
-> Backend.
-
-### Актуальная таблица `inbound_instances` в production Core
-
-Управляемые оператором поля выдачи отделены от технического состояния ноды:
-
-- `name VARCHAR(256) NOT NULL` — точное имя профиля в клиентском приложении;
-  пустое значение включает совместимый автоматический fallback;
-- `status BOOLEAN NOT NULL DEFAULT TRUE` — `TRUE` публикует inbound, `FALSE`
-  скрывает его из клиентских ссылок, но его клиенты и готовые
-  конфиги сохраняются;
-- `runtime_status VARCHAR(16) NOT NULL` — технический статус из capability
-  report (`ready`/`offline` и т. п.), оператором для управления выдачей не
-  используется.
-
-Изменение `name` или `status` действует при следующем HTTP-обновлении
-подписки и не требует ротации subscription token либо client UUID. Схема
-вводится миграциями Core `0009_manage_inbound_presentation.py` и
-`0010_boolean_inbound_status.py`. Порядок подписки хранится в `order_id` и
-вводится миграцией `0011_inbound_order_id.py`; его можно менять вручную в базе,
-а при совпадении используется детерминированная сортировка по `name`,
-`client_configs.id` и техническим полям.
-
----
-
-## ENUMs
-
-```sql
-CREATE TYPE subscription_status AS ENUM ('active','expired','paused','cancelled');
-CREATE TYPE payment_status       AS ENUM ('pending','completed','failed','refunded');
-CREATE TYPE payment_provider     AS ENUM ('robokassa','admin_grant');
-CREATE TYPE job_operation        AS ENUM ('create','update_expiry','enable','disable','delete','sync');
-CREATE TYPE job_status           AS ENUM ('pending','in_progress','completed','failed','cancelled');
-```
-
----
-
-## Таблицы
+В `0001–0006` появились базовая схема, сроки, идемпотентность, уровни доступа, счётчики и 64-битные идентификаторы. В `0007` снята уникальность Telegram ID. В `0008` прежние `users` стали `subscriptions`, прежние `subscriptions` стали `subscription_tokens`, а новые `users` объединили учётные записи. Дочерние таблицы перешли на `subscription_id`. В `0012` добавлен зашифрованный токен для реплик, в `0014–0015` — семейные подписки и их владельцы.
 
 ### users
 
-```sql
-CREATE TABLE users (
-    id          UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
-    telegram_id BIGINT  NOT NULL,
-    username    TEXT,
-    full_name   TEXT,
-    is_banned   BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT uq_users_telegram_id UNIQUE (telegram_id)
-);
-CREATE INDEX idx_users_telegram_id ON users(telegram_id);
-```
-
-### plans
-
-```sql
-CREATE TABLE plans (
-    id            UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
-    code          TEXT    NOT NULL,
-    display_name  TEXT    NOT NULL,
-    duration_days INTEGER NOT NULL,
-    price_kopecks INTEGER NOT NULL,
-    is_active     BOOLEAN NOT NULL DEFAULT TRUE,
-    sort_order    INTEGER NOT NULL DEFAULT 0,
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT uq_plans_code      UNIQUE (code),
-    CONSTRAINT chk_plans_duration CHECK (duration_days > 0),
-    CONSTRAINT chk_plans_price    CHECK (price_kopecks > 0)
-);
-```
-
-Начальные данные (infra/postgres/init.sql):
-
-| code | display_name | duration_days | price_kopecks |
-|---|---|---|---|
-| m1 | 1 месяц | 30 | 20000 |
-| m3 | 3 месяца | 90 | 45000 |
-| m12 | 12 месяцев | 365 | 150000 |
+`id bigint PK`, `telegram_id? bigint U`.
 
 ### subscriptions
 
-```sql
-CREATE TABLE subscriptions (
-    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id    UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    plan_id    UUID          REFERENCES plans(id) ON DELETE RESTRICT,
-    status     subscription_status NOT NULL DEFAULT 'active',
-    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    expires_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
--- Один активный абонемент на пользователя
-CREATE UNIQUE INDEX uq_subscriptions_one_active
-    ON subscriptions(user_id) WHERE status = 'active';
-
-CREATE INDEX idx_subscriptions_user_id ON subscriptions(user_id);
-CREATE INDEX idx_subscriptions_status  ON subscriptions(status);
-CREATE INDEX idx_subscriptions_expires ON subscriptions(expires_at)
-    WHERE status = 'active';
-```
-
-### payments
-
-> `inv_id` — целочисленный идентификатор для Robokassa (InvId).
-> Robokassa требует integer, UUID нельзя передать напрямую.
-> `GENERATED ALWAYS AS IDENTITY` — автоинкремент, гарантирует уникальность.
-
-```sql
-CREATE TABLE payments (
-    id                  UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
-    inv_id              BIGINT  GENERATED ALWAYS AS IDENTITY,
-    user_id             UUID    NOT NULL REFERENCES users(id)          ON DELETE RESTRICT,
-    subscription_id     UUID             REFERENCES subscriptions(id)  ON DELETE SET NULL,
-    plan_id             UUID    NOT NULL REFERENCES plans(id)          ON DELETE RESTRICT,
-    provider            payment_provider NOT NULL,
-    status              payment_status   NOT NULL DEFAULT 'pending',
-    amount_kopecks      INTEGER NOT NULL,
-    currency            TEXT    NOT NULL DEFAULT 'RUB',
-    idempotency_key     TEXT    NOT NULL,
-    provider_payment_id TEXT,
-    meta                JSONB,
-    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
-    completed_at        TIMESTAMPTZ,
-    CONSTRAINT uq_payments_idempotency UNIQUE (idempotency_key),
-    CONSTRAINT uq_payments_inv_id      UNIQUE (inv_id),
-    CONSTRAINT chk_payments_amount     CHECK (amount_kopecks >= 0)
-);
-CREATE INDEX idx_payments_user_id ON payments(user_id);
-CREATE INDEX idx_payments_status  ON payments(status);
-CREATE INDEX idx_payments_inv_id  ON payments(inv_id);
-```
-
-### payment_events
-
-```sql
-CREATE TABLE payment_events (
-    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    payment_id        UUID REFERENCES payments(id) ON DELETE SET NULL,
-    provider          TEXT NOT NULL,
-    event_type        TEXT NOT NULL,
-    provider_event_id TEXT,
-    raw_payload       JSONB NOT NULL,
-    received_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT uq_payment_events_provider_event
-        UNIQUE (provider, provider_event_id)
-);
-CREATE INDEX idx_payment_events_payment_id ON payment_events(payment_id);
-```
-
-### vpn_nodes
-
-```sql
-CREATE TABLE vpn_nodes (
-    id               UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
-    name             TEXT    NOT NULL,
-    display_name     TEXT    NOT NULL,
-    host             TEXT    NOT NULL,
-    xray_port        INTEGER NOT NULL,
-    panel_url        TEXT    NOT NULL,
-    panel_inbound_id INTEGER NOT NULL,
-    protocol         TEXT    NOT NULL DEFAULT 'vless',
-    transport        TEXT    NOT NULL DEFAULT 'tcp',
-    tls_type         TEXT    NOT NULL DEFAULT 'reality',
-    reality_pbk      TEXT    NOT NULL,
-    reality_sid      TEXT    NOT NULL,
-    reality_sni      TEXT    NOT NULL DEFAULT 'www.microsoft.com',
-    reality_fp       TEXT    NOT NULL DEFAULT 'chrome',
-    flow             TEXT    NOT NULL DEFAULT 'xtls-rprx-vision',
-    limit_ip         INTEGER NOT NULL DEFAULT 2,
-    is_active        BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT uq_vpn_nodes_name UNIQUE (name)
-);
-```
-
-### vpn_clients
-
-```sql
-CREATE TABLE vpn_clients (
-    id             UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id        UUID    NOT NULL REFERENCES users(id)     ON DELETE RESTRICT,
-    node_id        UUID    NOT NULL REFERENCES vpn_nodes(id) ON DELETE RESTRICT,
-    xray_uuid      TEXT    NOT NULL,
-    xray_email     TEXT    NOT NULL,   -- {user_id}@balagan.vpn, стабильный идентификатор
-    is_enabled     BOOLEAN NOT NULL DEFAULT TRUE,
-    expires_at     TIMESTAMPTZ,        -- зеркало subscription.expires_at
-    last_synced_at TIMESTAMPTZ,
-    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT uq_vpn_clients_user_node UNIQUE (user_id, node_id)
-);
-CREATE INDEX idx_vpn_clients_user_id ON vpn_clients(user_id);
-CREATE INDEX idx_vpn_clients_node_id ON vpn_clients(node_id);
-```
+`id bigint PK`, `user_id bigint → users.id`, `status varchar(16)`, `generation int`, `access_tier varchar(16)`, `kind varchar(16)`, `family_label? varchar(80)`, `family_owner_telegram_id? bigint`, `expires_at? timestamptz`, `suspended_at? timestamptz`, `deletion_due_at? timestamptz`, `deleted_at? timestamptz`.
 
 ### subscription_tokens
 
-> `UNIQUE(user_id)` здесь не используется намеренно.
-> Используется partial unique index `WHERE is_active = TRUE`,
-> чтобы хранить историю токенов после ревокации.
+`id bigint PK`, `subscription_id bigint U → subscriptions.id`, `token_hash varchar(64) U`, `encrypted_token? text`, `status varchar(16)`, `revoked_at? timestamptz`.
 
-```sql
-CREATE TABLE subscription_tokens (
-    id         UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id    UUID    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    token      TEXT    NOT NULL,
-    is_active  BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    revoked_at TIMESTAMPTZ,
-    CONSTRAINT uq_subscription_tokens_value UNIQUE (token)
-);
+### idempotency_records
 
--- Один активный токен на пользователя
-CREATE UNIQUE INDEX uq_subscription_tokens_active_per_user
-    ON subscription_tokens(user_id) WHERE is_active = TRUE;
+`key varchar(128) PK`, `operation varchar(64)`, `subscription_id bigint → subscriptions.id`, `encrypted_token text`.
 
-CREATE INDEX idx_subscription_tokens_token ON subscription_tokens(token);
-```
+У одной записи `users` может быть несколько `subscriptions`. Жизненный цикл подписки — `active`, `suspended`, `deleting`, `deleted`. Срок и отложенное удаление задают `expires_at` и `deletion_due_at`. Уровни доступа — `standard` и `regions`. У токена свои состояния `active`, `suspended`, `revoked`. Повтор операции связывают с подпиской по ключу идемпотентности.
 
-### provisioning_jobs
+CHECK требует для `regular` пустой метки, для `family` — заданной метки, `regions` и NULL в `expires_at`. Владелец может быть NULL. Заданный владелец должен быть положительным и допустим только для `family`. Частичный уникальный индекс ограничивает пару владельца и метки у активных семейных подписок с заполненным владельцем. При наличии семейных строк до `0015` миграция требует параметр `family_legacy_owner_telegram_id`.
 
-```sql
-CREATE TABLE provisioning_jobs (
-    id            UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id       UUID    NOT NULL REFERENCES users(id)     ON DELETE CASCADE,
-    node_id       UUID    NOT NULL REFERENCES vpn_nodes(id) ON DELETE CASCADE,
-    operation     job_operation NOT NULL,
-    payload       JSONB   NOT NULL DEFAULT '{}',
-    status        job_status    NOT NULL DEFAULT 'pending',
-    priority      INTEGER NOT NULL DEFAULT 5,
-    attempts      INTEGER NOT NULL DEFAULT 0,
-    max_attempts  INTEGER NOT NULL DEFAULT 3,
-    scheduled_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    started_at    TIMESTAMPTZ,
-    completed_at  TIMESTAMPTZ,
-    error_message TEXT,
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+## Core — ноды и конфигурации
 
--- Provisioner берёт pending задачи: сортировка по приоритету и времени
-CREATE INDEX idx_pjobs_pending
-    ON provisioning_jobs(priority DESC, scheduled_at ASC)
-    WHERE status = 'pending';
+### nodes
 
--- Поиск зависших задач при рестарте Provisioner
-CREATE INDEX idx_pjobs_stale
-    ON provisioning_jobs(started_at)
-    WHERE status = 'in_progress';
+`id bigint PK`, `name varchar(63) U`, `pool? varchar(63)`, `rotation_id? uuid U`, `status varchar(16)`, `desired_revision int`, `applied_revision int`, `last_seen? timestamptz`, `connected bool`, `capability_hash? varchar(71)`, `capabilities json`, `versions json`.
 
-CREATE INDEX idx_pjobs_node_status ON provisioning_jobs(node_id, status);
-CREATE INDEX idx_pjobs_user_id     ON provisioning_jobs(user_id);
-```
+### node_credentials
+
+`id bigint PK`, `node_id bigint → nodes.id`, `fingerprint varchar(71) U`, `serial varchar(64) U`, `not_before timestamptz`, `not_after timestamptz`, `revoked_at? timestamptz`.
+
+### enrollment_tokens
+
+`id bigint PK`, `token_hash varchar(64) U`, `requested_name varchar(63)`, `pool? varchar(63)`, `rotation_id? uuid U`, `expires_at timestamptz`, `consumed_at? timestamptz`, `request_nonce? varchar(128)`, `csr_hash? varchar(64)`, `response? json`.
+
+### inbound_instances
+
+`id bigint PK`, `node_id bigint → nodes.id`, `name varchar(256)`, `status bool`, `order_id int`, `instance_id varchar(128)`, `inbound_type varchar(128)`, `profile varchar(128)`, `adapter varchar(128)`, `runtime_status varchar(16)`, `operations json`, `manifest json`.
+
+### user_assignments
+
+`id bigint PK`, `subscription_id bigint → subscriptions.id`, `subscription_generation int`, `inbound_instance_id bigint → inbound_instances.id`, `desired_status varchar(16)`, `actual_status varchar(16)`, `desired_revision int`, `last_error? json`, `last_attempt_at? timestamptz`.
+
+### client_configs
+
+`id bigint PK`, `assignment_id bigint → user_assignments.id`, `config_type varchar(64)`, `media_type varchar(128)`, `content text`, `content_hash varchar(71)`, `produced_revision int`, `published bool`.
+
+`nodes.status` задаёт административное состояние (`active` допускает управление), а `connected` и `last_seen` отражают связь. В `0019` добавлены уникальные индексы по `rotation_id` на нодах и токенах регистрации. Это временная идентичность тестовой ноды, свойство `role` вычисляется в модели.
+
+В `0009` прежний статус инстанса стал `runtime_status` (например, `ready`, `degraded`, `offline`). Отдельный флаг публикации `status` с `0010` логический, с `0011` порядок задаёт `order_id`. Уникальны пары `(node_id, instance_id)` и `(assignment_id, content_hash)`, а также тройка `(subscription_id, subscription_generation, inbound_instance_id)`. Назначение хранит цель `active`, `suspended` или `deleted` и фактическое состояние, которое также бывает `pending`, `retrying` или `failed`.
+
+## Core — доставка и обновление подписок
+
+### commands
+
+`id bigint PK`, `node_id bigint → nodes.id`, `subscription_id? bigint → subscriptions.id`, `subscription_generation? int`, `command_type varchar(64)`, `desired_revision int`, `payload json`, `status varchar(16)`, `attempt_count int`, `available_at timestamptz`, `deadline timestamptz`, `result? json`.
+
+### command_outbox
+
+`id bigint PK`, `command_id bigint U → commands.id`, `status varchar(16)`, `attempt_count int`, `available_at timestamptz`, `delivered_at? timestamptz`.
+
+### refresh_jobs
+
+`id bigint PK`, `scope varchar(16)`, `actor_telegram_id bigint`, `status varchar(16)`, `active_slot? bool U`, `target_subscription_ids json`, `command_ids json`, `replica_confirmed_ids json`, `skipped_subscription_ids json`, `replica_cursor int`, `next_index int`, `skipped int`, `node_succeeded int`, `failure_reason? varchar(128)`, `completed_at? timestamptz`.
+
+Команда проходит через `queued`, `delivered`, `accepted`, возможен `retrying`. Конечные состояния — `succeeded`, `failed`, `expired`. В outbox свои состояния `pending`, `delivered`, `completed`. Доставка ещё не подтверждает применение. Повторы используют индекс `commands(status, available_at)`, поиск реплик с `0013` — `(node_id, subscription_id, command_type, id)`, выдача outbox с `0017` — `(status, available_at, command_id)`.
+
+Задание обновления из `0016` занимает уникальный активный слот. Состояния — `queued`, `running`, `waiting_nodes`, `waiting_replica`, `complete`, `failed`. Списки целей и подтверждений вместе с курсорами сохраняют прогресс между попытками.
+
+## Core — ротация нод
+
+### node_rotations
+
+`id uuid PK`, `target_node_id bigint → nodes.id`, `source_name varchar(63)`, `stage varchar(32)`, `active_slot? varchar(63) U`, `actor_admin_id bigint`, `approved_by? bigint`, `rejected_by? bigint`, `cancelled_by? bigint`, `candidate_id? varchar(128)`, `candidate_ip? varchar(45)`, `test_hostname? varchar(253)`, `test_subscription_url? text`, `old_server_id? varchar(128)`, `old_server_ip? varchar(45)`, `old_provider? varchar(63)`, `old_retirement_mode varchar(16)`, `selected_network? varchar(63)`, `attempted_networks json`, `switched_at? timestamptz`, `retirement_at? timestamptz`, `cleanup_completed_at? timestamptz`, `test_cleanup_completed_at? timestamptz`, `old_retired_at? timestamptz`, `rollback_completed_at? timestamptz`, `failed_stage? varchar(32)`, `failure_code? varchar(64)`, `attempt_count int`, `next_attempt_at? timestamptz`, `version int`, `runtime_state json`, `commands_fenced bool`, `dispatch_fenced bool`, `migration_applied_at? timestamptz`, `migration_started_at? timestamptz`, `retry_of_id? uuid U → node_rotations.id`, `completed_at? timestamptz`.
+
+### node_rotation_events
+
+`id uuid PK`, `operation_id uuid → node_rotations.id`, `sequence int`, `event_type varchar(32)`, `stage varchar(32)`, `notification_pending bool`, `delivered_admin_ids json`, `notification_attempts int`, `notification_available_at timestamptz`, `created_at timestamptz`.
+
+Ревизия `0018` ограничивает `stage` через CHECK. Этапы основной операции — `confirmation`, `queued`, `provisioning`, `awaiting_test`, `migrating`, `switched`, `waiting_retirement`, `complete`. Также допустимы `cleanup`, `rejected`, `cancelled`, `failed`, `rolling_back`. Только `complete`, `rejected` и `cancelled` освобождают слот. На остальных этапах `active_slot = source_name`, включая `failed`.
+
+Режим вывода старой ноды — `manual` или `managed`. Версия начинается с единицы, число попыток неотрицательно. Для тестовой ссылки проверяется префикс шифрованного значения. Уникальна пара `(operation_id, sequence)`. Доставку событий администраторам отслеживают отдельно от этапа операции.
+
+## Core — отчёты и аудит
+
+### node_reports
+
+`id bigint PK`, `node_id bigint → nodes.id`, `report_type varchar(32)`, `sequence int`, `report_hash? varchar(71)`, `payload json`, `observed_at timestamptz`.
+
+### traffic_counters
+
+`id bigint PK`, `subscription_id bigint → subscriptions.id`, `inbound_instance_id bigint → inbound_instances.id`, `last_upload_bytes bigint`, `last_download_bytes bigint`, `upload_bytes bigint`, `download_bytes bigint`.
 
 ### audit_log
 
-```sql
-CREATE TABLE audit_log (
-    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    actor       TEXT NOT NULL,    -- 'user:{telegram_id}', 'system', 'provisioner'
-    action      TEXT NOT NULL,    -- 'payment.completed', 'subscription.expired'
-    entity_type TEXT,
-    entity_id   UUID,
-    metadata    JSONB,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX idx_audit_log_entity ON audit_log(entity_type, entity_id);
-CREATE INDEX idx_audit_log_actor  ON audit_log(actor);
-CREATE INDEX idx_audit_log_ts     ON audit_log(created_at DESC);
-```
+`id bigint PK`, `actor varchar(128)`, `operation varchar(128)`, `target_type varchar(64)`, `target_id varchar(128)`, `before? json`, `after? json`, `created_at timestamptz`.
 
----
+Для каждого типа отчёта хранится одна запись на ноду, для каждой пары подписки и инстанса — один счётчик. Последние показания отделены от накопленного трафика в байтах. При удалении родителя внешние ключи Core ссылающихся таблиц используют CASCADE, кроме ссылок ротации на целевую ноду и предыдущую операцию, где действует NO ACTION.
 
-## ER-диаграмма
+## Billing — каталог, клиенты и подписки
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                              USERS                                   │
-│  id(PK·UUID) · telegram_id(UQ) · username · full_name · is_banned   │
-└───┬──────────────────────┬──────────────────────┬────────────────────┘
-    │ 1:N                  │ 1:N                  │ 1:1(active)
-    ▼                      ▼                      ▼
-┌──────────────┐  ┌─────────────────────┐  ┌───────────────────────┐
-│ SUBSCRIPTIONS│  │      PAYMENTS       │  │  SUBSCRIPTION_TOKENS  │
-│ id(PK)       │  │  id(PK)             │  │  id(PK)               │
-│ user_id(FK)  │  │  inv_id(UQ·IDENT)   │  │  user_id(FK·CASCADE)  │
-│ plan_id(FK)  │  │  user_id(FK)        │  │  token(UQ)            │
-│ status(ENUM) │  │  subscription_id(FK)│  │  is_active            │
-│ expires_at   │  │  plan_id(FK)        │  └───────────────────────┘
-└──────────────┘  │  provider(ENUM)     │
-                  │  status(ENUM)       │
-    ┌─────────────│  amount_kopecks     │
-    │             │  idempotency_key(UQ)│
-    │             └──────┬──────────────┘
-    │                    │ 1:N
-    │                    ▼
-    │          ┌─────────────────────────┐
-    │          │     PAYMENT_EVENTS      │
-    │          │  id(PK)                 │
-    │          │  payment_id(FK·SET NULL)│
-    │          │  provider               │
-    │          │  provider_event_id      │ ← UNIQUE(provider, event_id)
-    │          │  raw_payload(JSONB)     │
-    │          └─────────────────────────┘
-    │
-    │   ┌────────────────────────────────────────────────┐
-    │   │                   VPN_NODES                    │
-    │   │  id(PK) · name(UQ) · host · xray_port         │
-    │   │  panel_url · panel_inbound_id                  │
-    │   │  reality_pbk · reality_sid · reality_sni       │
-    │   │  limit_ip · is_active                          │
-    │   └──────────────────────┬─────────────────────────┘
-    │                          │
-    │  N:M через vpn_clients   │  N:M через provisioning_jobs
-    │  UNIQUE(user_id,node_id) │
-    ▼                          ▼
-┌─────────────────────────────────────────────┐
-│                 VPN_CLIENTS                 │
-│  id(PK)                                     │
-│  user_id(FK → users    · RESTRICT)          │
-│  node_id(FK → vpn_nodes· RESTRICT)          │
-│  xray_uuid · xray_email · is_enabled        │
-│  expires_at · last_synced_at                │
-└─────────────────────────────────────────────┘
+`billing_0001–0004` ввели базовые таблицы, расширили идентификаторы Telegram и добавили администрирование и уровни доступа. `billing_0005–0006` оставили учёт рефералов без таблицы партнёрских начислений. `billing_0007–0010` обновили идентификаторы подписок, флаг администратора и связь с Core. В `billing_0015` изменены сохранённые ссылки со старым префиксом на адрес CDN.
 
-┌─────────────────────────────────────────────┐
-│              PROVISIONING_JOBS              │
-│  id(PK)                                     │
-│  user_id(FK → users    · CASCADE)           │
-│  node_id(FK → vpn_nodes· CASCADE)           │
-│  operation(ENUM) · status(ENUM)             │
-│  priority · attempts · scheduled_at         │
-│  started_at · completed_at · error_message  │
-└─────────────────────────────────────────────┘
+### plans
 
-PLANS ◄── N:1 ── SUBSCRIPTIONS
-PLANS ◄── N:1 ── PAYMENTS
-```
+`id bigint PK`, `code varchar(16) U`, `display_name varchar(64)`, `access_tier varchar(16)`, `duration_days int`, `price_rubles int`, `sort_order int`, `active bool`.
 
----
+### customers
 
-## ON DELETE политики
+`id bigint PK`, `telegram_id bigint U`, `username? varchar(64)`, `full_name? varchar(256)`, `is_admin bool`, `partner_id? bigint → partners.id`, `first_started_at? timestamptz`, `referred_at? timestamptz`, `selected_discount_promo_id? bigint → discount_promos.id`.
 
-| Таблица | FK | Политика | Причина |
-|---|---|---|---|
-| subscriptions | user_id | RESTRICT | Нельзя удалить пользователя с историей |
-| subscriptions | plan_id | RESTRICT | Нельзя удалить тариф с подписками |
-| payments | user_id | RESTRICT | Финансовая история неудаляема |
-| payments | subscription_id | SET NULL | Платёж сохраняется без привязки |
-| payment_events | payment_id | SET NULL | Событие сохраняется для аудита |
-| vpn_clients | user_id | RESTRICT | Удаление с активными нодами опасно |
-| vpn_clients | node_id | RESTRICT | Сначала удалить клиентов, потом ноду |
-| subscription_tokens | user_id | CASCADE | Токены без пользователя бессмысленны |
-| provisioning_jobs | user_id | CASCADE | Задачи без пользователя не нужны |
-| provisioning_jobs | node_id | CASCADE | Задачи без ноды не выполнимы |
+### partners
 
----
+`id bigint PK`, `telegram_id? bigint U`, `name varchar(128)`, `ref_code varchar(64) U`, `promo_code? varchar(64) U`, `is_active bool`.
 
-## Индексы: сводная таблица
+### subscriptions
 
-| Индекс | Таблица | Когда используется |
+`id bigint PK`, `core_subscription_id? bigint`, `telegram_id bigint`, `status varchar(16)`, `plan_code varchar(16) → plans.code`, `subscription_url? text`, `issued_at? timestamptz`, `expires_at? timestamptz`, `issued_by varchar(16)`.
+
+Состояния подписки Billing — `pending`, `active`, `suspended`, `expired`, `deleted`. Истечение также вычисляется по сроку. При удалении тарифа или партнёра действует RESTRICT для связанных подписок или клиентов соответственно. `core_subscription_id` допускает NULL, после `billing_0010` прежняя уникальность `core_user_id` снята.
+
+## Billing — платежи и выдача
+
+### orders
+
+`id bigint PK`, `customer_id bigint → customers.id`, `subscription_id? bigint → subscriptions.id`, `idempotency_key varchar(128)`, `operation varchar(16)`, `plan_code varchar(16)`, `access_tier varchar(16)`, `duration_days int`, `amount_rubles int`, `base_amount_rubles int`, `discount_amount_rubles int`, `discount_promo_id? bigint → discount_promos.id`, `currency varchar(3)`, `provider varchar(32)`, `provider_payment_id? varchar(128) U`, `status varchar(24)`, `target_expires_at? timestamptz`, `last_error? text`.
+
+### payment_events
+
+`id bigint PK`, `order_id bigint → orders.id`, `provider varchar(32)`, `provider_event_id varchar(128)`, `event_type varchar(64)`.
+
+### provision_jobs
+
+`order_id bigint PK → orders.id`, `status varchar(24)`, `attempt_count int`, `available_at timestamptz`, `last_error? text`.
+
+### notifications
+
+`id bigint PK`, `subscription_id? bigint → subscriptions.id`, `telegram_id bigint`, `kind varchar(32)`, `payload text`, `status varchar(16)`, `available_at timestamptz`.
+
+В `billing_0014` добавлены `issue` и `renew`, обновлены тарифы и введены шестимесячные планы. Суммы указаны в целых рублях. Заказ сохраняет условия покупки. Уникальны `(customer_id, idempotency_key)` и `(provider, provider_event_id)`.
+
+- Заказ — `pending`, `paid`, `provisioning`, `retry_wait`, `active` или `canceled`.
+- Задание выдачи — `pending`, `provisioning`, `retry_wait`, `done` или `failed`. На заказ приходится максимум одно задание.
+- Уведомление — `pending` или `sent`. В `billing_0011` добавлены напоминания, уникальность `(subscription_id, kind)` и индекс доставки `(status, available_at)`. При NULL в ссылке на подписку PostgreSQL допускает повторы.
+
+Удаление клиента каскадно удаляет заказы, удаление заказа — события оплаты и задание. Удаление подписки обнуляет ссылки в заказах и уведомлениях.
+
+## Billing — скидки
+
+### discount_promos
+
+`id bigint PK`, `code varchar(32) U`, `discount_percent int`, `duration_hours int`, `valid_until? timestamptz`, `max_redemptions int`, `redemption_count int`, `is_active bool`, `created_by_telegram_id bigint`.
+
+### promo_redemptions
+
+`id bigint PK`, `promo_id bigint → discount_promos.id`, `customer_id bigint → customers.id`, `order_id bigint U → orders.id`, `status varchar(16)`.
+
+`billing_0012–0013` добавили скидки и бессрочные промокоды. Резерв `reserved` переходит в `consumed` или `released`. На заказ допускается одно применение. Для проверки лимитов есть индекс `(promo_id, customer_id, status)`. Удаление клиента или заказа каскадно удаляет применения, ссылка применения блокирует удаление промокода. Удаление промокода обнуляет ссылки в клиентах и заказах.
+
+## Локальные базы SQLite
+
+Сервисы создают эти таблицы при запуске собственным кодом. Версии Alembic Core и Billing к ним не относятся. Боты обращаются к прикладным API. Финансовая выгрузка дополнительно читает Billing с ограниченными правами.
+
+| Сервис и файл | Таблица и первичный ключ | Остальные поля |
 |---|---|---|
-| uq_users_telegram_id | users | /start, любой запрос от бота |
-| uq_subscriptions_one_active | subscriptions | Проверка "уже есть активная" |
-| idx_subscriptions_expires | subscriptions | Expiry cron (каждые 5 мин) |
-| uq_payments_idempotency | payments | Дедупликация запросов |
-| uq_payments_inv_id | payments | Поиск по InvId из Robokassa webhook |
-| uq_payment_events_provider_event | payment_events | Идемпотентность webhook |
-| uq_vpn_clients_user_node | vpn_clients | Один клиент per пользователь per нода |
-| uq_subscription_tokens_active_per_user | subscription_tokens | Один активный токен per пользователь |
-| idx_pjobs_pending | provisioning_jobs | Provisioner забирает задачи |
-| idx_pjobs_stale | provisioning_jobs | Восстановление после сбоя |
+| [Telegram Bot](../core/telegram-bot/src/balagan_bot/dashboard.py), `ui-state.sqlite3` | `message_pairs(chat_id)` | `user_id`, `welcome_message_id`, `current_message_id`, `updated_at` |
+| [Family Bot](../core/family-bot/src/family_bot/chat_ui.py), `ui.sqlite3` | `screens(chat_id)` | `message_id` |
+| Family Bot | `rotation_notifications(chat_id)` | `operation_id`, `status`, `test_ready` |
+| [Finance Exporter](../core/finance-exporter/src/finance_exporter/runtime.py), `cache.sqlite3` | `cache(key)` | `value`, `at` для проверки срока кэша |
+| Finance Exporter | `state(key)` | `value` |
+| [Node Agent](../nodes/node-agent/src/node_agent/journal.py), `journal.sqlite3` | `commands(command_id)` | `payload_hash`, `payload_json`, `command_type`, `user_id`, `user_generation`, `desired_revision`, `status`, `result_json`, `created_at`, `updated_at` |
+| Node Agent | `user_generations(user_id)` | `highest_generation`, `deleted`, `client_uuid` |
+| Node Agent | `metadata(key)` | `value` |
+| Node Agent | `target_revision_fences(user_id, instance_id)` | `generation`, `revision` |
+| Node Agent | `outbound_messages(message_id)` | `body_json`, `created_at`, `sent_at`, `last_attempt_at` |
+| Node Agent | `subscription_replicas(token_hash)` | `content`, `headers_json`, `digest`, `version`, `deleted`, `updated_at` |
 
-### Временные identity ротации (0019)
+Журнал агента использует WAL и `synchronous=FULL` при записи. Хеш нагрузки позволяет обнаружить повтор с изменённым содержимым. Статусы исполнения — `accepted`, `running`, `succeeded`, `retrying`, `failed`, `expired`. Поколения и ревизии защищают локальное состояние от устаревших команд. Индекс очереди исходящих сообщений охватывает `sent_at, last_attempt_at, created_at`. При обновлении старого журнала агент добавляет недостающие `last_attempt_at` и `client_uuid`, заполняет отсутствующие идентификаторы и переносит записи из прежнего `subscription_cache` в реплики с хешем токена и начальной версией 0.
 
-`nodes.rotation_id` и `enrollment_tokens.rotation_id` — nullable UUID с уникальным
-индексом. NULL означает обычную production identity. Значение связывает
-временную identity и одноразовый token с node_rotations.id. Worker проверяет
-владельца и стадию операции; отдельного FK нет, чтобы не вводить циклическую
-ссылку nodes ↔ node_rotations. Удаление тестовых записей выполняет сервис cleanup.
-Pool и connected не могут снять изоляцию тестовой ноды.
+Файлы SQLite, резервные копии и содержимое конфигураций требуют закрытого доступа. Для ревью схемы достаточно имён столбцов и ограничений.

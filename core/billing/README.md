@@ -1,5 +1,11 @@
 # BALAGAN Billing
 
+[Заказ и выдача](../../docs/payments.md) · [Продление конкретной подписки](../../docs/customer-paid-renewals.md) · [Партнёрская программа](../../docs/affiliate.md) · [Схема Billing](../../docs/database.md)
+
+Для локальных заказов выберите тестовое окружение и тестового плательщика.
+При разборе оплаты сопоставляйте заказ, событие провайдера и задание выдачи.
+[Диагностика очереди](../../docs/operations.md)
+
 Billing также является source of truth партнёрской программы: migration
 `billing_0005`, неизменяемая атрибуция customers, recurring rewards, refund и
 payout journal. Полный контракт описан в `docs/affiliate.md`.

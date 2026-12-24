@@ -1,9 +1,11 @@
 # Production readiness
 
+> Результаты относятся к конкретной версии и условиям испытаний. Актуальные требования сверяйте по [состоянию окружения](current-state.md), [проверкам релиза](release-checklist.md) и [изоляции БД](database-role-isolation.md).
+
 Этот список содержит проверки, которые нельзя считать выполненными только по
 contract/unit tests.
 
-## Обязательные блокеры
+## Результаты прежнего этапа
 
 - [ ] `HAPP_IMPORT_NOT_VERIFIED`: в актуальной версии Happ проверить новые
   XHTTP direct/CDN URI с keepalive и переход Wi-Fi -> LTE -> Wi-Fi без ручного
@@ -33,7 +35,7 @@ contract/unit tests.
   secrets.
 - [x] Выбрать ЮKassa, реализовать redirect checkout, provider idempotency,
   проверку webhook обратным GET payment и фоновый reconciliation.
-- [ ] Указать `https://core.balaganet.site/billing/webhooks/yookassa` в личном
+- [ ] Указать `https://core.example/billing/webhooks/yookassa` в личном
   кабинете ЮKassa и провести одно контролируемое реальное списание/продление.
 - [ ] Зафиксировать применимый сценарий чеков/54-ФЗ, оферту и процесс возврата.
 - [ ] Перевыпустить ранее раскрытый Telegram token; test deployment Billing/Bot

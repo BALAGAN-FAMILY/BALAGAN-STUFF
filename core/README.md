@@ -1,12 +1,19 @@
-# BALAGAN Core
+# Сервисы Core
 
-- `control-plane` — новый FastAPI Core MVP с PostgreSQL, transactional outbox,
-  node registry/WSS gateway, reconciliation и Subscription API.
-- `billing` — независимый API тарифов, orders, payment events, provisioning
-  retry и notification outbox. Пока доступен только безопасный test adapter;
-  production adapter выбирается между ЮKassa и Robokassa отдельно.
-- `telegram-bot` — новый Telegram UI, который работает только через Billing API
-  и автоматически доставляет subscription URL из notification outbox.
+| Каталог | Ответственность | Где проверять |
+|---|---|---|
+| [control-plane](control-plane/) | Доступ, команды, состояние нод, выдача и репликация профилей, управление ротацией | [API](../docs/backend.md), [схема БД](../docs/database.md) |
+| [billing](billing/) | Клиенты, оплата, права по тарифу, постановка задач выдачи, уведомления | [Платежи](../docs/payments.md), [продления](../docs/customer-paid-renewals.md) |
+| [telegram-bot](telegram-bot/) | Покупатель и администратор сервиса работают через Billing | [Telegram](../docs/commerce-and-telegram.md) |
+| [family-bot](family-bot/) | Семейные подписки и управление заменой сервера через Core | [Проверка владельца](../docs/family-owner-verification.md), [ротация](../docs/node-rotation.md) |
+| [finance-exporter](finance-exporter/) | Периодическая финансовая выгрузка | [Финансовый экспорт](../docs/finance-export.md) |
 
-Существующие root-каталоги `backend`, `sub_hub`, `telegram_bot` и `provisioner`
-сохраняются как исходный код прежней архитектуры и не импортируются новым Core.
+[Локальный Compose](../docker-compose.yml) включает PostgreSQL, Core, Billing
+и основной бот по умолчанию. Профиль `family` добавляет Family-бота, `node` —
+агентов. В промышленном развёртывании отдельно работают Nginx и
+[worker ротации](../infra/node-rotation-worker/). Таймер финансовой выгрузки
+запускается на хосте. [Состав работающего окружения](../docs/current-state.md)
+
+Для изменения API проверьте вызывающий клиент, схему запроса, модель ответа и
+обработку повтора. При обновлении БД выполните миграции соответствующего сервиса
+в тестовой базе и проверьте запуск с ограниченными правами.

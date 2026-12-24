@@ -1,16 +1,15 @@
-# BALAGAN nodes
+# Компоненты ноды
 
-- `vpn-agent` — сохранённый legacy inbound runtime adapter на Python 3.12.
-- `ansible` — безопасная воспроизводимая конфигурация локальных inbound agents.
-- `node-agent` — единый Python control-plane агент с WSS и SQLite journal.
-- `ops` — локальный systemd healthcheck canary data/control plane.
+| Каталог | Роль |
+|---|---|
+| [node-agent](node-agent/README.md) | Инициирует исходящий WSS с mTLS, хранит команды и результаты в SQLite и вызывает локальные адаптеры. На сервере выдачи обслуживает реплику подписок. |
+| [vpn-agent](vpn-agent/README.md) | Обслуживает один вход 3x-ui через локальное HTTP API. Состав экземпляров задаётся в инвентаре ноды. |
+| [ansible](ansible/README.md) | Готовит окружение, панель и агентов, выполняет обновление и проверки. |
+| [ops](ops/) | Проверяет сервисы, доступность локального API и слушающие порты по конфигурации хоста. |
 
-Management API inbound agents слушают только loopback. Canary deployment
-разрешён и выполнен; расширение fleet требует отдельного inventory и прохождения
-оставшихся production gates.
+Список сервисов и портов для проверки берите из настроек конкретного хоста.
+Скрипт [healthcheck](ops/balagan-node-healthcheck.sh) использует резервные
+значения при отсутствии переменных окружения. Сопоставляйте их с фактическими
+профилями, особенно на сервере подписок.
 
-`balagan-node-healthcheck.timer` проверяет systemd services, loopback API
-XHTTP/gRPC/VLESS adapters, Xray config, data-plane listeners
-`8443`/`9443`/`10443`, сайт на `443`, публичную TLS-панель 3x-ui на `2053`,
-loopback-панель на `2054` и отсутствие встроенного subscription listener на
-`2096`.
+[Протокол управления](../docs/provisioner.md) · [VPN-профили](../docs/vpn.md) · [Обновление](../docs/canary-deployment.md) · [Замена сервера](../docs/node-rotation.md)

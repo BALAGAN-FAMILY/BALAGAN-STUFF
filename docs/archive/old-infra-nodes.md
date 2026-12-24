@@ -1,5 +1,7 @@
 # Архив: конфигурация нод старого проекта BalagaVPN
 
+> Исторические данные. Действующая схема описана в [архитектуре](../architecture.md).
+
 > Документ создан для исторической справки в рамках аудита.
 > Данная инфраструктура принадлежит старому проекту BalagaVPN.
 > В новом проекте BALAGAN эти ноды не используются.
@@ -12,7 +14,7 @@
 НЕ используется в новом проекте. Для справки при миграции.
 
 ```
-IP:  45.149.234.66
+IP:  <example-host>
 ОС:  Ubuntu 24.04.4 LTS
 CPU: 2 vCPU Intel Xeon Platinum 8260
 RAM: 2 GB
@@ -29,7 +31,7 @@ PostgreSQL credentials (старый сервер):
 ```
 POSTGRES_DB=balagan
 POSTGRES_USER=balagan
-POSTGRES_PASSWORD=cWpNeRcWJwmEJHZ1kZLKPZLm5uj4FSl4
+POSTGRES_PASSWORD=<archived-password-removed>
 ```
 
 ---
@@ -37,8 +39,8 @@ POSTGRES_PASSWORD=cWpNeRcWJwmEJHZ1kZLKPZLm5uj4FSl4
 ## NL-нода (старый проект BalagaVPN)
 
 ```
-IP:           185.74.46.72
-Panel:        http://185.74.46.72:2053
+IP:           <example-host>
+Panel:        http://<example-host>:2053
 Xray Port:    8443
 Inbound ID:   1
 Reality PBK:  9Vyk6rSpbc-79KS96XQtUllBrn9PCTXuAjGmZdFNaGo
@@ -51,8 +53,8 @@ Flow:         xtls-rprx-vision
 ## DE-нода (старый проект BalagaVPN)
 
 ```
-IP:           45.9.116.138
-Panel:        http://45.9.116.138:2053
+IP:           <example-host>
+Panel:        http://<example-host>:2053
 Xray Port:    443
 ```
 

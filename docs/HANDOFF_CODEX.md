@@ -1,5 +1,7 @@
 # HANDOFF CODEX — BALAGAN Platform
 
+> Исторический документ. Для работы с актуальной версией сверяйтесь с [состоянием системы](current-state.md), [архитектурой](architecture.md) и [диагностикой](operations.md).
+
 > Этот документ — полный handoff для AI-разработчика (Codex, Claude и др.).
 > Прочитай его полностью перед любыми действиями с кодом.
 > Последнее обновление: 4 июля 2026.
@@ -188,7 +190,7 @@ VPN-трафик через Core Server **не проходит**.
 Слой доступа к данным. 11 репозиториев.
 
 ```
-BaseRepository[T](session, model_class)
+`BaseRepository[T]` с аргументами `session` и `model_class`
 ├── get(id) → T | None
 ├── save(entity) → T      # flush + refresh
 └── delete(entity) → None # delete + flush

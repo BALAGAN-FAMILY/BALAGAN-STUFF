@@ -1,109 +1,61 @@
-# Платёжная система BALAGAN
+# Платежи и выдача доступа в Billing
 
-Провайдер: **Robokassa**.  
-Интеграция через webhook (ResultURL).
+Заказами управляет `core/billing`. Для внешней оплаты реализован адаптер ЮKassa
+(`yookassa`). В конфигурации с префиксом `BALAGAN_BILLING_` нужны `PROVIDER`,
+`YOOKASSA_SHOP_ID` и `YOOKASSA_SECRET_KEY`. Выбор `robokassa` отклоняется при
+запуске. Значение по умолчанию `test` допустимо только при `APP_ENV=test`
+с `TEST_SIGNING_KEY`. Создание и подтверждение тестового заказа
+доступны только покупателям из `TEST_PAYER_IDS`.
 
----
+## Создание и проверка заказа
 
-## Поток оплаты
+1. Бот передаёт в `POST /api/v1/orders` поля `telegram_id`, `plan_code`,
+   `idempotency_key` и для продления — `subscription_id`. Сервисные запросы
+   авторизуются по `X-Service-Key`. Ключ длиной 8–128 символов уникален в рамках
+   покупателя. Повтор с другим планом, операцией или подпиской отклоняется.
+2. Billing фиксирует цену, скидку и итог в целых рублях. При сравнении с ЮKassa
+   переводит итог в копейки. Покупатель переходит по ссылке провайдера.
+   Возврат в Telegram сам по себе не подтверждает оплату.
+3. `POST /webhooks/yookassa` принимает уведомления `payment.succeeded`,
+   `payment.canceled` и `refund.succeeded`. По идентификатору объекта Billing
+   запрашивает его у ЮKassa. Для платежа сверяет идентификаторы платежа и заказа,
+   валюту и точную сумму, отклоняет тестовый платёж ЮKassa. Требуются одновременно
+   `succeeded` и `paid=true`.
+4. `GET /api/v1/orders/{order_id}` повторно проверяет ожидающий заказ. Фоновая
+   сверка выбирает самый давно обновлённый `pending` текущего провайдера с
+   сохранённым `provider_payment_id` после интервала `PAYMENT_POLL_SECONDS`
+   (по умолчанию 10 секунд). Заказ без этого идентификатора требует проверки
+   через API заказа. Тестовый адаптер фоновая сверка пропускает.
 
-```
-1. Пользователь: /buy → выбор тарифа
-2. Telegram Bot → POST /api/v1/payments/initiate { telegram_id, plan_code }
-3. Backend:
-   - Находит/создаёт пользователя
-   - Создаёт payment (status=pending)
-   - Генерирует Robokassa invoice URL
-   - Возвращает { payment_url }
-4. Telegram Bot → пользователь: ссылка на оплату
-5. Пользователь → Robokassa: оплата (вне системы)
-6. Robokassa → POST /webhooks/robokassa (ResultURL)
-7. Backend:
-   - Проверяет MD5 подпись
-   - Ищет payment по idempotency_key (InvId)
-   - Записывает payment_event (идемпотентность)
-   - Если уже completed → 200 OK, выход
-   - UPDATE payment: status=completed
-   - subscription_service.activate(user_id, plan)
-   - provisioning_service.schedule_all_nodes(user_id)
-   - audit_log запись
-8. Provisioner: выполняет задачи, активирует VPN-клиентов на нодах
-```
+## От оплаты до ссылки
 
----
+| Состояние заказа | Что проверять |
+| --- | --- |
+| `pending` | Ожидается подтверждение. При отмене заказ переходит в `canceled`, резерв скидки освобождается. |
+| `paid` | Billing зафиксировал событие, срок и задание на выдачу. |
+| `provisioning` | Обработчик создаёт подписку или обновляет срок в Core. При `awaiting_replica` повторяет проверку готовности через 5 секунд без повторной выдачи. |
+| `retry_wait` | После ошибки задание ждёт следующей попытки. Для диагностики доступны `attempt_count`, `last_error` и `available_at`. |
+| `active` | Core подтвердил готовность, задание завершено, уведомление доступно боту. Доставка отслеживается отдельно. |
 
-## Robokassa: интеграция
+Повтор события с теми же `provider` и `provider_event_id` не добавляет срок.
+При новой покупке (`issue`) срок отсчитывается от подтверждения. Для `renew`
+Billing повторно проверяет доступность подписки и прибавляет дни к наиболее
+поздней дате из момента оплаты, текущего окончания и уже зарезервированных
+сроков оплаченных продлений этой подписки. Обработчик сохраняет более поздний срок,
+даже если задания завершились в другом порядке. Проверки описаны в
+`core/billing/tests/test_customer_renewals.py` и `test_worker.py`.
 
-### Создание invoice
+## Возвраты и служебная выдача
 
-```
-URL: https://auth.robokassa.ru/Merchant/Index.aspx
-Параметры:
-  MerchantLogin = {ROBOKASSA_MERCHANT_LOGIN}
-  OutSum        = {сумма в рублях, например "200.00"}
-  InvId         = {payment.id, наш уникальный ID}
-  Description   = "BALAGAN VPN: {plan.display_name}"
-  SignatureValue = MD5({MerchantLogin}:{OutSum}:{InvId}:{Password1})
-  Culture       = ru
-  Encoding      = utf-8
-```
+Billing получает возврат из API провайдера, ищет заказ по исходному платежу,
+проверяет успешный статус, валюту и положительную сумму. Каждый возврат
+регистрируется один раз по его собственному идентификатору. Обработчик
+записывает событие `refund.succeeded` без смены статуса заказа, сокращения
+срока или автоматического отзыва доступа. Сверку частичных возвратов выполняет
+[финансовый экспортёр](finance-export.md).
 
-### Webhook (ResultURL)
-
-Backend принимает POST на `/webhooks/robokassa`:
-
-```
-OutSum        = {сумма}
-InvId         = {наш payment.id}
-SignatureValue = MD5({OutSum}:{InvId}:{Password2})
-```
-
-Проверка подписи:
-```python
-expected = md5(f"{out_sum}:{inv_id}:{password2}").hexdigest().upper()
-assert expected == signature_value.upper()
-```
-
-### Ответ на webhook
-
-Robokassa ожидает в теле ответа:
-```
-OK{InvId}
-```
-
-Например: `OK12345`
-
----
-
-## Идемпотентность
-
-Robokassa может прислать один и тот же webhook несколько раз.  
-Защита двухуровневая:
-
-1. `payment_events`: `UNIQUE(provider, provider_event_id)` — дублирующий INSERT упадёт.
-2. `payments.idempotency_key`: если payment уже `completed` → ответить `OK{InvId}` без повторной обработки.
-
----
-
-## Admin grant
-
-Для бесплатного доступа (тесты, подарки):
-
-```
-provider = 'admin_grant'
-idempotency_key = 'admin_{uuid}'
-amount_kopecks = 0
-```
-
-Обрабатывается той же логикой subscription_service.activate().
-
----
-
-## Переменные окружения
-
-```
-ROBOKASSA_MERCHANT_LOGIN=
-ROBOKASSA_PASSWORD1=       # для создания invoice
-ROBOKASSA_PASSWORD2=       # для проверки webhook
-ROBOKASSA_TEST_MODE=true   # true на этапе разработки
-```
+Администратор может создать заказ через `POST /internal/v1/admin/grants` или
+`POST /internal/v1/admin/renewals`. Провайдер `admin` позволяет пройти обычную
+очередь выдачи без внешнего списания. Цена тарифа в таком заказе не означает
+получение выручки. Права и пользовательские сценарии описаны в
+[документе о Billing и Telegram](commerce-and-telegram.md).
