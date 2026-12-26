@@ -225,9 +225,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       - name: Build without publishing
-        run: >-
-          docker build
-          --file "${{ matrix.dockerfile }}"
-          --tag "balagan-${{ matrix.name }}:ci"
-          "${{ matrix.context }}"
+        env:
+          IMAGE_NAME: ${{ matrix.name }}
+          BUILD_CONTEXT: ${{ matrix.context }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+        run: |
+          set -euo pipefail
+          cache="type=gha,version=2,scope=balagan-${IMAGE_NAME}"
+          args=(--cache-from "$cache")
+          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            args+=(--cache-to "$cache,mode=max,ignore-error=true")
+          fi
+          docker buildx build --load "${args[@]}" \
+            --file "$DOCKERFILE" \
+            --tag "balagan-${IMAGE_NAME}:ci" \
+            "$BUILD_CONTEXT"
