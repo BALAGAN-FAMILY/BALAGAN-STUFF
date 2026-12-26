@@ -68,15 +68,57 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            core/control-plane/pyproject.toml
+            core/billing/pyproject.toml
       - run: python -m pip install -e './core/control-plane[dev]' -e './core/billing[dev]'
       - run: python -m pytest infra/postgres/tests -q
       - run: python -m pytest core/control-plane/tests/test_node_rotations.py core/control-plane/tests/test_family_owner_migration.py -q
+
+  postgres-crash-recovery:
+    name: PostgreSQL / crash recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
       - name: Isolated PostgreSQL crash recovery
         run: >-
           python infra/postgres/restart_drill.py
           --confirm-disposable-drill --compose docker-compose.yml
-      - name: Build isolated application recovery image
-        run: docker build -f infra/postgres/Dockerfile.recovery-tests -t balagan-recovery-tests:ci .
+
+  application-outage-recovery:
+    name: PostgreSQL / Core and Billing recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
+      - name: Build recovery image and pull PostgreSQL in parallel
+        run: |
+          set -euo pipefail
+          docker pull postgres:16 &
+          postgres_pid=$!
+          cache="type=gha,version=2,scope=balagan-application-recovery"
+          docker buildx build --load \
+            --cache-from "$cache" \
+            --cache-to "$cache,mode=max,ignore-error=true" \
+            --file infra/postgres/Dockerfile.recovery-tests \
+            --tag balagan-recovery-tests:ci .
+          wait "$postgres_pid"
       - name: Core and Billing database-outage recovery
         run: >-
           python infra/postgres/application_recovery_drill.py
